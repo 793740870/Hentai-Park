@@ -576,7 +576,7 @@
     {
       "key": "koreanbj_recording",
       "name": "KoreanBJ.club 录播",
-      "version": "0.0.9",
+      "version": "0.0.10",
       "type": "video",
       "category": "recording",
       "file": "koreanbj_recording.js",
