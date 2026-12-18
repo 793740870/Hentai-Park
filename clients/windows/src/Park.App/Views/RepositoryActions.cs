@@ -76,12 +76,13 @@ public static partial class LibraryAndSettingsViews
             status.Text = L.Tr(key);
             status.Visibility = Visibility.Visible;
         }
-        async Task<bool> Confirm(string title, UIElement body, string action)
+        async Task<bool> Confirm(string title, UIElement body, string action, Action<ContentDialog>? configure = null)
         {
             var dialog = new ContentDialog {
                 XamlRoot = tools.XamlRoot, Title = L.Tr(title), Content = body,
                 PrimaryButtonText = L.Tr(action), CloseButtonText = L.Tr("取消")
             };
+            configure?.Invoke(dialog);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         async Task Browse(Uri? newIndex)
@@ -152,7 +153,43 @@ public static partial class LibraryAndSettingsViews
             }
             if (newIndex == null)
                 foreach (var row in items.Items) items.SelectedItems.Add(row);
-            if (!await Confirm("第三方站点", items, newIndex == null ? "更新全部" : "安装")) return;
+            var selectAll = new CheckBox { Content = L.Tr("全选"), IsChecked = items.SelectedItems.Count == items.Items.Count && items.Items.Count > 0 };
+            var countText = new TextBlock
+            {
+                Text = L.Tr("已选 {count}", new Dictionary<string, object?> { ["count"] = items.SelectedItems.Count }),
+                VerticalAlignment = VerticalAlignment.Center,
+                Foreground = ParkTheme.Current.OnSurfaceVariant,
+            };
+            var header = new Grid();
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            header.Children.Add(selectAll);
+            Grid.SetColumn(countText, 1);
+            header.Children.Add(countText);
+            var panel = new StackPanel { Spacing = 8, Children = { header, items } };
+            ContentDialog? activeDialog = null;
+            void SyncSelection()
+            {
+                countText.Text = L.Tr("已选 {count}", new Dictionary<string, object?> { ["count"] = items.SelectedItems.Count });
+                selectAll.IsChecked = items.Items.Count > 0 && items.SelectedItems.Count == items.Items.Count;
+                if (activeDialog != null) activeDialog.IsPrimaryButtonEnabled = items.SelectedItems.Count > 0;
+            }
+            selectAll.Click += (_, _) =>
+            {
+                if (selectAll.IsChecked == true)
+                {
+                    foreach (var row in items.Items)
+                        if (!items.SelectedItems.Contains(row)) items.SelectedItems.Add(row);
+                }
+                else items.SelectedItems.Clear();
+                SyncSelection();
+            };
+            items.SelectionChanged += (_, _) => SyncSelection();
+            if (!await Confirm("第三方站点", panel, newIndex == null ? "更新全部" : "安装", dialog =>
+            {
+                activeDialog = dialog;
+                dialog.IsPrimaryButtonEnabled = items.SelectedItems.Count > 0;
+            })) return;
             var selected = items.SelectedItems.OfType<ListViewItem>().Select(row => (RepositoryItem)row.Tag).ToList();
             foreach (var item in selected)
             {
