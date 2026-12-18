@@ -1205,3 +1205,236 @@ enum ParkWorkMetadata {
         ))
     }
 }
+
+// For selection lists where the enclosing screen owns navigation and actions.
+@MainActor struct ParkResultPreview<Title: View>: View {
+  let session: ProgressSession
+  let site: InstalledSite
+  let item: SiteWork
+  let tr: (String) -> String
+  var gridAspect: CGFloat? = nil
+  @ViewBuilder let title: () -> Title
+  @Environment(\.sizeCategory) private var textSize
+
+  @ViewBuilder var body: some View {
+    let aspect = gridAspect ?? ParkAspect.itemAspect(for: item, mediaType: site.mediaType, category: site.category)
+    if gridAspect != nil {
+      VStack(alignment: .leading, spacing: 6) {
+        cover(item, aspect: aspect)
+        caption(item, grid: true)
+      }
+    } else {
+      HStack(spacing: 12) {
+        if !(item.cover ?? "").isEmpty {
+          cover(item, aspect: aspect).frame(width: aspect >= 1 ? 96 : 56)
+        }
+        caption(item, grid: false)
+      }
+    }
+  }
+
+  private func cover(_ item: SiteWork, aspect: CGFloat) -> some View {
+    ParkCoverImage(session: session, source: site.key, address: item.cover ?? "", aspect: aspect,
+      placeholder: ParkAspect.placeholderSymbol(mediaType: item.mediaKind ?? site.mediaType, category: site.category),
+      coverBlurred: item.coverBlurred == true, duration: item.duration, maxDecodeSize: 360)
+  }
+
+  private func caption(_ item: SiteWork, grid: Bool) -> some View {
+    let meta = ParkWorkMetadata.items(for: item, mediaType: item.mediaKind ?? site.mediaType, tr: tr)
+    return VStack(alignment: .leading, spacing: 4) {
+      title().font(grid ? .subheadline.weight(.medium) : .body)
+        .foregroundStyle(.primary).lineLimit(textSize.isAccessibilityCategory ? nil : 2)
+      if !meta.isEmpty {
+        Text(meta.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+      }
+    }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+@MainActor struct ParkResultLink: View {
+  let title: String
+  var subtitle: String? = nil
+  let icon: String
+  let action: () -> Void
+  @Environment(\.sizeCategory) private var textSize
+
+  var body: some View {
+    Button(action: action) {
+      HStack(spacing: 12) {
+        Image(systemName: icon).foregroundStyle(.secondary).frame(width: 22).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+          Text(title).font(.body).lineLimit(textSize.isAccessibilityCategory ? nil : 2)
+          if let subtitle, !subtitle.isEmpty {
+            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+          }
+        }.multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+      }.frame(minHeight: 44).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+}
+
+struct ParkSurfaceCardModifier: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    var cornerRadius: CGFloat = ParkRadii.medium
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(ParkPalette.card(scheme))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(ParkPalette.outlineVariant(scheme).opacity(scheme == .dark ? 0.5 : 0.7), lineWidth: 0.5)
+            )
+    }
+}
+
+struct ParkPageSurfaceModifier: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        if #available(iOS 16.0, macOS 13.0, *) {
+            content
+                .scrollContentBackground(.hidden)
+                .background(ParkPalette.surface(scheme).ignoresSafeArea())
+        } else {
+            content
+                .background(ParkPalette.surface(scheme).ignoresSafeArea())
+        }
+    }
+}
+
+extension View {
+    func parkSurfaceCard(cornerRadius: CGFloat = ParkRadii.medium) -> some View {
+        modifier(ParkSurfaceCardModifier(cornerRadius: cornerRadius))
+    }
+
+    func parkPageSurface() -> some View {
+        modifier(ParkPageSurfaceModifier())
+    }
+}
+
+struct ParkGlassPillButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let base = configuration.label
+            .font(.subheadline.weight(.medium))
+            .foregroundColor(ParkPalette.onSurface(scheme))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+        #if os(iOS) && compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            base
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+        } else {
+            fallback(base, pressed: configuration.isPressed)
+        }
+        #else
+        fallback(base, pressed: configuration.isPressed)
+        #endif
+    }
+
+    @ViewBuilder private func fallback<V: View>(_ base: V, pressed: Bool) -> some View {
+        base
+            .background(
+                Capsule(style: .continuous)
+                    .fill(ParkPalette.surfaceHigh(scheme))
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(ParkPalette.outlineVariant(scheme).opacity(0.65), lineWidth: 0.6)
+            )
+            .opacity(isEnabled ? (pressed ? 0.78 : 1) : 0.45)
+            .scaleEffect(pressed ? 0.97 : 1)
+    }
+}
+
+// Keep toolbar actions reachable without a partially clipped last button.
+struct ParkAdaptiveToolbar<Content: View>: View {
+    @ViewBuilder let controls: (Bool) -> Content
+
+    var body: some View {
+        if #available(iOS 16.0, macOS 13.0, *) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { controls(false) }.fixedSize(horizontal: true, vertical: false)
+                ParkFlowLayout { controls(true) }
+            }
+        } else {
+            ParkFlowLayout { controls(true) }
+        }
+    }
+}
+
+struct ParkSearchCapsule: View {
+    @Environment(\.colorScheme) private var scheme
+    @Binding var text: String
+    let placeholder: String
+    var accessibilityID: String? = nil
+    var onSubmit: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.subheadline)
+                .foregroundColor(ParkPalette.onSurfaceVariant(scheme))
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .onSubmit(onSubmit)
+                .modifier(OptionalAccessibilityID(id: accessibilityID))
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundColor(ParkPalette.onSurfaceVariant(scheme))
+                }.buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .parkSurfaceCard(cornerRadius: 22)
+    }
+}
+
+private struct OptionalAccessibilityID: ViewModifier {
+    let id: String?
+    func body(content: Content) -> some View {
+        if let id { content.accessibilityIdentifier(id) } else { content }
+    }
+}
+
+struct ParkCircleGlassButtonStyle: ButtonStyle {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isEnabled) private var isEnabled
+    var size: CGFloat = 38
+
+    func makeBody(configuration: Configuration) -> some View {
+        let base = configuration.label
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundColor(ParkPalette.onSurface(scheme))
+            .frame(width: size, height: size)
+        #if os(iOS) && compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            base
+                .glassEffect(.regular.interactive(), in: Circle())
+                .opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.45)
+        } else {
+            fallback(base, pressed: configuration.isPressed)
+        }
+        #else
+        fallback(base, pressed: configuration.isPressed)
+        #endif
+    }
+
+    @ViewBuilder private func fallback<V: View>(_ base: V, pressed: Bool) -> some View {
+        base
+            .background(Circle().fill(ParkPalette.surfaceHigh(scheme)))
+            .overlay(Circle().strokeBorder(ParkPalette.outlineVariant(scheme).opacity(0.65), lineWidth: 0.6))
+            .opacity(isEnabled ? (pressed ? 0.78 : 1) : 0.45)
+            .scaleEffect(pressed ? 0.95 : 1)
+    }
+}
