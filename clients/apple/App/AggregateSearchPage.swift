@@ -615,10 +615,10 @@ import SwiftUI
       }
     } header: {
       HStack {
-        ParkSiteAvatar(name: site.name ?? site.key, brandColor: site.brandColor, size: 22)
-        Text(site.name ?? site.key).font(.headline).foregroundStyle(.primary)
+        ParkSiteBadge(name: site.name ?? site.key, colorHex: site.brandColor, size: 22)
+        Text(site.name ?? site.key).font(.headline).foregroundStyle(.primary).lineLimit(2)
         Spacer(minLength: 4)
-        if !items.isEmpty {
+        if !items.isEmpty && !textSize.isAccessibilityCategory {
           Text(tr("已加载 {count} 部").replacingOccurrences(of: "{count}", with: String(items.count)))
             .font(.caption).foregroundStyle(.secondary)
         }
