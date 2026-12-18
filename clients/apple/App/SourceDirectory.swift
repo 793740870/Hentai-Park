@@ -508,8 +508,25 @@ enum InstalledSources {
                 }
               }
               ForEach(repository) { site in
-                Button(site.name + " " + (site.version ?? "")) {
+                Button {
                   Task { await update { review = try await session.previewSite(library, site: site) } }
+                } label: {
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(site.name)
+                    let typeLabel = site.type.flatMap { type in
+                      ["video": "视频", "comic": "漫画", "novel": "小说", "voice": "音频",
+                       "game": "游戏", "tavern": "酒馆", "article": "文章"][type].map(tr)
+                    }
+                    let categoryLabel = site.category.flatMap { id in
+                      id.isEmpty ? nil : tr(appleCategoryOptions.first { $0.id == id }?.label ?? id)
+                    }
+                    let meta = [categoryLabel, site.version.flatMap { $0.isEmpty ? nil : "v" + $0 }, typeLabel]
+                      .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                    if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.secondary) }
+                    if let summary = site.description, !summary.isEmpty {
+                      Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                  }
                 }
               }
               Button(tr("取消")) { repository = [] }
@@ -586,7 +603,15 @@ enum InstalledSources {
         } }
       }
     } message: { item in
-      Text(([item.name + " " + item.version, item.id, item.host] + item.domains).joined(separator: "\n"))
+      let meta = [
+        item.category.flatMap { id in id.isEmpty ? nil : tr(appleCategoryOptions.first { $0.id == id }?.label ?? id) },
+        item.type.flatMap { type in
+          ["video": "视频", "comic": "漫画", "novel": "小说", "voice": "音频",
+           "game": "游戏", "tavern": "酒馆", "article": "文章"][type].map(tr)
+        }
+      ].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+      Text(([item.name + " " + item.version, meta.isEmpty ? nil : meta, item.summary.flatMap { $0.isEmpty ? nil : $0 }, item.id, item.host] + item.domains)
+        .compactMap { $0 }.joined(separator: "\n"))
     }
     .alert(tr("卸载所选第三方站点？"), isPresented: $removing) {
       Button(tr("取消"), role: .cancel) {}
