@@ -2269,5 +2269,12 @@
   "切换横竖屏": "Cambiar orientación",
   "每行预览数": "Vistas previas por fila",
   "自定义 API": "API personalizada",
-  "当前系统 WebView 不支持多配置文件隔离，无法打开浏览器模式站点，请更新系统 WebView 或切换其他站点": "WebView del sistema no admite aislamiento de múltiples perfiles para sitios en modo navegador. Actualiza WebView o cambia de sitio."
+  "当前系统 WebView 不支持多配置文件隔离，无法打开浏览器模式站点，请更新系统 WebView 或切换其他站点": "WebView del sistema no admite aislamiento de múltiples perfiles para sitios en modo navegador. Actualiza WebView o cambia de sitio.",
+  "长按倍速": "Velocidad al mantener pulsado",
+  "双击快进/快退秒数": "Segundos de avance/retroceso al tocar dos veces",
+  "{speed} 倍速": "{speed}× velocidad",
+  "长按 {speed} 倍速，双击跳转 {seconds} 秒": "Mantén pulsado {speed}×, doble toque para saltar {seconds} s",
+  "快进 {seconds} 秒": "Avanzar {seconds} s",
+  "快退 {seconds} 秒": "Retroceder {seconds} s",
+  "{speed} 倍速播放中": "Reproduciendo a {speed}×"
 }

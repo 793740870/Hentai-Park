@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected as semanticsSelected
@@ -21,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -42,6 +44,7 @@ import org.json.JSONObject
 import uniffi.park_ffi.*
 import java.io.IOException
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 @Composable
 internal fun OnlinePicture(images:SourceImages?,url:String,title:String,prefs:ReaderPreferences,cover:Boolean=false,sourceBlurred:Boolean=false,
@@ -769,13 +772,59 @@ private fun ArticleVideo(source:String,work:String,block:JSONObject,page:Int,pre
     val context=LocalContext.current
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val player=remember{createParkPlayer(context)}
+    val audio=remember(context){context.getSystemService(android.media.AudioManager::class.java)}
+    val stream=android.media.AudioManager.STREAM_MUSIC
+    fun currentVolume()=audio.getStreamVolume(stream).toFloat()/audio.getStreamMaxVolume(stream).coerceAtLeast(1)
+    fun changeVolume(level:Float) {
+        val max=audio.getStreamMaxVolume(stream)
+        runCatching { audio.setStreamVolume(stream,Math.round(level.coerceIn(0f,1f)*max),0) }
+    }
+    val window=remember(context){context.activity()?.window}
+    val initialBrightness=remember{window?.attributes?.screenBrightness ?: -1f}
+    var requestedBrightness by remember{mutableStateOf<Float?>(null)}
+    fun currentBrightness():Float=window?.attributes?.screenBrightness?.takeIf{it>=0}
+        ?: (android.provider.Settings.System.getInt(context.contentResolver,android.provider.Settings.System.SCREEN_BRIGHTNESS,128)/255f)
+    fun applyBrightness(level:Float) {
+        requestedBrightness=level
+        window?.let { w -> w.attributes=w.attributes.apply { screenBrightness=level } }
+    }
     var failed by remember{mutableStateOf(false)}
     var retry by remember{mutableIntStateOf(0)}
+    var controlsVisible by remember{mutableStateOf(true)}
+    var positionMs by remember{mutableLongStateOf(0L)}
+    var durationMs by remember{mutableLongStateOf(0L)}
+    var playing by remember{mutableStateOf(false)}
+    var ended by remember{mutableStateOf(false)}
+    var scrubbing by remember{mutableStateOf<Float?>(null)}
+    val gestureHint = rememberGestureHint()
+    fun togglePlay() {
+        if (player.playbackState==Player.STATE_ENDED) {
+            player.seekTo(0)
+            player.play()
+        } else if (player.playWhenReady) player.pause() else player.play()
+    }
     DisposableEffect(player,lifecycle){
-        val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_PAUSE)player.pause()}
+        val observer=LifecycleEventObserver{_,event->when(event){
+            Lifecycle.Event.ON_PAUSE -> player.pause()
+            Lifecycle.Event.ON_STOP -> window?.let { w -> w.attributes=w.attributes.apply { screenBrightness=initialBrightness } }
+            Lifecycle.Event.ON_START -> requestedBrightness?.let { level -> window?.let { w -> w.attributes=w.attributes.apply { screenBrightness=level } } }
+            else -> Unit
+        }}
         val listener=object:Player.Listener{override fun onPlayerError(error:PlaybackException){failed=true}}
         player.addListener(listener);lifecycle.addObserver(observer)
-        onDispose{lifecycle.removeObserver(observer);player.removeListener(listener);player.release()}
+        onDispose{
+            lifecycle.removeObserver(observer);player.removeListener(listener);player.release()
+            window?.let { w -> w.attributes=w.attributes.apply { screenBrightness=initialBrightness } }
+        }
+    }
+    LaunchedEffect(player){
+        while(true){
+            positionMs=player.currentPosition.coerceAtLeast(0L)
+            durationMs=player.duration.takeIf{it>0} ?: 0L
+            playing=player.playWhenReady
+            ended=player.playbackState==Player.STATE_ENDED
+            delay(250)
+        }
     }
     LaunchedEffect(source,work,episode,retry){
         val request=Request()
@@ -798,7 +847,49 @@ private fun ArticleVideo(source:String,work:String,block:JSONObject,page:Int,pre
         finally{withContext(NonCancellable){watcher.cancelAndJoin();session?.close();request.close()}}
     }
     if(failed)Failure("媒体播放失败",prefs::tr){retry++}
-    else AndroidView(factory={PlayerView(it).apply{this.player=player}},modifier=Modifier.fillMaxSize())
+    else Box(Modifier.fillMaxSize()) {
+        AndroidView(factory={
+            PlayerView(it).apply { useController=false }
+        }, update={ it.player=player }, onRelease={ it.player=null }, modifier=Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().videoGestures(
+            player, prefs,
+            horizontalSeek = false,
+            getBrightness = ::currentBrightness,
+            setBrightness = ::applyBrightness,
+            getVolume = ::currentVolume,
+            setVolume = ::changeVolume,
+            onToggleControls = { controlsVisible = !controlsVisible },
+            onTogglePlay = { togglePlay() },
+            onHint = { gestureHint.value = it },
+        ))
+        GestureHintOverlay(gestureHint.value, prefs, Modifier.fillMaxSize())
+        if (controlsVisible) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color.Black.copy(alpha=.7f))
+                    .navigationBarsPadding()
+                    .padding(horizontal=12.dp,vertical=6.dp),
+                verticalAlignment=Alignment.CenterVertically,
+            ) {
+                TextButton(onClick={togglePlay()}) {
+                    Text(prefs.tr(if(playing && !ended)"暂停" else "播放"),color=Color.White)
+                }
+                val displayFraction=scrubbing ?: if(durationMs>0)(positionMs.toFloat()/durationMs).coerceIn(0f,1f) else 0f
+                val displayMs=(displayFraction*durationMs).roundToLong().coerceIn(0L,durationMs)
+                Text(videoTime(displayMs),color=Color.White,style=MaterialTheme.typography.labelMedium)
+                Slider(value=displayFraction,modifier=Modifier.weight(1f).padding(horizontal=4.dp),
+                    onValueChange={scrubbing=it},onValueChangeFinished={
+                        scrubbing?.let { value ->
+                            val target=(value*durationMs).toLong().coerceIn(0L,durationMs)
+                            positionMs=target
+                            player.seekTo(target)
+                        }
+                        scrubbing=null
+                    })
+                Text(videoTime(durationMs),color=Color.White.copy(alpha=.7f),style=MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
 }
 
 @Composable

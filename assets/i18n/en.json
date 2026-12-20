@@ -2269,5 +2269,12 @@
   "切换横竖屏": "Switch orientation",
   "每行预览数": "Previews per row",
   "自定义 API": "Custom API",
-  "当前系统 WebView 不支持多配置文件隔离，无法打开浏览器模式站点，请更新系统 WebView 或切换其他站点": "System WebView lacks multi-profile isolation for browser-mode sites. Update System WebView or switch to another site."
+  "当前系统 WebView 不支持多配置文件隔离，无法打开浏览器模式站点，请更新系统 WebView 或切换其他站点": "System WebView lacks multi-profile isolation for browser-mode sites. Update System WebView or switch to another site.",
+  "长按倍速": "Long-press speed",
+  "双击快进/快退秒数": "Double-tap skip seconds",
+  "{speed} 倍速": "{speed}× speed",
+  "长按 {speed} 倍速，双击跳转 {seconds} 秒": "Long-press {speed}× speed, double-tap to skip {seconds} s",
+  "快进 {seconds} 秒": "Skip forward {seconds} s",
+  "快退 {seconds} 秒": "Skip back {seconds} s",
+  "{speed} 倍速播放中": "Playing at {speed}× speed"
 }
