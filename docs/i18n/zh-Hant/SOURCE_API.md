@@ -417,9 +417,9 @@ WorkItem 的全部欄位，再加：
 - 多集影片在 `detail(id).chapters` 按播放順序返回 `[{ id, title }]`，每個 `id` 必須穩定，不能用畫質或臨時媒體 URL 代替。應用用同一個 ID 選集、記錄進度、下載和續播，並呼叫 `videos(id, episodeId)` 獲取該集資源。單集用 `singleChapterId`，沒有時用 `'_'`。
 - 省略 `format` 時按直鏈 MP4 播放和下載。HLS 必須返回 `format: 'hls'`，並宣告 `media` 許可權。
 - `type: 'video', category: 'live'` 表示公開直播，歸入三次元，首頁與域頁僅顯示圖片卡片。`videos()` 只返回當前公開房間的 HLS；私密、收費或離線房間不得偽造可播放結果。應用使用滾動清單，不恢復或儲存點播進度，也不提供下載。使用者明確開始錄製後，只儲存初始視窗之後的新片段，停止或退出應用即結束，重啟不續錄。錄製使用獨立媒體會話與背景工作，逐段驗證、解密並儲存完整本地清單；斷線重新解析，編碼邊界與長錄製可分卷，失敗保留已儲存內容。僅支援音視訊多工 MPEG-TS，不支援 MAP/fMP4、低延遲 PART、BYTERANGE 或 GAP。
-- 點播要求帶 `#EXT-X-ENDLIST` 的完整、連續 MPEG-TS 或 fMP4 清單；fMP4 僅支援媒體片段之前的單個 `#EXT-X-MAP` 初始化段，不支援初始化段切換或範圍讀取。初始化段和片段都經位址授權、內容驗證與本地重寫，離線播放和匯出必須保留初始化段。直播仍僅支援 MPEG-TS，允許滾動清單與 discontinuity。兩者支援 `METHOD=AES-128`、`KEYFORMAT=identity` 的 CBC/PKCS7 解密，金鑰恰好 16 位元組，媒體 IV 明確提供或由序號推導；加密初始化段須明確提供 IV。金鑰僅留在會話記憶體。不支援 SAMPLE-AES、其他 KEYFORMAT、BYTERANGE、GAP；點播另不支援 discontinuity。非標準的 `#EXT-X-TOKEN` 會被移除。
+- 點播要求帶 `#EXT-X-ENDLIST` 的完整 MPEG-TS 或 fMP4 清單；fMP4 僅支援媒體片段之前的單個 `#EXT-X-MAP` 初始化段，不支援初始化段切換或範圍讀取。初始化段和片段都經位址授權、內容驗證與本地重寫，離線播放和匯出必須保留初始化段。點播與直播皆支援 `#EXT-X-DISCONTINUITY`：原生端按 epoch 在 discontinuity 邊界重建轉封裝上下文與初始化段，直播每次重新整理獨立註冊並保留目前與上一視窗。兩者支援 `METHOD=AES-128`、`KEYFORMAT=identity` 的 CBC/PKCS7 解密，金鑰恰好 16 位元組，媒體 IV 明確提供或由序號推導；加密初始化段須明確提供 IV。金鑰僅留在會話記憶體。不支援 SAMPLE-AES、其他 KEYFORMAT、BYTERANGE、GAP。非標準的 `#EXT-X-TOKEN` 會被移除。
 - HLS 清單與 MPEG-TS 分段支援 PNG `roUd` 封裝（原始或 zlib 壓縮）；框架先解包再解析、驗證或解密，解包後仍受清單 2 MiB、分段 32 MiB 限制。插件繼續回傳 `format: 'hls'`，不需額外權限。
-- 播放時使用只繫結 `127.0.0.1` 的隨機埠和隨機令牌，透過有限 URL 登錄檔按需讀取已驗證的分段，關閉會話即取消請求。HLS 離線下載目前只支援 Android：逐段驗證並儲存 SHA-256，可恢復、可取消，MPEG-TS 最後由 Media3 封裝為 MP4，fMP4 依序儲存初始化段與片段，完整成品才進入離線庫。
+- 播放時使用只繫結 `127.0.0.1` 的隨機埠和隨機令牌，透過有限 URL 登錄檔按需讀取已驗證的分段，關閉會話即取消請求。原生離線下載逐段驗證並儲存 SHA-256，可恢復、可取消：單路 MPEG-TS 封裝為帶 `sidx` 索引的 fMP4 以支援隨機定位，若 `#EXT-X-DISCONTINUITY` 前後初始化參數不相容則改存已解密的本地 `.m3u8` 清單與分段；fMP4 依序儲存初始化段與片段，完整成品才進入離線庫。
 
 ### 小說：`textChapter`
 
