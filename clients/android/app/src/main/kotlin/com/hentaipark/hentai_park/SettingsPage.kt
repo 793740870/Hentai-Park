@@ -175,6 +175,10 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                         save { prefs.columns(it) }
                     }
                     SettingsDivider()
+                    SettingChoice(prefs.tr("每行预览数"), prefs.previewColumns, mapOf(0 to prefs.tr("自动"), 2 to "2", 3 to "3", 4 to "4", 5 to "5", 6 to "6"), !saving) {
+                        save { prefs.changePreviewColumns(it) }
+                    }
+                    SettingsDivider()
                     SettingsSwitch(prefs.tr("显示已收藏标记"), prefs.favoriteOptions["badgeFavorite"] == true, !saving) {
                         save { prefs.favoriteOption("badgeFavorite", it) }
                     }
