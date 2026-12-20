@@ -317,6 +317,7 @@ impl RemoteImages {
                     Ok(v) => v,
                     Err(
                         e @ (Error::Cancelled
+                        | Error::AccessDenied
                         | Error::ConfirmationRequired
                         | Error::FirewallBlocked
                         | Error::Limit
@@ -451,6 +452,10 @@ impl RemoteImages {
         ));
         let response = match result {
             Ok(r) if r.status.is_success() => r,
+            Ok(r) if matches!(r.status.as_u16(), 401 | 403 | 404 | 410 | 509) => {
+                return Err(Error::AccessDenied)
+            }
+            Ok(r) if r.status.as_u16() == 429 => return Err(Error::Limit),
             Err(park_net::Error::Cancelled) => return Err(Error::Cancelled),
             _ => return Err(Error::Unavailable),
         };
