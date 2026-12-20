@@ -99,6 +99,14 @@ fn translation_text(bytes: &[u8]) -> Result<String> {
     Ok(text.to_owned())
 }
 
+fn finalize_translation(target: &str, translated: String) -> String {
+    if target.eq_ignore_ascii_case("zh-CN") || target.eq_ignore_ascii_case("zh-Hans") {
+        park_domain::traditional_to_simplified(&translated)
+    } else {
+        translated
+    }
+}
+
 #[uniffi::export]
 impl SourceService {
     pub fn translate_text(
@@ -202,7 +210,7 @@ impl SourceService {
         if !response.status.is_success() {
             return Err(SourceFailure::Unavailable);
         }
-        let translated = translation_text(&response.body)?;
+        let translated = finalize_translation(target, translation_text(&response.body)?);
         if translated.len() <= 16_384 {
             let mut cache = state()?;
             cache.ready.push_back((key, translated.clone()));
@@ -239,6 +247,14 @@ mod tests {
         for invalid in ["", "[]", "{}", "<html>error</html>", "[[[null]]]"] {
             assert!(translation_text(invalid.as_bytes()).is_err());
         }
+        assert_eq!(
+            finalize_translation("zh-CN", "繁體中文小說閱讀".into()),
+            "繁体中文小说阅读"
+        );
+        assert_eq!(
+            finalize_translation("zh-CN", "繁體問候".into()),
+            "繁体问候"
+        );
     }
 
     #[test]
