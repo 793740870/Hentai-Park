@@ -110,7 +110,7 @@
   "tagDownloadReminders": "bool",
   "tapToPage": "bool",
   "themeMode": {"choices": [0, 1, 2]},
-  "translateEngine": {"choices": ["google"]},
+  "translateEngine": {"choices": ["google", "custom"]},
   "updateOnlyMultiChapter": "bool",
   "updateSkipNotStarted": "bool",
   "updateSkipUnread": "bool",

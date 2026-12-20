@@ -2267,5 +2267,6 @@
   "快退 5 秒": "Back 5 seconds",
   "快进 5 秒": "Forward 5 seconds",
   "切换横竖屏": "Switch orientation",
-  "每行预览数": "Previews per row"
+  "每行预览数": "Previews per row",
+  "自定义 API": "Custom API"
 }

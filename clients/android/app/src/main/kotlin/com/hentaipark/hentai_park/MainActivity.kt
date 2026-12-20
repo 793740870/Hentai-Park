@@ -402,7 +402,13 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         save("pdfPagesPerFile", pages)
         pdfPages=pages
     }
-    val translateEngine = data.optString("translateEngine").ifBlank { "google" }
+    var translateEngine by mutableStateOf(data.optString("translateEngine").takeIf { it in setOf("google", "custom") } ?: "google")
+        private set
+    suspend fun changeTranslateEngine(engine: String) {
+        val next = if (engine == "custom") "custom" else "google"
+        save("translateEngine", next)
+        translateEngine = next
+    }
     var autoTranslate by mutableStateOf(data.optBoolean("autoTranslateContent"))
         private set
     var dictionaryReminders by mutableStateOf(data.optBoolean("tagDownloadReminders",true))

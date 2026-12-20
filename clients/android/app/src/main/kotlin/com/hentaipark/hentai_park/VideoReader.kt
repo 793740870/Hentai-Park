@@ -108,6 +108,7 @@ internal object AndroidSources {
         replacement.setAppVersion(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
         try {
             replacement.setSiteDnsFallback(siteDnsFallback(context))
+            TranslationService.sync(context, replacement)
             val index = context.assets.open("sources/index.json").bufferedReader().use { it.readText() }
             Request().use { request ->
                 replacement.loadBundledPlugins(index, object : BundledScripts {
