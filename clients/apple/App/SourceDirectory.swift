@@ -417,6 +417,24 @@ enum InstalledSources {
   private var removable: [ProgressSession.ManagedSite] { chosen.filter(\.thirdParty) }
   private var linkKeys: [String] { repository.filter { $0.linkVersion != nil }.compactMap(\.key) }
 
+  private func repositoryMetadata(category: String?, type: String?, version: String? = nil) -> String {
+    let types = ["video": "视频", "comic": "漫画", "novel": "小说", "voice": "音频",
+                 "game": "游戏", "tavern": "酒馆", "article": "文章"]
+    var parts: [String] = []
+    if let category, !category.isEmpty {
+      parts.append(tr(appleCategoryOptions.first { $0.id == category }?.label ?? category))
+    }
+    if let version, !version.isEmpty { parts.append("v" + version) }
+    if let type, !type.isEmpty { parts.append(tr(types[type] ?? type)) }
+    return parts.joined(separator: " · ")
+  }
+
+  private func reviewMessage(_ item: ProgressSession.SiteReview) -> String {
+    let meta = repositoryMetadata(category: item.category, type: item.type)
+    let lines = [item.name + " " + item.version, meta, item.summary ?? "", item.id, item.host]
+    return (lines.filter { !$0.isEmpty } + item.domains).joined(separator: "\n")
+  }
+
   @ViewBuilder private var actions: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 10) {
@@ -545,8 +563,17 @@ enum InstalledSources {
                 }
               }
               ForEach(repository) { site in
-                Button(site.name + " " + (site.version ?? "")) {
+                Button {
                   Task { await update { review = try await session.previewSite(library, site: site) } }
+                } label: {
+                  VStack(alignment: .leading, spacing: 2) {
+                    Text(site.name)
+                    let meta = repositoryMetadata(category: site.category, type: site.type, version: site.version)
+                    if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.secondary) }
+                    if let summary = site.description, !summary.isEmpty {
+                      Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                  }
                 }
               }
               Button(tr("取消")) { repository = [] }
@@ -631,7 +658,7 @@ enum InstalledSources {
         } }
       }
     } message: { item in
-      Text(([item.name + " " + item.version, item.id, item.host] + item.domains).joined(separator: "\n"))
+      Text(reviewMessage(item))
     }
     .alert(tr("卸载所选第三方站点？"), isPresented: $removing) {
       Button(tr("取消"), role: .cancel) {}
