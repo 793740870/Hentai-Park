@@ -281,21 +281,31 @@ public sealed class ImagePipeline
             else if (string.Equals(decryptSpec.Type, "xor", StringComparison.OrdinalIgnoreCase))
             {
                 var keyBytes = Encoding.UTF8.GetBytes(decryptSpec.Key);
-                if (keyBytes.Length is < 1 or > 256)
+                if (keyBytes.Length is < 1 or > 256 || decryptSpec.BytesInvalid || decryptSpec.Bytes is <= 0 or > 20 * 1024 * 1024)
                     throw new SourceError("CONFIG", "图片解密配置无效");
-                try
+                if (decryptSpec.Bytes is int limit)
                 {
-                    var text = Encoding.UTF8.GetString(raw);
-                    var clean = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
-                    if (clean.Length == 0)
-                        throw new FormatException();
-                    plain = Convert.FromBase64String(clean);
-                    for (var i = 0; i < plain.Length; i++)
+                    plain = raw.ToArray();
+                    var length = Math.Min(limit, plain.Length);
+                    for (var i = 0; i < length; i++)
                         plain[i] ^= keyBytes[i % keyBytes.Length];
                 }
-                catch (FormatException)
+                else
                 {
-                    throw new SourceError("PARSE", "图片解密失败");
+                    try
+                    {
+                        var text = Encoding.UTF8.GetString(raw);
+                        var clean = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+                        if (clean.Length == 0)
+                            throw new FormatException();
+                        plain = Convert.FromBase64String(clean);
+                        for (var i = 0; i < plain.Length; i++)
+                            plain[i] ^= keyBytes[i % keyBytes.Length];
+                    }
+                    catch (FormatException)
+                    {
+                        throw new SourceError("PARSE", "图片解密失败");
+                    }
                 }
             }
             else if (string.Equals(decryptSpec.Type, "base-envelope", StringComparison.OrdinalIgnoreCase))
