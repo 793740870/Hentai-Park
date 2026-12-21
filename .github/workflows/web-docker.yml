@@ -1,6 +1,10 @@
 name: Web Docker
 on:
   workflow_call:
+    outputs:
+      published:
+        description: 两个镜像仓库的版本标签和架构均已核对
+        value: ${{ jobs.publish.outputs.published }}
     inputs:
       publish:
         type: boolean
@@ -137,7 +141,11 @@ jobs:
     permissions:
       contents: read
       packages: write
-    if: inputs.publish && inputs.run_docker
+    # Full releases skip the already completed Web checks. Require both direct
+    # dependencies explicitly so that skipped ancestor does not suppress tagging.
+    if: ${{ !cancelled() && inputs.publish && inputs.run_docker && needs.prepare.result == 'success' && needs.docker.result == 'success' }}
+    outputs:
+      published: ${{ steps.index.outputs.published }}
     environment: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -159,6 +167,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       - name: 发布并核对 Docker Hub 和 GHCR 的双架构镜像
+        id: index
         run: |
           set -euo pipefail
           digests=()
@@ -184,3 +193,4 @@ jobs:
             jq -e '[.manifests[].platform | select(.os == "linux") | .architecture] | sort == ["amd64","arm64"]' hub.json
             printf '%s and %s share the same multi-platform index.\n' "$tag" "$GHCR:${tag#*:}" >> "$GITHUB_STEP_SUMMARY"
           done
+          echo 'published=true' >> "$GITHUB_OUTPUT"
