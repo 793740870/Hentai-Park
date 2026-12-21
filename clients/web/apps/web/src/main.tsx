@@ -1293,7 +1293,7 @@ function RouterSwitch({
             <LicensesPage navigate={navigate} />
           ) : (
             <>
-              <PageHeader title={t('页面不存在')} description={t('请检查链接，或返回发现继续浏览。')} />
+              <PageHeader title={'404 · ' + t('页面不存在')} description={t('请检查链接，或返回发现继续浏览。')} />
               <a href="/discover" onClick={(event) => navigateClick(event, navigate, '/discover')}>
                 {t('返回发现')}
               </a>
