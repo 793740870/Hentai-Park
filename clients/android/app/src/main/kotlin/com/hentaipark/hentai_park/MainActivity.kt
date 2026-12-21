@@ -103,7 +103,7 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         private set
     var autoSourceUpdates by mutableStateOf(data.optBoolean("autoSourceUpdates",true))
         private set
-    var ignoreAppDowngrade by mutableStateOf(data.optBoolean("ignoreAppDowngrade", false))
+    var ignoreAppDowngrade by mutableStateOf(data.optBoolean("ignoreAppDowngrade", true))
         private set
     var ignoredAppVersion by mutableStateOf(data.optString("ignoredAppUpdate"))
         private set
