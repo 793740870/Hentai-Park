@@ -363,6 +363,10 @@ public sealed class LibraryStore
         CollectionChanged?.Invoke(LibraryCollection.Categories);
     }
 
+    // The core rejects progress whose time is not newer than the saved one, and a rejected write would block the queue forever.
+    // The saved time can be ahead after the clock is set back or a backup from a later clock is restored.
+    private static long After(long? saved, long now) => Math.Max(now, (saved ?? 0) + 1);
+
     public async Task RecordReadingProgressAsync(
         WorkItem item,
         string chapterId,
@@ -378,7 +382,9 @@ public sealed class LibraryStore
         await EnqueueWriteAsync(async token =>
         {
             await _db.WriteTransactionAsync((conn, tx) => UpsertWorkSnapshotAsync(conn,tx,item,token),token).ConfigureAwait(false);
-            await _db.Progress.TurnPageAsync(new PageTurn(new ChapterKey(item.Source,item.Id,chapterId),chapterId,chapterTitle,lastPage,pageCount,now),token).ConfigureAwait(false);
+            var key = new ChapterKey(item.Source,item.Id,chapterId);
+            var saved = await _db.Progress.ReadAsync(key,token).ConfigureAwait(false);
+            await _db.Progress.TurnPageAsync(new PageTurn(key,chapterId,chapterTitle,lastPage,pageCount,After(saved?.PageUpdatedMs,now)),token).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         WorkChanged?.Invoke(item.Uid);
@@ -405,7 +411,9 @@ public sealed class LibraryStore
         {
             if (!settings.MaySavePlayback(scope)) return;
             await _db.WriteTransactionAsync((conn, tx) => UpsertWorkSnapshotAsync(conn,tx,item,token),token).ConfigureAwait(false);
-            await _db.Progress.SavePositionAsync(new MediaPosition(new ChapterKey(item.Source,item.Id,chapterId),chapterTitle,Math.Max(0,positionSeconds),durationSeconds>0 ? durationSeconds : null,now),token).ConfigureAwait(false);
+            var key = new ChapterKey(item.Source,item.Id,chapterId);
+            var saved = await _db.Progress.ReadAsync(key,token).ConfigureAwait(false);
+            await _db.Progress.SavePositionAsync(new MediaPosition(key,chapterTitle,Math.Max(0,positionSeconds),durationSeconds>0 ? durationSeconds : null,After(saved?.PositionUpdatedMs,now)),token).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         WorkChanged?.Invoke(item.Uid);
