@@ -27,7 +27,7 @@ Park.register({
   },
   key: 'jm',
   name: '禁漫天堂',
-  version: '0.0.21', minAppVersion: '0.9.2',
+  version: '0.0.22', minAppVersion: '0.9.2',
   type: 'comic',
   category: 'doujin',
   color: '#F7841E',
@@ -62,7 +62,7 @@ Park.register({
       const username = String(values.username || '').trim();
       const password = String(values.password || '');
       if (!username || !password) throw Park.error('LOGIN_REQUIRED', '需要登录');
-      if (!this.config.apiDomain || this.config.apiDomain === 'auto') await this.ensureRoute();
+      if ((!this.config.apiDomain || this.config.apiDomain === 'auto') && !this.routes.includes(this.store.get('route')?.host)) await this.ensureRoute();
       const host = this.routes[this.domainOrder()[0]];
       const remember = this.config.autoRelogin === true;
       const uid = await this.signInAt(host, username, password);
@@ -317,20 +317,33 @@ Park.register({
   async init() {
     const hosts = this.domains.filter(host => host !== '18comic.vip');
     this.apiHosts = hosts;
-    const cached = this.store.get('domains') || [];
-    this.routes = cached.filter(host => hosts.includes(host));
+    const cached = this.store.get('domains');
+    this.routes = Array.isArray(cached) ? cached.filter(host => hosts.includes(host)) : [];
     if (!this.routes.length) this.routes = hosts.slice();
-    this.imageHost = this.store.get('imageHost') || this.FALLBACK_IMAGE_HOST;
-    this.preferred = 0;
+    // 原生宿主会在返回前排空微任务。首屏直接用缓存或备用图床，不排队测速。
+    const storedImage = this.store.get('imageHost');
+    const route = this.store.get('route');
+    this.imageHost = this.validImageHost(storedImage) ? String(storedImage).replace(/\/$/, '')
+      : route && this.validImageHost(route.imageHost) ? String(route.imageHost).replace(/\/$/, '')
+      : this.FALLBACK_IMAGE_HOST;
+    this.preferred = Math.max(0, this.routes.indexOf(route?.host));
+    this.selectedStream = route?.stream;
+    this.routeOptions = this.currentRouteOptions();
     await this.applyLoginPreference();
-    const lastRefresh = this.store.get('domainsAt', 0);
-    if (Date.now() - lastRefresh > 6 * 3600 * 1000) await this.refreshDomains().catch(() => {});
-    await this.refreshImageHost().catch(() => {});
+  },
+
+  currentRouteOptions() {
+    return [this.config.apiDomain || 'auto', this.config.imageStream || 'auto'].join(':');
   },
 
   async onSettingsChanged() {
     await this.applyLoginPreference();
-    await this.refreshImageHost().catch(() => {});
+    const next = this.currentRouteOptions();
+    if (this.routeOptions === next) return;
+    this.routeOptions = next;
+    // 仅在用户切换线路时重新选路；修改续登录开关不触发探测。
+    if (next === 'auto:auto') await this.ensureRoute();
+    await this.refreshImageHost();
   },
 
   async decrypt(data, secret) {
@@ -355,7 +368,7 @@ Park.register({
           return this.routes;
         }
       } catch (e) {
-        /* try next server */
+        if (e.code === 'CANCELLED') throw e;
       }
     }
     return this.routes;
@@ -363,12 +376,13 @@ Park.register({
 
   async refreshImageHost() {
     const automatic = !this.config.imageStream || this.config.imageStream === 'auto';
-    if (automatic && (!this.config.apiDomain || this.config.apiDomain === 'auto')) await this.ensureRoute();
     const stream = automatic ? this.selectedStream || '1' : this.config.imageStream;
-    const setting = await this.api('/setting', { app_img_shunt: stream, express: '' });
+    const host = this.routes[this.domainOrder()[0]];
+    const setting = await this.requestApi(host, '/setting', { app_img_shunt: stream, express: '' });
     if (this.validImageHost(setting?.img_host)) {
       this.imageHost = String(setting.img_host).replace(/\/$/, '');
       this.store.set('imageHost', this.imageHost);
+      this.store.set('imageRoute', { options: this.currentRouteOptions(), host, at: Date.now() });
       const route = this.store.get('route');
       if (route) this.store.set('route', { ...route, imageHost: this.imageHost });
     }
@@ -552,7 +566,7 @@ Park.register({
   /** Calls an API path on the first working domain and returns the decrypted `data`. */
   async api(path, params, form) {
     const automatic = !this.config.apiDomain || this.config.apiDomain === 'auto';
-    if (automatic) await this.ensureRoute();
+    // 懒加载：先用缓存的上次线路（init 已恢复 preferred）或默认顺序，失败再切换。
     let lastError = null;
     let refreshed = false;
     while (true) {
@@ -561,6 +575,7 @@ Park.register({
         try {
           const data = await this.requestApi(domain, path, params, form);
           this.preferred = index;
+          if (automatic) this.rememberRoute(domain);
           return data;
         } catch (err) {
           if (!automatic || form || !this.canSwitchRoute(err)) throw err;
@@ -573,10 +588,20 @@ Park.register({
       if (refreshed) break;
       refreshed = true;
       const before = this.routes.join('|');
-      try { await this.refreshDomains(); } catch (_) {}
+      await this.refreshDomains();
       if (!this.routes.length || this.routes.join('|') === before) break;
     }
     throw lastError || Park.error('NETWORK', '所有禁漫线路均不可用');
+  },
+
+  // 记住本次成功的线路，供下次打开直接使用；保留已有的指纹与图片分流信息。
+  rememberRoute(domain) {
+    const prev = this.store.get('route');
+    if (prev && prev.host === domain) return;
+    const next = { ...(prev || {}), host: domain };
+    if (prev && prev.host !== domain) delete next.fingerprint;
+    if (!next.stream) next.stream = this.selectedStream || '1';
+    this.store.set('route', next);
   },
 
   cover(id) {
@@ -933,6 +958,13 @@ Park.register({
     const d = await this.api('/chapter', { id: pid });
     const images = (d && d.images) || [];
     if (!images.length) throw Park.error('NOT_FOUND', '章节没有图片');
+    // 已确认可读的 API 线路只需一次设置查询。失败时保留可用图床。
+    const cached = this.store.get('imageRoute');
+    if (cached?.options !== this.currentRouteOptions() || cached.host !== this.routes[this.preferred] ||
+        Date.now() - cached.at > 6 * 3600 * 1000) {
+      try { await this.refreshImageHost(); }
+      catch (error) { if (error.code === 'CANCELLED') throw error; }
+    }
     const names = images.map((name) => name.replace(/\.[^.]+$/, ''));
     const hashes = await Park.crypto.md5Hex(names.map((n) => `${pid}${n}`));
     return {
