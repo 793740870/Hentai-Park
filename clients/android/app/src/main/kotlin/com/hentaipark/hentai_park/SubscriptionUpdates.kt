@@ -92,7 +92,7 @@ internal fun SubscriptionUpdates(store:ProgressStore,prefs:ReaderPreferences,eve
         Row(Modifier.fillMaxWidth().padding(horizontal = ParkGap.iconEdge), verticalAlignment=Alignment.CenterVertically){
             ParkBackButton(prefs, onClick=back)
             ParkBarTitle(prefs.tr(if(eventsVisible) "订阅更新" else "订阅"))
-            if (!eventsVisible) ParkTool(prefs.tr("添加订阅"), R.drawable.add_action) { editor="" }
+            if (!eventsVisible && targets?.isEmpty() != true) ParkTool(prefs.tr("添加订阅"), R.drawable.add_action) { editor="" }
             IconButton(onClick={if(job==null)check() else job?.cancel()}) {
                 Icon(painterResource(if (job==null) R.drawable.refresh_action else R.drawable.close_action),
                     prefs.tr(if(job==null)"检查订阅更新" else "取消"))
@@ -131,7 +131,13 @@ internal fun SubscriptionUpdates(store:ProgressStore,prefs:ReaderPreferences,eve
             }
             item{Text(prefs.tr("无需登录即可保存订阅；媒体访问取决于原站权限。"),
                 Modifier.padding(horizontal=16.dp,vertical=12.dp),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)}
-            if(targets!=null && rows.isEmpty())item{Text(prefs.tr("还没有订阅"),Modifier.padding(16.dp))}
+            if (targets != null && rows.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(prefs.tr("还没有订阅"), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = { editor = "" }) { Text(prefs.tr("添加订阅")) }
+                }
+            }
             items(rows,key={it.getString("id")}){row->
                 val id = row.getString("id")
                 var menu by remember { mutableStateOf(false) }

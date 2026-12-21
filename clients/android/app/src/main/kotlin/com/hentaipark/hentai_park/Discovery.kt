@@ -117,7 +117,9 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
     var attempt by remember { mutableIntStateOf(0) }
     var source by rememberSaveable(initialSource) { mutableStateOf(initialSource) }
     var id by rememberSaveable(initialSource, initialId) { mutableStateOf(initialId) }
-    var preview by remember(initialSource, initialId) { mutableStateOf(initialPreview) }
+    var preview by remember(initialSource, initialId) {
+        mutableStateOf(initialPreview?.takeIf { source == initialSource && id != null && it.optString("id") == id })
+    }
     val directoryList = rememberLazyListState()
     val accounts = remember { mutableStateMapOf<String,SiteAccount>() }
     var optionsSite by rememberSaveable { mutableStateOf<String?>(null) }
@@ -455,7 +457,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                 }
             }
         }
-        error?.let { Failure(it,prefs::tr){reload++} } ?: CircularProgressIndicator()
+        error?.let { Failure(it,prefs::tr){reload++} } ?: DetailLoading()
         return
     }
     if(chart==null && (site.optBoolean("metadataOnly") || metadataView)) {
@@ -992,6 +994,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
         fixedColumns = if (authorGrid) 0 else prefs.gridColumns,
         landscape = gridAspect > 1f,
     ) else 1
+    val tileWidth = (configuration.screenWidthDp.dp - ParkGap.page * 2 - ParkGap.s * (columns - 1)) / columns
     val headerCount = if (authorGrid) 1 else 0
     PreserveWorkAnchor(list, columns, view.size, headerCount, pages.anchor)
     PullToRefreshBox(
@@ -1038,7 +1041,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                                         onClick = { origin.capture(); select(row) },
                                         onLongClick = { workMenu = row },
                                     )
-                                    .padding(top = 4.dp, bottom = if (authorGrid) 16.dp else 8.dp),
+                                    .padding(top = ParkGap.xs, bottom = if (authorGrid) ParkGap.l else ParkGap.m),
                             ) {
                                 val url = row.optString("cover")
                                 WorkCoverBox(
@@ -1065,20 +1068,15 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                                         maxLines = 2,
                                     )
                                 } else if (!live) {
-                                    Spacer(Modifier.height(5.dp))
-                                    val titleStyle = if (columns >= 3) {
-                                        MaterialTheme.typography.bodySmall
-                                    } else {
-                                        MaterialTheme.typography.bodyMedium
-                                    }
+                                    Spacer(Modifier.height(ParkGap.s))
                                     RemoteText(title, translated, prefs,
-                                        style = titleStyle.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Medium),
+                                        style = workTileTitleStyle(tileWidth),
                                         maxLines = 2, minLines = 2, cardTitle = true)
                                     val meta = remember(row, kind, category, prefs) { workCardMetadata(row, kind, category, prefs) }
                                     if (meta.isNotEmpty()) {
                                         Text(
                                             text = meta,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,

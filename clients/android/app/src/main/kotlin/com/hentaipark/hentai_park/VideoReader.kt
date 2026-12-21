@@ -1564,23 +1564,14 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
     val audio=remember(context) { context.getSystemService(android.media.AudioManager::class.java) }
     val stream=android.media.AudioManager.STREAM_MUSIC
     fun streamVolume()=audio.getStreamVolume(stream).toFloat()/audio.getStreamMaxVolume(stream).coerceAtLeast(1)
-    var volume by remember { mutableFloatStateOf(streamVolume()) }
     var unmutedVolume by rememberSaveable { mutableFloatStateOf(1f) }
     fun changeVolume(level:Float) {
         val max=audio.getStreamMaxVolume(stream)
         audio.setStreamVolume(stream,Math.round(level.coerceIn(0f,1f)*max),0)
-        volume=streamVolume()
     }
     fun mute() {
         val actual=streamVolume()
         if (actual>0) { unmutedVolume=actual;changeVolume(0f) } else changeVolume(unmutedVolume)
-    }
-    DisposableEffect(audio,context) {
-        val observer=object:android.database.ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange:Boolean) { volume=streamVolume() }
-        }
-        context.contentResolver.registerContentObserver(android.provider.Settings.System.CONTENT_URI,true,observer)
-        onDispose { context.contentResolver.unregisterContentObserver(observer) }
     }
     val fullscreen = displayMode != VideoDisplay.Inline
     val activity = LocalContext.current.activity()
@@ -1966,8 +1957,6 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                     }) }
                 }
             }
-            if (!fullscreen && webTarget == null && error == null) TextButton(onClick = { menu = if (menu == "volume") null else "volume" }) { Text(prefs.tr("音量")) }
         }
-        if (!fullscreen && error == null && menu == "volume") Slider(volume, ::changeVolume, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp))
     }
 }

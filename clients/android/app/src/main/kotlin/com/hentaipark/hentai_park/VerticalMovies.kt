@@ -383,12 +383,15 @@ internal fun VerticalMovies(store:ProgressStore, source:String, clips:List<Movie
                         DropdownMenuItem(text={Text(prefs.tr(toggleLabel))},onClick={menu=false;toggle()})
                     }
                 }
-                Column(Modifier.align(Alignment.BottomStart).systemBarsPadding().padding(12.dp).background(Color.Black.copy(alpha=.7f)).padding(8.dp)){
+                Column(Modifier.align(Alignment.BottomStart).systemBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)){
                     val subtitle=current.item.optString("subtitle")
+                    val caption = MaterialTheme.typography.bodySmall.copy(
+                        shadow = androidx.compose.ui.graphics.Shadow(Color.Black, blurRadius = 5f)
+                    )
                     Column(Modifier.heightIn(max=180.dp).verticalScroll(rememberScrollState())) {
-                        Text(current.title,color=Color.White,maxLines=if (expanded || drama) Int.MAX_VALUE else 2,
+                        Text(current.title, style = caption, color=Color.White,maxLines=if (expanded || drama) Int.MAX_VALUE else 2,
                             overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        if (!drama && subtitle.isNotBlank()) Text(subtitle,color=Color.LightGray,
+                        if (!drama && subtitle.isNotBlank()) Text(subtitle, style = caption, color=Color.White,
                             maxLines=if (expanded) Int.MAX_VALUE else 2,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                     if (!drama) {

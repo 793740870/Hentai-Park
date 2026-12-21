@@ -110,6 +110,13 @@ internal fun LoadedCover(bitmap: Bitmap, title: String, prefs: ReaderPreferences
     }
 }
 
+@Composable
+internal fun DetailLoading() {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(Modifier.size(36.dp), strokeWidth = 3.dp)
+    }
+}
+
 internal class OnlineDetailState {
     var detail by mutableStateOf<JSONObject?>(null)
     var summary by mutableStateOf<JSONObject?>(null)
@@ -267,12 +274,12 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
     val detailPadding = PaddingValues(start=16.dp,end=16.dp,top=if(phoneLayout) 12.dp else 16.dp,bottom=16.dp)
     val item=detail ?: run {
         if (preview != null && coverOrigin != null) {
-            Box(Modifier.padding(detailPadding)) {
+            Box(Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 1040.dp).padding(detailPadding)) {
                 DetailOverview(preview, null, site, images, prefs, false, openSite, coverOrigin) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
-        } else CircularProgressIndicator()
+        } else DetailLoading()
         return
     }
     val title=item.optString("title")
@@ -425,7 +432,12 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
         }
         PageTranslationAction(prefs,translationOverride,true) { translationOverride=it }
     }
-    LazyColumn(state=list,contentPadding=detailPadding,verticalArrangement=Arrangement.spacedBy(12.dp)){
+    LazyColumn(
+        state = list,
+        modifier = Modifier.fillMaxWidth().wrapContentWidth().widthIn(max = 1040.dp),
+        contentPadding = detailPadding,
+        verticalArrangement = Arrangement.spacedBy(ParkGap.m),
+    ) {
         item { DetailOverview(item,preview,site,images,prefs,translating,openSite,coverOrigin) {
         if (hasResources) {
             Button(onClick = {

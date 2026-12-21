@@ -177,12 +177,22 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
             } }
             items(files,key={it.name}) { file ->
                 var menu by remember { mutableStateOf(false) }
-                ListItem(modifier=Modifier.clickable(enabled=active==null && !deleting){restoreFile=file.name},headlineContent={Text(file.name)},trailingContent={
+                ListItem(modifier=Modifier.clickable(enabled=active==null && !deleting){restoreFile=file.name},headlineContent={
+                    Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
+                        .format(Date(file.lastModified())))
+                }, supportingContent = {
+                    Text(file.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.MiddleEllipsis)
+                }, trailingContent={
                     Box {
                         IconButton(enabled=active==null && !deleting,onClick={menu=true}) {
                             Icon(painterResource(R.drawable.more_action), prefs.tr("更多"))
                         }
                         DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
+                            DropdownMenuItem(text={Text(prefs.tr("复制"))},onClick={
+                                menu=false
+                                context.getSystemService(ClipboardManager::class.java)
+                                    .setPrimaryClip(ClipData.newPlainText("", file.name))
+                            })
                             DropdownMenuItem(text={Text(prefs.tr("保存"))},onClick={
                                 menu=false
                                 scope.launch {
