@@ -67,7 +67,11 @@ https://github.com/user-attachments/assets/165f1524-9084-4437-bebb-fa9e23ebd316
 
 [查看完整站點清單、排行榜與圖片反搜服務](SITES.md)
 
-**第三方外掛**由各自的作者獨立發布與維護。README 中推薦的儲存庫僅供參考，安裝外掛或更新前，請自行評估其安全性。
+## 推薦的第三方外掛儲存庫
+
+> **免責聲明**：以下第三方外掛儲存庫皆由各自作者獨立發布與維護，與 HentaiPark 無隸屬關係。此處收錄僅供參考，不代表 HentaiPark 對其內容或程式碼提供審核、擔保或背書。HentaiPark 不對第三方外掛的安全性、合法性、可用性及使用風險承擔任何責任；安裝或更新前，請自行核實來源並評估安全性。
+
+- [sucipnoto5-bit/hentaipark-thirdparty](https://github.com/sucipnoto5-bit/hentaipark-thirdparty)
 
 <a id="faq"></a>
 

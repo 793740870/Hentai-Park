@@ -67,7 +67,11 @@ Configure sign-in under More → Sites and proxies under More → Network when n
 
 [View all sites, rankings and reverse image search services](SITES.md)
 
-**Third-party plugins** are published and maintained independently by their authors. Repository recommendations in this README are for reference only. Before installing a plugin or an update, decide for yourself whether it is safe to use.
+## Recommended third-party plugin repositories
+
+> **Disclaimer**: The third-party plugin repositories listed below are published and maintained independently by their respective authors and are not affiliated with HentaiPark. They are listed for reference only and are not audited, guaranteed, or endorsed by HentaiPark. HentaiPark assumes no responsibility for the security, legality, availability, or risks of using third-party plugins. Verify the source and decide for yourself whether a plugin is safe before installing or updating it.
+
+- [sucipnoto5-bit/hentaipark-thirdparty](https://github.com/sucipnoto5-bit/hentaipark-thirdparty)
 
 <a id="faq"></a>
 
