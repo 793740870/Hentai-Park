@@ -81,6 +81,8 @@ export type Source = {
   official?: boolean;
   custom?: boolean;
   availableVersion?: string;
+  version?: string;
+  rollbackVersion?: string;
   manifest?: Record<string, unknown>;
   updatedAt?: string;
   defaultOrder?: number;

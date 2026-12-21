@@ -71,7 +71,6 @@ export function parsePastedCredentials(raw: string): Record<string, string> | nu
 }
 
 export type ReviewSource = Source & {
-  version?: string;
   candidate?: {
     manifest: Record<string, unknown>;
     version: string;
@@ -1445,7 +1444,17 @@ export function SourcePage({
               className="secondary-link"
               disabled={busy || details?.installed === false}
               onClick={async () => {
-                if (await confirmAction(t('回滚到上一可用插件版本？'))) void run('update', { action: 'rollback' });
+                const current = result[0].version ?? manifest.version;
+                const target = result[0].rollbackVersion;
+                const name = String(manifest.name || source);
+                const ok = await confirmAction({
+                  title: t('回滚到上一可用插件版本？'),
+                  description: [name === source ? source : name + ' (' + source + ')',
+                    t('当前版本：') + (current ?? t('未知')), t('→ 目标版本：') + (target ?? t('未知'))].join('  '),
+                  confirmLabel: t('回滚'),
+                  danger: true,
+                });
+                if (ok) void run('update', { action: 'rollback', expectedCurrentVersion: current ?? null, expectedVersion: target ?? null });
               }}
             >
               {t('回滚')}
