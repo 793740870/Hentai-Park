@@ -71,6 +71,8 @@ internal sealed class DiscoveryTitles
         CancellationTokenSource? pending = null;
         void Display(string text)
         {
+            // WorkCardBuilder sets the same initial title, name and tooltip; skip redundant XAML writes.
+            if (title.Text == text) return;
             title.Text = text;
             AutomationProperties.SetName(button, text);
             ToolTipService.SetToolTip(button, text);
@@ -117,8 +119,10 @@ internal sealed class DiscoveryTitles
         title.EffectiveViewportChanged += (sender, args) =>
         {
             var rect = args.EffectiveViewport;
-            visible = rect.Width > 0 && rect.Height > 0 && rect.Right > 0 && rect.Bottom > 0 &&
+            var now = rect.Width > 0 && rect.Height > 0 && rect.Right > 0 && rect.Bottom > 0 &&
                       rect.Left < title.ActualWidth && rect.Top < title.ActualHeight;
+            if (now == visible) return;
+            visible = now;
             _ = Update();
         };
         title.Loaded += (_, _) => { _updates[button] = () => _ = Update(); _ = Update(); };
