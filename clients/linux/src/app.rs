@@ -134,7 +134,10 @@ impl App {
     /// work requests. The stricter `data_saving` check is reserved for the
     /// super mode's site-page search-only behavior.
     pub fn data_saver(&self) -> bool {
-        self.pref_str("dataSavingMode") != "off"
+        matches!(
+            self.pref_str("dataSavingMode").as_str(),
+            "standard" | "super"
+        )
     }
     pub fn download_dir(&self) -> PathBuf {
         let dir = self.pref_str("downloadDirectory");

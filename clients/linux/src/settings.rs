@@ -68,7 +68,7 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     status.set_wrap(true);
     status.set_hexpand(true);
     status.add_css_class("dim-label");
-    let cancel_btn = gtk::Button::with_label(&app.tr("关闭"));
+    let cancel_btn = gtk::Button::with_label(&app.tr("取消"));
     {
         let w = win.downgrade();
         cancel_btn.connect_clicked(move |_| {
@@ -312,6 +312,7 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     lock_pin_confirmation.set_placeholder_text(Some(&app.tr("确认应用锁 PIN")));
     stacked_row(&privacy, &app.tr("确认应用锁 PIN"), &lock_pin_confirmation);
 
+    let presets = edit_presets(&app, &privacy);
     let blocked = gtk::TextView::new();
     blocked.set_wrap_mode(gtk::WrapMode::WordChar);
     blocked.set_accepts_tab(false);
@@ -330,6 +331,12 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     blocked.buffer().set_text(&words);
     stacked_row(&privacy, &app.tr("屏蔽标签"), &blocked_scroll);
 
+    let auto_new = gtk::CheckButton::with_label(&app.tr("自动下载新章节"));
+    auto_new.set_active(app.pref_bool("autoDownloadNew"));
+    network.append(&auto_new);
+    let notify = gtk::CheckButton::with_label(&app.tr("订阅通知"));
+    notify.set_active(app.pref_bool("subscriptionNotifications"));
+    network.append(&notify);
     let dns = gtk::CheckButton::with_label(&app.tr("备用 DNS"));
     dns.set_active(app.pref_bool("siteDnsFallback"));
     network.append(&dns);
@@ -365,6 +372,10 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                 blocked.grab_focus();
                 return;
             }
+            let Ok(rules) = presets() else {
+                status.set_label(&app.tr("屏蔽规则无效"));
+                return;
+            };
             let new_lang = ids[language.selected() as usize].clone();
             let mode = data_modes[data_saving.selected() as usize];
             let chosen_cols = col_choices[grid_cols.selected() as usize];
@@ -405,7 +416,13 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                 ("appLock".into(), json!(app_lock_enabled)),
                 ("appLockAfter".into(), json!(app_lock_after)),
                 ("blockedTags".into(), json!(tags)),
+                ("blockPresets".into(), rules),
                 ("downloadDirectory".into(), json!(dest_dir)),
+                (
+                    "subscriptionNotifications".into(),
+                    json!(notify.is_active()),
+                ),
+                ("autoDownloadNew".into(), json!(auto_new.is_active())),
                 ("siteDnsFallback".into(), json!(dns.is_active())),
             ];
             let prefs_for_disk = prefs.clone();
@@ -762,4 +779,134 @@ fn storage(body: &gtk::Box, win: &gtk::Window, app: &Rc<App>) {
     }
     content.append(&clear_bar);
     content.append(&status);
+}
+
+fn edit_presets(app: &App, parent: &gtk::Box) -> impl Fn() -> Result<Value, ()> {
+    let current = app.pref("blockPresets");
+    let panel = gtk::Expander::new(Some(&app.tr("预设屏蔽")));
+    let list = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    parent.append(&panel);
+    panel.set_child(Some(&list));
+    let defaults: Value = serde_json::from_str(&park_ffi::block_vocabulary()).unwrap_or_default();
+    let mut groups = vec![];
+    for group in defaults["presets"].as_array().into_iter().flatten() {
+        let id = group["id"].as_str().unwrap_or_default().to_owned();
+        let cfg = &current[&id];
+        let card = gtk::Expander::new(Some(&app.tr(group["name"].as_str().unwrap_or_default())));
+        list.append(&card);
+        let box_ = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        card.set_child(Some(&box_));
+        let flags = [
+            ("on", "已启用"),
+            ("title", "同时匹配标题"),
+            ("strong", "强力模式"),
+        ]
+        .map(|(key, name)| {
+            let b = gtk::CheckButton::with_label(&app.tr(name));
+            b.set_active(cfg[key] == true);
+            box_.append(&b);
+            (key, b)
+        });
+        let mut sections = vec![];
+        for (key, title) in [("entries", "普通规则"), ("strongEntries", "扩大范围规则")] {
+            let block = section(&box_, &app.tr(title));
+            let insert = gtk::Button::with_label(&app.tr("添加"));
+            let fields = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            block.append(&fields);
+            let (hint, remove) = (app.tr("多语言别名（每行一个）"), app.tr("删除"));
+            let add = move |name: &str, words: &str| {
+                let row = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+                let term = gtk::Entry::builder().text(name).hexpand(true).build();
+                let aliases = gtk::TextView::builder()
+                    .hexpand(true)
+                    .accepts_tab(false)
+                    .tooltip_text(&hint)
+                    .build();
+                aliases.buffer().set_text(words);
+                let del = gtk::Button::with_label(&remove);
+                let weak = row.downgrade();
+                del.connect_clicked(move |_| {
+                    if let Some(r) = weak.upgrade() {
+                        if let Some(parent) = r.parent().and_downcast::<gtk::Box>() {
+                            parent.remove(&r)
+                        }
+                    }
+                });
+                row.append(&term);
+                row.append(&aliases);
+                row.append(&del);
+                row
+            };
+            for rule in cfg[key]
+                .as_array()
+                .or_else(|| group[key].as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+            {
+                let words = cfg["aliases"][rule]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                fields.append(&add(rule, &words));
+            }
+            let dest = fields.clone();
+            insert.connect_clicked(move |_| dest.append(&add("", "")));
+            block.append(&insert);
+            sections.push((key, fields));
+        }
+        groups.push((id, flags, sections));
+    }
+    move || {
+        let mut out = if current.is_object() {
+            current.clone()
+        } else {
+            json!({})
+        };
+        for (id, flags, sections) in &groups {
+            let mut config = json!({"aliases":{}});
+            for (key, b) in flags {
+                config[*key] = json!(b.is_active())
+            }
+            for (key, block) in sections {
+                let mut entries = vec![];
+                let mut node = block.first_child();
+                while let Some(row) = node {
+                    node = row.next_sibling();
+                    let term = row.first_child().and_downcast::<gtk::Entry>().ok_or(())?;
+                    let buf = term
+                        .next_sibling()
+                        .and_downcast::<gtk::TextView>()
+                        .ok_or(())?
+                        .buffer();
+                    let words = buf.text(&buf.start_iter(), &buf.end_iter(), false);
+                    let aliases = words
+                        .lines()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>();
+                    let raw = term.text().trim().to_owned();
+                    if raw.is_empty() && aliases.is_empty() {
+                        continue;
+                    }
+                    if raw.is_empty()
+                        || !config["aliases"][&raw].is_null()
+                        || park_ffi::block_rule_error(raw.clone()).is_some()
+                    {
+                        return Err(());
+                    }
+                    config["aliases"][&raw] = json!(aliases);
+                    entries.push(raw);
+                }
+                config[*key] = json!(entries);
+            }
+            out[id] = config;
+        }
+        park_domain::settings::valid("blockPresets", &out)
+            .then_some(out)
+            .ok_or(())
+    }
 }
