@@ -7,6 +7,10 @@ Push-Location -LiteralPath $checkRoot
 try {
     & $nodeTool.Source 'tools/check_localizations.mjs'
     if ($LASTEXITCODE -ne 0) { throw '八语言文案检查失败' }
+    & $nodeTool.Source 'tools/check_workflows.mjs'
+    if ($LASTEXITCODE -ne 0) { throw 'GitHub Actions 固定版本检查失败' }
+    & $nodeTool.Source 'tests/ru_localization.test.mjs'
+    if ($LASTEXITCODE -ne 0) { throw '俄语界面安全性检查失败' }
     $sourceCommit = & $gitTool.Source -C $checkRoot rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw '无法读取源码提交' }
     $sourceCommit = $sourceCommit.Trim()

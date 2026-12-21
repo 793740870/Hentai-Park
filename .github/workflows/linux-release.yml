@@ -42,10 +42,10 @@ jobs:
             pkg-config clang cmake libssl-dev libgtk-4-dev libwebkitgtk-6.0-dev \
             libgstreamer1.0-dev desktop-file-utils dpkg-dev python3 rustup \
             dbus-x11 xvfb xauth xdotool gstreamer1.0-tools fonts-dejavu-core
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: clients/web/.nvmrc
       - name: Prepare Rust and shared runtime
@@ -91,7 +91,7 @@ jobs:
               done
               exit 1
             '
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: distribution-linux-amd64
           path: |

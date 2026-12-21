@@ -129,7 +129,7 @@ jobs:
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           mkdir -p test/web-digests
           printf '%s\n' "$DIGEST" > "test/web-digests/$ARCH"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: inputs.publish
         with:
           name: web-digest-${{ matrix.arch }}
@@ -154,7 +154,7 @@ jobs:
       GHCR: ${{ needs.prepare.outputs.ghcr }}
       TAGS: ${{ needs.prepare.outputs.tags }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: {pattern: 'web-digest-*', merge-multiple: true, path: test/web-digests}
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
