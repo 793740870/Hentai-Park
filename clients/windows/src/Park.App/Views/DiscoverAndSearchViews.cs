@@ -98,31 +98,31 @@ public static class DiscoverAndSearchViews
                     option.IsChecked = true;
                     if (selected) return;
                     apply(key);
-                    onSelectDomain(DomainInScope());
+                    onSelectDomain(null);
                 };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(option, $"{name} · {label}");
                 options.Children.Add(option);
             }
             return new Border { Background = c.ContainerHigh, Padding = new Thickness(4), CornerRadius = new CornerRadius(22), Child = options };
         }
-        // Like Web, a scope change keeps the open domain while it still matches the scope.
-        string? DomainInScope() => activeDomain is not null &&
-            FilterDomains([activeDomain], AppSettings.Instance.HomeDimension, AppSettings.Instance.HomeMedia).Count > 0
-                ? activeDomain : null;
-        var filterBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        filterBar.Children.Add(ScopeGroup(L.Tr("内容范围"),
-            [("all", L.Tr("全部")), ("twoD", L.Tr("二次元")), ("threeD", L.Tr("三次元"))],
-            AppSettings.Instance.HomeDimension, key => AppSettings.Instance.HomeDimension = key));
-        filterBar.Children.Add(ScopeGroup(L.Tr("媒体类型"),
-            [("all", L.Tr("全部")), ("image", L.Tr("图片")), ("video", L.Tr("视频")), ("voice", L.Tr("音声")), ("other", L.Tr("其他"))],
-            AppSettings.Instance.HomeMedia, key => AppSettings.Instance.HomeMedia = key));
-        if (AppSettings.Instance.HomeDimension != "all" || AppSettings.Instance.HomeMedia != "all")
-            filterBar.Children.Add(ParkKit.TonalButton(L.Tr("重置"), onClick: () =>
-            {
-                AppSettings.Instance.HomeDimension = AppSettings.Instance.HomeMedia = "all";
-                onSelectDomain(activeDomain);
-            }));
-        contentStack.Children.Add(new HorizontalShelfScroller(true) { ShelfContent = filterBar });
+        // The scope only picks which domains to list, so an open domain has no use for it.
+        if (activeDomain is null)
+        {
+            var filterBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            filterBar.Children.Add(ScopeGroup(L.Tr("内容范围"),
+                [("all", L.Tr("全部")), ("twoD", L.Tr("二次元")), ("threeD", L.Tr("三次元"))],
+                AppSettings.Instance.HomeDimension, key => AppSettings.Instance.HomeDimension = key));
+            filterBar.Children.Add(ScopeGroup(L.Tr("媒体类型"),
+                [("all", L.Tr("全部")), ("image", L.Tr("图片")), ("video", L.Tr("视频")), ("voice", L.Tr("音声")), ("other", L.Tr("其他"))],
+                AppSettings.Instance.HomeMedia, key => AppSettings.Instance.HomeMedia = key));
+            if (AppSettings.Instance.HomeDimension != "all" || AppSettings.Instance.HomeMedia != "all")
+                filterBar.Children.Add(ParkKit.TonalButton(L.Tr("重置"), onClick: () =>
+                {
+                    AppSettings.Instance.HomeDimension = AppSettings.Instance.HomeMedia = "all";
+                    onSelectDomain(null);
+                }));
+            contentStack.Children.Add(new HorizontalShelfScroller(true) { ShelfContent = filterBar });
+        }
 
         // 3. Horizontal Domain Capsule Strip
         var domainStripScroll = new HorizontalShelfScroller(true);
