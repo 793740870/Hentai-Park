@@ -316,6 +316,10 @@ public sealed class AppSettings
         set => Set("homeDimension", value);
     }
 
+    public bool AutoDownloadNew { get => GetBool("autoDownloadNew", false); set => Set("autoDownloadNew", value); }
+    public double NovelSpeechRate { get => Math.Clamp(GetDouble("novelSpeechRate", .5), .2, .8); set => Set("novelSpeechRate", value); }
+    public int NovelAutoScroll { get => Math.Clamp(GetInt32("novelAutoScroll", 30), 10, 100); set => Set("novelAutoScroll", value); }
+
     public string HomeMedia
     {
         get => GetString("homeMedia", "all");
@@ -593,6 +597,11 @@ public sealed class AppSettings
         }
     }
 
+    public JsonObject BlockPresets
+    {
+        get { lock (_lock) return _values["blockPresets"]?.DeepClone() as JsonObject ?? new(); }
+        set => SetNode("blockPresets", value.DeepClone());
+    }
     public JsonObject BlockedIdentities(bool authors)
     {
         lock (_lock)
