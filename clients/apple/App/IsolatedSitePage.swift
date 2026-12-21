@@ -120,7 +120,26 @@ import WebKit
         view.configuration.userContentController.add(compiled)
         let request = try await verification?.prepare(view, url: url) ?? URLRequest(url: url)
         guard active else { return }
-        view.load(request)
+        if case .game(let game) = policy, let player = game.player() {
+          guard let movieURL = URL(string: game.movie()), let scriptURL = URL(string: player),
+            [scriptURL,movieURL].allSatisfy({ $0.scheme == "https" && $0.host == url.host && ($0.port ?? 443) == (url.port ?? 443) && $0.user == nil && $0.password == nil }),
+            game.allowsResource(address: player), game.allowsResource(address: game.movie())
+          else { throw SiteReadError.malformed }
+          let data = try JSONEncoder().encode([player, game.movie()])
+          let args = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "<", with: "\\u003c")
+          view.loadHTMLString("""
+            <!doctype html><meta name="viewport" content="width=device-width">
+            <style>html,body,ruffle-player{margin:0;width:100%;height:100%;overflow:hidden}</style>
+            <body><script>
+            const [src,movie]=\(args);
+            window.RufflePlayer={config:{polyfills:false,allowScriptAccess:false,openUrlMode:"deny"}};
+            const script=document.createElement("script");
+            script.onload=async()=>{const player=window.RufflePlayer.newest().createPlayer();
+              document.body.replaceChildren(player);await player.load(movie);player.focus()};
+            script.src=src;document.head.appendChild(script);
+            </script>
+            """, baseURL: url)
+        } else { view.load(request) }
       } catch { if active { state(false, true) } }
     }
     func close(_ view: WKWebView) {
@@ -151,6 +170,15 @@ import WebKit
       if !response.isForMainFrame, response.response.url?.absoluteString == "about:blank",
         policy.permits(response.response.url, subframe: true)
       {
+        decisionHandler(.allow)
+        return
+      }
+      if response.isForMainFrame, !(response.response is HTTPURLResponse),
+        case .game(let game) = policy, game.player() != nil,
+        let url = policy.url, response.response.url == url, policy.permits(url),
+        response.response.mimeType == "text/html", response.canShowMIMEType
+      {
+        // The local Ruffle wrapper has no HTTP status.
         decisionHandler(.allow)
         return
       }

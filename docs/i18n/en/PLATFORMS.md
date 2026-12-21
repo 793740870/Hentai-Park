@@ -18,7 +18,7 @@ Tablets use the same APKs as phones. Pick the one for your device’s architectu
 
 iOS 15 or later is required. Sign the IPA before installation. Files marked `unsigned` need to be re-signed. Installation depends on the provisioning profile. Use the same bundle ID and signing identity when upgrading to retain access to data and Keychain items. There is no in-app installation of updates.
 
-iOS may suspend long downloads, recordings or translations in the background. Keep the app open for long tasks. Subscription checks are scheduled by the system; force-quitting can stop them. Offline HLS stays as a playlist with segments. HTML games require iOS 17 or later for isolated saves. Flash is unsupported; virtual keys may not reach cross-origin frames. The app lock hides the app-switcher preview. Screenshot blocking, volume-key page turns and manual refresh-rate selection are unavailable. Some sites may require verification that cannot be completed on iOS; playback and downloads depend on supported formats.
+iOS may suspend long downloads, recordings or translations in the background. Keep the app open for long tasks. Subscription checks are scheduled by the system; force-quitting can stop them. Offline HLS stays as a playlist with segments. HTML games require iOS 17 or later for isolated saves. Compatible Flash games can try a same-origin Ruffle player supplied by the site (not yet tested on device); virtual keys may not reach cross-origin frames. The app lock hides the app-switcher preview. Screenshot blocking, volume-key page turns and manual refresh-rate selection are unavailable. Some sites may require verification that cannot be completed on iOS; playback and downloads depend on supported formats.
 
 ## iPad
 
