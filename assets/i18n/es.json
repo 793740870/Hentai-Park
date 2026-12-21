@@ -2282,5 +2282,12 @@
   "无法打开本地数据。请检查磁盘空间和数据目录的读写权限，再重试。": "No se pudieron abrir los datos locales. Comprueba el espacio libre y los permisos de lectura y escritura de la carpeta de datos e inténtalo de nuevo.",
   "无法加载应用组件。请检查安装文件是否完整，修复安装后重试。": "No se pudieron cargar los componentes. Comprueba los archivos y repara la instalación antes de volver a intentarlo.",
   "全部重试": "Reintentar todo",
-  "字幕时间轴": "Línea de tiempo de subtítulos"
+  "字幕时间轴": "Línea de tiempo de subtítulos",
+  "长按倍速": "Velocidad al mantener pulsado",
+  "双击快进/快退秒数": "Segundos de avance/retroceso al tocar dos veces",
+  "{speed} 倍速": "{speed}× velocidad",
+  "长按 {speed} 倍速，双击跳转 {seconds} 秒": "Mantén pulsado {speed}×, doble toque para saltar {seconds} s",
+  "快进 {seconds} 秒": "Avanzar {seconds} s",
+  "快退 {seconds} 秒": "Retroceder {seconds} s",
+  "{speed} 倍速播放中": "Reproduciendo a {speed}×"
 }

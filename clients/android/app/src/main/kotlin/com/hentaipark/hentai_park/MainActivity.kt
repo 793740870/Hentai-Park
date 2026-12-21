@@ -37,6 +37,9 @@ import uniffi.park_ffi.StorageException
 private val supportedLanguages = languages.keys.filter(String::isNotBlank)
     .map { Locale.forLanguageTag(it).language }.toSet()
 
+internal val videoDoubleTapSeekOptions = listOf(5, 10, 15, 30)
+internal val videoLongPressSpeedOptions = listOf(2, 3, 4)
+
 private fun systemLanguage(locales: android.os.LocaleList): String =
     (0 until locales.size()).asSequence().map { locales[it] }
         .firstOrNull { it.language in supportedLanguages }?.toLanguageTag() ?: "en"
@@ -211,6 +214,24 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
     suspend fun shortVideoCount(preload: Boolean, value: Int) {
         save(if (preload) "shortVideoPreloadCount" else "shortVideoRetainedCount", value)
         if (preload) shortPreload = value else shortRetain = value
+    }
+    var videoDoubleTapSeekSeconds by mutableIntStateOf(
+        data.optInt("videoDoubleTapSeekSeconds", 5).takeIf { it in videoDoubleTapSeekOptions } ?: 5
+    )
+        private set
+    var videoLongPressSpeed by mutableIntStateOf(
+        data.optInt("videoLongPressSpeed", 2).takeIf { it in videoLongPressSpeedOptions } ?: 2
+    )
+        private set
+    suspend fun setVideoDoubleTapSeekSeconds(seconds: Int) {
+        require(seconds in videoDoubleTapSeekOptions)
+        save("videoDoubleTapSeekSeconds", seconds)
+        videoDoubleTapSeekSeconds = seconds
+    }
+    suspend fun setVideoLongPressSpeed(speed: Int) {
+        require(speed in videoLongPressSpeedOptions)
+        save("videoLongPressSpeed", speed)
+        videoLongPressSpeed = speed
     }
     var readerDual by mutableStateOf(data.optString("readerDual","off"))
         private set

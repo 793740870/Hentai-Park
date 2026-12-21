@@ -2282,5 +2282,12 @@
   "无法打开本地数据。请检查磁盘空间和数据目录的读写权限，再重试。": "Could not open local data. Check free space and read/write access to the data folder, then retry.",
   "无法加载应用组件。请检查安装文件是否完整，修复安装后重试。": "Could not load app components. Check the installed files and repair the installation before retrying.",
   "全部重试": "Retry all",
-  "字幕时间轴": "Subtitle Timeline"
+  "字幕时间轴": "Subtitle Timeline",
+  "长按倍速": "Long-press speed",
+  "双击快进/快退秒数": "Double-tap skip seconds",
+  "{speed} 倍速": "{speed}× speed",
+  "长按 {speed} 倍速，双击跳转 {seconds} 秒": "Long-press {speed}× speed, double-tap to skip {seconds} s",
+  "快进 {seconds} 秒": "Skip forward {seconds} s",
+  "快退 {seconds} 秒": "Skip back {seconds} s",
+  "{speed} 倍速播放中": "Playing at {speed}× speed"
 }

@@ -1858,7 +1858,14 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                 .focusRequester(keyFocus)
                 .focusable()) {
                 AndroidView(factory = { _ ->
-                    VideoControls(hostActivity, player, { prefs.tr(it) }, menuColors).apply {
+                    VideoControls(
+                        hostActivity, player,
+                        { prefs.tr(it) },
+                        { key, params -> prefs.tr(key, params) },
+                        { prefs.videoLongPressSpeed.toFloat() },
+                        { prefs.videoDoubleTapSeekSeconds * 1000L },
+                        menuColors,
+                    ).apply {
                         onFullscreen = { expanded ->
                             val size = player.videoSize
                             changeDisplay(when {

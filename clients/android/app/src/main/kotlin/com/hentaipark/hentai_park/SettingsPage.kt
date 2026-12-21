@@ -29,13 +29,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 internal val settingsGroups = listOf(
-    "使用" to listOf("外观", "阅读", "短视频", "书架与下载", "搜索与翻译"),
+    "使用" to listOf("外观", "阅读", "播放设置", "短视频", "书架与下载", "搜索与翻译"),
     "连接与隐私" to listOf("网络", "隐私与安全", "订阅与通知","内容过滤"),
     "数据" to listOf("站点", "存储", "备份", "关于"),
 )
 internal fun settingsIcon(section: String) = when (section) {
     "外观" -> R.drawable.settings_palette
     "阅读" -> R.drawable.settings_read
+    "播放设置" -> R.drawable.play_action
     "短视频" -> R.drawable.settings_video
     "书架与下载" -> R.drawable.nav_favorites
     "搜索与翻译" -> R.drawable.translate_action
@@ -59,6 +60,7 @@ internal fun ReaderPreferences.sectionSummary(section: String): String = when(se
     "外观" -> tr(listOf("跟随系统","浅色","深色").getOrElse(mode){"跟随系统"}) + " · " +
         (languages[language]?.takeIf { language.isNotEmpty() } ?: tr("跟随系统"))
     "阅读" -> tr(listOf("上下滚动（条漫）","左右翻页（从左到右）","左右翻页（日漫，从右到左）")[readerMode])
+    "播放设置" -> tr("长按 {speed} 倍速，双击跳转 {seconds} 秒", mapOf("speed" to videoLongPressSpeed.toString(), "seconds" to videoDoubleTapSeekSeconds.toString()))
     "短视频" -> tr("预加载 {preload} 条，保留已看 {retained} 条",mapOf("preload" to shortPreload.toString(),"retained" to shortRetain.toString()))
     "书架与下载" -> if(libraryHours==0) tr("不自动检查更新") else tr("每 {hours} 小时检查更新",mapOf("hours" to libraryHours.toString()))
     "搜索与翻译" -> tr("多语言搜索、内容翻译")
@@ -211,6 +213,15 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                         ReaderFontSlider(prefs.tr("字号"), prefs.fontSize, !saving) { font -> save { prefs.resize(font) } }
                     }
                 }
+            }
+            "播放设置" -> SettingsGroup {
+                SettingChoice(prefs.tr("双击快进/快退秒数"), prefs.videoDoubleTapSeekSeconds,
+                    videoDoubleTapSeekOptions.associateWith { prefs.tr("{seconds}秒", mapOf("seconds" to it.toString())) },
+                    !saving) { save { prefs.setVideoDoubleTapSeekSeconds(it) } }
+                SettingsDivider()
+                SettingChoice(prefs.tr("长按倍速"), prefs.videoLongPressSpeed,
+                    videoLongPressSpeedOptions.associateWith { prefs.tr("{speed} 倍速", mapOf("speed" to it.toString())) },
+                    !saving) { save { prefs.setVideoLongPressSpeed(it) } }
             }
             "短视频" -> SettingsGroup {
                 SettingChoice(prefs.tr("预加载视频数"), prefs.shortPreload, (0..20).associateWith(Int::toString), !saving) { save { prefs.shortVideoCount(true, it) } }
