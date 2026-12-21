@@ -98,13 +98,17 @@ public static class DiscoverAndSearchViews
                     option.IsChecked = true;
                     if (selected) return;
                     apply(key);
-                    onSelectDomain(null);
+                    onSelectDomain(DomainInScope());
                 };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(option, $"{name} · {label}");
                 options.Children.Add(option);
             }
             return new Border { Background = c.ContainerHigh, Padding = new Thickness(4), CornerRadius = new CornerRadius(22), Child = options };
         }
+        // Like Web, a scope change keeps the open domain while it still matches the scope.
+        string? DomainInScope() => activeDomain is not null &&
+            FilterDomains([activeDomain], AppSettings.Instance.HomeDimension, AppSettings.Instance.HomeMedia).Count > 0
+                ? activeDomain : null;
         var filterBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         filterBar.Children.Add(ScopeGroup(L.Tr("内容范围"),
             [("all", L.Tr("全部")), ("twoD", L.Tr("二次元")), ("threeD", L.Tr("三次元"))],
@@ -116,7 +120,7 @@ public static class DiscoverAndSearchViews
             filterBar.Children.Add(ParkKit.TonalButton(L.Tr("重置"), onClick: () =>
             {
                 AppSettings.Instance.HomeDimension = AppSettings.Instance.HomeMedia = "all";
-                onSelectDomain(null);
+                onSelectDomain(activeDomain);
             }));
         contentStack.Children.Add(new HorizontalShelfScroller(true) { ShelfContent = filterBar });
 
@@ -1529,10 +1533,11 @@ public static class DiscoverAndSearchViews
     {
         return domains.Where(d =>
         {
+            // Same rule as the shared core and Web: a domain outside both dimension lists matches either one.
             var dimOk = dimension switch
             {
-                "twoD" => PublicContract.TwoDDomains.Contains(d) || d is "onlineGame" or "other",
-                "threeD" => PublicContract.ThreeDDomains.Contains(d) || d is "onlineGame" or "other",
+                "twoD" => !PublicContract.ThreeDDomains.Contains(d),
+                "threeD" => !PublicContract.TwoDDomains.Contains(d),
                 _ => true,
             };
             if (!dimOk) return false;
