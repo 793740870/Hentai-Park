@@ -307,7 +307,7 @@ internal fun VerticalMovies(store:ProgressStore, source:String, clips:List<Movie
     val gestureHint = rememberGestureHint()
     fun togglePlayback() {
         if (active?.ended == true) {
-            active?.player?.seekTo(0)
+            active.player?.seekTo(0)
             wantsPlay = true
         } else wantsPlay = !wantsPlay
     }

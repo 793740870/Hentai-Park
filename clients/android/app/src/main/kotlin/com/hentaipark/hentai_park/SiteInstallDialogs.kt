@@ -36,7 +36,7 @@ internal fun SiteInstallFlow(
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     var address by rememberSaveable { mutableStateOf("") }
     var repository by remember { mutableStateOf<List<JSONObject>?>(null) }
-    var installedKeys by remember { mutableStateOf(emptySet<String>()) }
+    var installedOrigins by remember { mutableStateOf(emptyMap<String, String>()) }
     var selected by remember { mutableStateOf(emptySet<Int>()) }
     var offer by remember { mutableStateOf<PluginOffer?>(null) }
     var changed by remember { mutableStateOf(false) }
@@ -114,8 +114,8 @@ internal fun SiteInstallFlow(
                 work {
                     if (android.net.Uri.parse(target).lastPathSegment?.endsWith(".json", true) == true) {
                         val entries = JSONArray(sourceCall(context) { s, r -> s.pluginRepository(target, r) }).objects()
-                        installedKeys = JSONObject(sourceCall(context) { s, r -> s.pluginRegistry(r) })
-                            .getJSONArray("sources").objects().mapNotNull { it.optText("key") }.toSet()
+                        installedOrigins = JSONObject(sourceCall(context) { s, r -> s.pluginRegistry(r) })
+                            .getJSONArray("sources").objects().associate { it.getString("key") to it.optString("origin") }
                         repository = entries
                     } else offer = sourceCall(context) { s, r -> s.previewPluginUrl(target, null, version, r) }
                 }
@@ -124,7 +124,7 @@ internal fun SiteInstallFlow(
     }
     if (offer == null) repository?.let { entries ->
         val linked = entries.filterNot { it.isNull("linkVersion") }.mapNotNull { it.optText("key") }
-        val available = entries.indices.filter { entries[it].optText("key") !in installedKeys }
+        val available = entries.indices.filter { entries[it].optText("key") !in installedOrigins }
         val allSelected = available.isNotEmpty() && available.all { it in selected }
         AlertDialog(onDismissRequest = ::close, title = { Text(prefs.tr("添加站点")) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -134,9 +134,12 @@ internal fun SiteInstallFlow(
                         Text(prefs.tr("已选 {count}", mapOf("count" to selected.size.toString())),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(enabled = !busy && (available.isNotEmpty() || selected.isNotEmpty()), onClick = {
-                            selected = if (allSelected || available.isEmpty()) emptySet() else selected + available
-                        }) { Text(prefs.tr(if (allSelected || available.isEmpty()) "取消全选" else "全选")) }
+                        if (available.isNotEmpty() || selected.isNotEmpty()) {
+                            val clear = allSelected || available.isEmpty()
+                            TextButton(enabled = !busy, onClick = {
+                                selected = if (clear) emptySet() else selected + available
+                            }) { Text(prefs.tr(if (clear) "取消全选" else "全选")) }
+                        }
                     }
                 }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -166,10 +169,12 @@ internal fun SiteInstallFlow(
                     }
                     itemsIndexed(entries) { id, entry ->
                         val checked = id in selected
-                        val installed = entry.optText("key") in installedKeys
+                        val origin = entry.optText("key")?.let { installedOrigins[it] }
+                        // 外部仓库不能覆盖内置和官方站点。
+                        val selectable = !busy && (origin == null || origin == "url")
                         Row(
                             Modifier.fillMaxWidth()
-                                .toggleable(value = checked, enabled = !busy, role = Role.Checkbox) {
+                                .toggleable(value = checked, enabled = selectable, role = Role.Checkbox) {
                                     selected = if (checked) selected - id else selected + id
                                 }
                                 .padding(horizontal = 4.dp, vertical = 10.dp),
@@ -177,9 +182,9 @@ internal fun SiteInstallFlow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Box(Modifier.weight(1f)) {
-                                RepositoryEntrySummary(prefs, entry, installed = installed)
+                                RepositoryEntrySummary(prefs, entry, origin = origin)
                             }
-                            Checkbox(checked = checked, onCheckedChange = null, enabled = !busy)
+                            Checkbox(checked = checked, onCheckedChange = null, enabled = selectable)
                         }
                     }
                 }
@@ -212,7 +217,7 @@ internal fun SiteInstallFlow(
                     if (repository == null) {
                         onInstalled(emptyList(), null)
                     } else {
-                        installedKeys = installedKeys + pluginKey
+                        installedOrigins = installedOrigins + (pluginKey to "url")
                         selected = selected - batch[position]
                         position++
                         previewNext()
@@ -224,7 +229,7 @@ internal fun SiteInstallFlow(
 }
 
 @Composable
-internal fun RepositoryEntrySummary(prefs: ReaderPreferences, entry: JSONObject, installed: Boolean = false) {
+internal fun RepositoryEntrySummary(prefs: ReaderPreferences, entry: JSONObject, origin: String?) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(entry.optText("name") ?: entry.optText("key").orEmpty(),
             modifier = Modifier.fillMaxWidth(),
@@ -235,7 +240,12 @@ internal fun RepositoryEntrySummary(prefs: ReaderPreferences, entry: JSONObject,
             entry.optText("category")?.let { prefs.tr(domainNames[it] ?: it) },
             entry.optText("version")?.let { "v$it" },
             entry.optText("type")?.let { type -> prefs.tr(typeName(type)) },
-            if (installed) prefs.tr("已安装") else null,
+            if (origin != null) prefs.tr("已安装") else null,
+            when (origin) {
+                "builtin" -> prefs.tr("内置")
+                "official" -> prefs.tr("官方")
+                else -> null
+            },
         ).joinToString(" · ")
         if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
