@@ -6,7 +6,7 @@
 
 Windows 原生客户端位于 `clients/windows`，采用 **.NET 10（C#）+ Windows App SDK（WinUI 3）** 单解决方案模块化架构，不修改根仓库 Flutter/Android 构建链。
 
-- 工具链：.NET SDK 10.0+、Windows 10 SDK（10.0.19041.0+）、Node.js 22+（用于契约生成与资产同步）、Rust、Python、目标架构的 MSVC C++ 工具、Microsoft Edge WebView2 Evergreen Runtime。生成安装程序还需要 Inno Setup 6。
+- 工具链：.NET SDK 10.0+、Windows 10 SDK（10.0.19041.0+）、Node.js 24（至少 24.22.3）、pnpm 10.33.2（用于契约生成与资产同步）、Rust、Python、目标架构的 MSVC C++ 工具、Microsoft Edge WebView2 Evergreen Runtime。生成安装程序还需要 Inno Setup 6。
 - Windows 按不区分大小写的文件名规则检查插件标识，防止不同站点共用 Cookie 文件。安装时保留已卸载站点的标识归属。加载旧注册表时跳过有歧义的第三方记录，并保留原文件。
 - 唯一共享事实源：`assets/public-contract.json`、`assets/runtime/park_runtime.js`、`assets/sources/*.js`、`assets/i18n/*.json`、`assets/tag_translations/`、`assets/worldbook_terms/` 与根 `pubspec.yaml` 版本号。`clients/windows/assets/` 为构建期同步副本，已在 `.gitignore` 中忽略，不纳入版本控制。
 
@@ -25,6 +25,7 @@ Windows 原生客户端位于 `clients/windows`，采用 **.NET 10（C#）+ Wind
 在仓库根目录执行以下命令（PowerShell）：
 
 ```powershell
+pnpm --dir clients/web --filter '@hentai-park/source-runner...' install --frozen-lockfile
 node 'clients/windows/scripts/sync-assets.mjs'
 node 'clients/windows/scripts/check-localizations.mjs'
 dotnet build 'clients/windows/src/Park.App/Park.App.csproj' -c Release
