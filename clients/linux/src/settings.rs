@@ -151,6 +151,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     // --- Section 2: 阅读与播放 ---
     let reading = section(&body, &app.tr("阅读与播放"));
 
+    let crop = gtk::CheckButton::with_label(&app.tr("裁剪白边"));
+    crop.set_active(app.pref_bool("readerCrop"));
+    reading.append(&crop);
     let reader_modes = [
         app.tr("上下滚动（条漫）"),
         app.tr("左右翻页（从左到右）"),
@@ -391,6 +394,7 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                 ("themeMode".into(), json!(theme.selected() as i64)),
                 ("gridColumns".into(), json!(chosen_cols)),
                 ("dataSavingMode".into(), json!(mode)),
+                ("readerCrop".into(), json!(crop.is_active())),
                 ("readerMode".into(), json!(chosen_reader)),
                 ("preloadPages".into(), json!(chosen_preload)),
                 ("novelFontSize".into(), json!(chosen_novel_size)),
