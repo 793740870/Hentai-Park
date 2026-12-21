@@ -2289,5 +2289,7 @@
   "长按 {speed} 倍速，双击跳转 {seconds} 秒": "Mantén pulsado {speed}×, doble toque para saltar {seconds} s",
   "快进 {seconds} 秒": "Avanzar {seconds} s",
   "快退 {seconds} 秒": "Retroceder {seconds} s",
-  "{speed} 倍速播放中": "Reproduciendo a {speed}×"
+  "{speed} 倍速播放中": "Reproduciendo a {speed}×",
+  "不支持此操作": "Esta acción no es compatible",
+  "加载中": "Cargando"
 }

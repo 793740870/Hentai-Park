@@ -2289,5 +2289,7 @@
   "长按 {speed} 倍速，双击跳转 {seconds} 秒": "Long-press {speed}× speed, double-tap to skip {seconds} s",
   "快进 {seconds} 秒": "Skip forward {seconds} s",
   "快退 {seconds} 秒": "Skip back {seconds} s",
-  "{speed} 倍速播放中": "Playing at {speed}× speed"
+  "{speed} 倍速播放中": "Playing at {speed}× speed",
+  "不支持此操作": "This action is not supported",
+  "加载中": "Loading"
 }
