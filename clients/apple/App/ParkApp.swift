@@ -523,8 +523,12 @@ private enum LibraryDestination {
             let wide = fitsColumns
             #endif
             if wide {
+                // Keep the list and detail within the space left by the optional sidebar.
+                let hasSidebar = geometry.size.width >= (textSize.isAccessibilityCategory ? 1280 : 1000)
+                let available = geometry.size.width - (hasSidebar ? 182 : 1)
+                let listWidth = min(520, max(textSize.isAccessibilityCategory ? 420 : 320, available * 0.44))
                 HStack(spacing: 0) {
-                    if geometry.size.width >= (textSize.isAccessibilityCategory ? 1280 : 1000) {
+                    if hasSidebar {
                         List {
                             ForEach(labels.indices, id: \.self) { index in
                                 Button { choose(index) } label: { rootLabel(index) }
@@ -534,9 +538,9 @@ private enum LibraryDestination {
                         Divider()
                     }
                     VStack(alignment: .leading) {
-                        if geometry.size.width < (textSize.isAccessibilityCategory ? 1280 : 1000) { sectionPicker }
+                        if !hasSidebar { sectionPicker }
                         section(group)
-                    }.frame(minWidth: 420, maxWidth: min(520, geometry.size.width * 0.44))
+                    }.frame(width: listWidth)
                     Divider()
                     detail(showBack: true).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -934,7 +938,7 @@ private enum LibraryDestination {
                 } else if let session = model.session {
                     DownloadControls(selection: downloadSelection, works: filtered, allWorks: rows,
                                      untypedSources: Set(rows.filter { $0.downloaded && !$0.invalidDownload && $0.itemKind == nil }.map(\.source)),
-                                     session: session, tr: access.tr, showExports: { showingComicExports = true },
+                                     session: session, tr: access.tr, incognito: access.privacy?.incognito == true, showExports: { showingComicExports = true },
                                      manageCategories: { destination = .categories }, recordings: { destination = .recordings }) {
                         Button {
                             guard !savingDownloadMode else { return }
@@ -981,13 +985,16 @@ private enum LibraryDestination {
                     Section {
                         if index == 2, let session = model.session {
                             GameQueueRows(session: session, media: downloadSelection.kind, status: downloadSelection.status,
-                                          showEmpty: false, tr: access.tr)
+                                          showEmpty: filtered.isEmpty && damaged.isEmpty,
+                                          hasOtherDownloads: rows.contains { $0.downloaded || $0.invalidDownload },
+                                          tr: access.tr)
                         }
-                        if filtered.isEmpty && damaged.isEmpty {
+                        if index == 1 && filtered.isEmpty {
+                            let hasFavorites = rows.contains { $0.favorite }
                             ParkEmptyStateView(
-                                icon: index == 1 ? "bookmark" : "arrow.down.to.line",
-                                title: access.tr(index == 1 ? "还没有收藏" : "没有下载任务"),
-                                subtitle: access.tr(index == 1 ? "在作品详情页点“收藏”，作品就会出现在这里" : "在作品详情页点击下载按钮，下载后可离线阅读或观看\n也可以导入本地的 CBZ / ZIP 漫画")
+                                icon: "bookmark",
+                                title: access.tr(hasFavorites ? "没有符合条件的作品" : "还没有收藏"),
+                                subtitle: access.tr(hasFavorites ? "调整搜索或筛选条件试试" : "在作品详情页点“收藏”，作品就会出现在这里")
                             )
                             .listRowBackground(Color.clear)
                         } else if index == 1, let session = model.session {
@@ -2096,6 +2103,10 @@ private struct HomeRefresh: ViewModifier {
     }
 
     @ViewBuilder private var scopeMenus: some View {
+        if dimension != "all" || media != "all" {
+            Button(tr("重置")) { save(dimension: "all", media: "all") }
+                .buttonStyle(ParkGlassPillButtonStyle()).disabled(saving)
+        }
         Menu {
             Button(tr("全部")) { save(dimension: "all", media: media) }
             Button(tr("二次元")) { save(dimension: "twoD", media: media) }
@@ -2427,6 +2438,7 @@ private struct HomeRefresh: ViewModifier {
     @State private var paused = false
     @State private var cursorHistory = Set<String>()
     @Environment(\.sizeCategory) private var textSize
+    @ScaledMetric(relativeTo: .subheadline) private var titleHeight: CGFloat = 36
 
     var body: some View {
         let aspect = ParkAspect.batchAspect(for: works, mediaType: site.mediaType, category: site.category)
@@ -2447,12 +2459,18 @@ private struct HomeRefresh: ViewModifier {
                                     placeholder: ParkAspect.placeholderSymbol(mediaType: work.mediaKind ?? site.mediaType, category: site.category),
                                     coverBlurred: work.coverBlurred == true, duration: work.duration,
                                     badge: work.badge, badgeColor: work.badgeColor)
-                                RemoteText(original: work.title, dictionary: nil, session: session, library: library, locale: locale, page: translation)
-                                    .font(.subheadline.weight(.medium)).lineLimit(textSize.isAccessibilityCategory ? 4 : 2)
-                                    .multilineTextAlignment(.leading)
-                                let metadata = ParkWorkMetadata.items(for: work, mediaType: work.mediaKind ?? site.mediaType, tr: tr)
-                                if !metadata.isEmpty {
-                                    Text(metadata.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    RemoteText(original: work.title, dictionary: nil, session: session, library: library, locale: locale, page: translation)
+                                        .font(.system(.subheadline, design: .serif).weight(.medium))
+                                        .lineLimit(textSize.isAccessibilityCategory ? 4 : 2)
+                                        .multilineTextAlignment(.leading)
+                                        .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .topLeading)
+                                    let metadata = ParkWorkMetadata.items(for: work, mediaType: work.mediaKind ?? site.mediaType, tr: tr)
+                                    if !metadata.isEmpty {
+                                        Text(metadata.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+                                            .lineLimit(textSize.isAccessibilityCategory ? 2 : 1)
+                                            .multilineTextAlignment(.leading)
+                                    }
                                 }
                             }.frame(width: width, alignment: .leading)
                         }.buttonStyle(.plain).disabled(!site.detail)
