@@ -55,8 +55,8 @@ class SiteSuite : Instrumentation() {
                         checkNotNull(activity.preferences).also { it.confirm() }
                     }
                 }
-                check(prefs.confirmed && prefs.proxy.isEmpty())
-                val service = AndroidSources.get(activity, prefs.proxy)
+                check(prefs.confirmed)
+                val service = AndroidSources.get(activity)
                 val index = activity.assets.open("sources/index.json").bufferedReader().use {
                     JSONObject(it.readText()).getJSONArray("sources")
                 }
