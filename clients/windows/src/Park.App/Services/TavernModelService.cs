@@ -30,6 +30,7 @@ public sealed class TavernModelService : IDisposable
     public Task<string[]> ModelsAsync(string endpoint, string key, CancellationToken ct = default) =>
         Task.Run(() =>
         {
+            ct.ThrowIfCancellationRequested();
             var service = _service ?? throw new InvalidOperationException("model_service_unavailable");
             using var request = new Request();
             using var registration = ct.Register(request.Cancel);
@@ -41,6 +42,7 @@ public sealed class TavernModelService : IDisposable
         double temperature, uint maxTokens, Action<string> delta, CancellationToken ct = default) =>
         Task.Run(() =>
         {
+            ct.ThrowIfCancellationRequested();
             var service = _service ?? throw new InvalidOperationException("model_service_unavailable");
             using var request = new Request();
             using var registration = ct.Register(request.Cancel);
