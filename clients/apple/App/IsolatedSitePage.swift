@@ -86,6 +86,13 @@ import WebKit
       Task { await prepare(view) }
       return view
     }
+    private func isGameResource(_ address: String, on origin: URL) -> Bool {
+      guard let resource = URL(string: address), resource.scheme == "https" else { return false }
+      guard resource.user == nil, resource.password == nil else { return false }
+      guard let host = origin.host, resource.host == host else { return false }
+      let port: Int = resource.port ?? 443
+      return port == (origin.port ?? 443)
+    }
     private func prepare(_ view: WKWebView) async {
       guard active else { return }
       guard let url = policy.url, policy.permits(url) else {
@@ -121,11 +128,11 @@ import WebKit
         let request = try await verification?.prepare(view, url: url) ?? URLRequest(url: url)
         guard active else { return }
         if case .game(let game) = policy, let player = game.player() {
-          guard let movieURL = URL(string: game.movie()), let scriptURL = URL(string: player),
-            [scriptURL,movieURL].allSatisfy({ $0.scheme == "https" && $0.host == url.host && ($0.port ?? 443) == (url.port ?? 443) && $0.user == nil && $0.password == nil }),
-            game.allowsResource(address: player), game.allowsResource(address: game.movie())
+          let movie = game.movie()
+          guard isGameResource(player, on: url), isGameResource(movie, on: url),
+            game.allowsResource(address: player), game.allowsResource(address: movie)
           else { throw SiteReadError.malformed }
-          let data = try JSONEncoder().encode([player, game.movie()])
+          let data = try JSONEncoder().encode([player, movie])
           let args = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "<", with: "\\u003c")
           view.loadHTMLString("""
             <!doctype html><meta name="viewport" content="width=device-width">
