@@ -726,12 +726,12 @@
     {
       "key": "google_lens",
       "name": "谷歌智能镜头",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "comic",
       "category": "other",
       "reverseSearchCategory": "general",
       "file": "google_lens.js",
-      "description": "综合图片反搜；在应用内浏览器上传并查找完全匹配出处",
+      "description": "综合图片反搜，使用整张图片查找出处",
       "minAppVersion": "0.9.2"
     },
     {

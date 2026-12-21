@@ -461,6 +461,8 @@ private class AndroidSourceBrowser(private val context: Context) : SourceBrowser
                     Uri.parse(loadingUrl).host.equals(originUri.host, true)
                 } == true
                 when {
+                    sameOrigin && mediaSession == null && input.optBoolean("document") && canReadDocument(input) ->
+                        navigateForTask(entry, input.getString("url"), task)
                     sameOrigin -> task.run()
                     loadingSameOrigin -> entry.waiting += task
                     else -> navigateForTask(entry, when {
