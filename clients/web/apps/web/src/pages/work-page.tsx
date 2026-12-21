@@ -7,7 +7,7 @@ import { EmptyState, StatusMessage, showToast } from '@hentai-park/design-system
 import { workIdentityKey, type WorkTag } from '@hentai-park/domain-model';
 import { api, type ApiChapter } from '../api.js';
 import { SourceNames, navigateClick } from '../app/app-context.js';
-import { mediaLabels } from '../browse-ui.js';
+import { NavigationIcon, mediaLabels, workCoverAspect } from '../browse-ui.js';
 import { CategoryEditor, ChapterDownloads } from '../collection-controls.js';
 import { WorkDetails, WorkFacts } from '../content-controls.js';
 import { CoverImage } from '../cover-image.js';
@@ -159,6 +159,7 @@ export function WorkPage({
   const confirmed = Boolean(work && work.source === source && work.workId === id && !state.refreshing && !state.error);
   const updateRead = useOpenedSubscription(confirmed && (!requestedChapter || Boolean(requested)));
   const kind = work?.mediaKind;
+  const coverAspect = work && (work.capabilities.metadataOnly && !work.coverAspect ? 1.5 : workCoverAspect(work));
   const playback = kind === 'video' || kind === 'voice';
   const webVideoOnly = playback && work?.capabilities.webVideo === true && work.capabilities.videos !== true;
   const canRead = Boolean(
@@ -385,10 +386,14 @@ export function WorkPage({
                 'detail-layout work-overview detail-' +
                 work.mediaKind +
                 (work.capabilities.metadataOnly ? ' detail-metadata detail-category-' + work.category : '') +
-                (!work.coverAuthorization ? ' without-cover' : '')
+                (!work.coverAuthorization ? ' without-cover' : '') +
+                (coverAspect && coverAspect > 1.15 ? ' wide-cover' : '')
               }
             >
-              <div className={'detail-cover ' + (!work.coverAuthorization ? 'cover-empty' : '')}>
+              <div
+                className={'detail-cover ' + (!work.coverAuthorization ? 'cover-empty' : '')}
+                style={{ aspectRatio: coverAspect }}
+              >
                 {work.coverAuthorization ? (
                   <CoverImage
                     authorization={work.coverAuthorization}
@@ -405,13 +410,20 @@ export function WorkPage({
               </div>
 
               <div className="work-overview-content">
-                <h1>{work.title}</h1>
-                <p className="chapter-state" style={{ overflowWrap: 'anywhere' }}>
-                  {t('来源：')}
-                  {sourceNames[work.source] ?? work.source}
-                  {t(' · 编号：')}
-                  {typeof work.workCode === 'string' && work.workCode ? work.workCode : work.workId}
-                </p>
+                <div className="work-heading">
+                  <h1>{work.title}</h1>
+                  <p className="chapter-state" style={{ overflowWrap: 'anywhere' }}>
+                    {t('来源：')}
+                    <a
+                      href={'/source/' + encodeURIComponent(work.source)}
+                      onClick={(event) => navigateClick(event, navigate, '/source/' + encodeURIComponent(work.source))}
+                    >
+                      {sourceNames[work.source] ?? work.source}
+                    </a>
+                    {t(' · 编号：')}
+                    {typeof work.workCode === 'string' && work.workCode ? work.workCode : work.workId}
+                  </p>
+                </div>
                 {Array.isArray(work.actors) && work.actors.length ? (
                   <p>
                     {t('出演：')}
@@ -444,7 +456,8 @@ export function WorkPage({
                   ) : null}
                   {canDownload ? (
                     <a className="secondary-link" href="#chapter-downloads">
-                      {t('选择章节下载')}
+                      <span className="mobile-browse-only"><NavigationIcon name="/downloads" /></span>
+                      <span className="browse-action-label">{t('选择章节下载')}</span>
                     </a>
                   ) : null}
                   {!work.capabilities.metadataOnly ? (
