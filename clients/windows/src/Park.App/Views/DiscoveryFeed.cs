@@ -54,7 +54,7 @@ internal static class DiscoveryFeed
         _hooksAttached = true;
         AppSettings.Instance.Changed += (_, key) =>
         {
-            if (key is "proxy" or "dataSavingMode" or "homeDimension" or "homeMedia")
+            if (key is "dataSavingMode" or "homeDimension" or "homeMedia")
                 InvalidateAll();
         };
         AppHost.Instance.Sources.SourcesChanged += InvalidateAll;
@@ -68,12 +68,11 @@ internal static class DiscoveryFeed
     {
         try
         {
-            return $"{AppSettings.Instance.Proxy}|{AppHost.Instance.Sources.SubscriptionContext(sourceKey)}";
+            return AppHost.Instance.Sources.SubscriptionContext(sourceKey);
         }
         catch
         {
-            var sha = AppHost.Instance.Sources.GetSource(sourceKey)?.ScriptSha256 ?? string.Empty;
-            return $"{AppSettings.Instance.Proxy}|{sha}";
+            return AppHost.Instance.Sources.GetSource(sourceKey)?.ScriptSha256 ?? string.Empty;
         }
     }
 

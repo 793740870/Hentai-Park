@@ -52,7 +52,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var homeDomain by rememberSaveable { mutableStateOf("") }
     var sourceRevision by remember { mutableIntStateOf(0) }
-    val shelves = remember(store, prefs, sourceRevision, prefs.incognito, prefs.proxy, HomeSnapshots.revision) { HomeShelves() }
+    val shelves = remember(store, prefs, sourceRevision, prefs.incognito, HomeSnapshots.revision) { HomeShelves() }
     var confirmHomeTranslation by rememberSaveable { mutableStateOf(false) }
     if (confirmHomeTranslation) PageTranslationSheet(prefs, shelves.translation, { confirmHomeTranslation=false }) { shelves.translation=it }
     var homeScopeSheet by rememberSaveable { mutableStateOf(false) }
@@ -389,7 +389,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
             val sourceKinds by key(missingKinds, shelves.revision, retry) {
                 produceState<Result<Map<String, String>>?>(if (missingKinds.isEmpty()) Result.success(emptyMap()) else null) {
                     if (missingKinds.isNotEmpty()) value = try {
-                        Result.success(sourceCall(context, prefs.proxy) { service, request ->
+                        Result.success(sourceCall(context) { service, request ->
                             service.librarySourceKinds(missingKinds.toList(), request)
                         })
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
@@ -449,7 +449,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                             filters.category.isEmpty() -> null
                             else -> withContext(Dispatchers.IO) { store.libraryCategories(null,null).first { it.name==filters.category }.id }
                         }
-                        val raw=sourceCall(context,prefs.proxy){s,r->s.checkFavorites(store,selectedCategory,downloadDirectory(context,prefs.downloadDirectory),true,r)}
+                        val raw=sourceCall(context){s,r->s.checkFavorites(store,selectedCategory,downloadDirectory(context,prefs.downloadDirectory),true,r)}
                         prefs.updateOutcome(org.json.JSONObject(raw))
                     }catch(e:kotlinx.coroutines.CancellationException){throw e}
                     catch(_:Exception){prefs.tr("站点加载失败，请重试")}
@@ -469,7 +469,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
             val enabledSiteCount by produceState<Int?>(null, tab, sourceRevision) {
                 if (tab != 3) return@produceState
                 value = try {
-                    org.json.JSONObject(sourceCall(context,prefs.proxy) { service,request -> service.pluginRegistry(request) })
+                    org.json.JSONObject(sourceCall(context) { service,request -> service.pluginRegistry(request) })
                         .getJSONArray("sources").objects().count { it.optBoolean("enabled",true) }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { null }

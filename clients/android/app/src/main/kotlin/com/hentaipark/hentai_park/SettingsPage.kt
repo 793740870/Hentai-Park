@@ -63,7 +63,7 @@ internal fun ReaderPreferences.sectionSummary(section: String): String = when(se
     "书架与下载" -> if(libraryHours==0) tr("不自动检查更新") else tr("每 {hours} 小时检查更新",mapOf("hours" to libraryHours.toString()))
     "搜索与翻译" -> tr("多语言搜索、内容翻译")
     "内容过滤" -> if (hasBlockRules) tr("已启用") else tr("未屏蔽标签")
-    "网络" -> proxyAddress(proxy)?.host?.let { host -> tr("代理 {proxy}",mapOf("proxy" to host)) } ?: tr("未设置代理")
+    "网络" -> tr("跟随系统")
     "隐私与安全" -> listOfNotNull("应用锁".takeIf {locked}, "模糊封面".takeIf {blurCovers}, "防截屏".takeIf {secure}).joinToString(" · ", transform=::tr)
     "订阅与通知" -> tr(if(subscriptionHours>0) "自动检查" else "已关闭")
     "存储" -> tr("缓存、下载、数据库占用与清理")
@@ -260,7 +260,6 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                             if (engine == "google" || (existingBase.isNotBlank() && existingModel.isNotBlank())) {
                                 TranslationService.save(
                                     context,
-                                    prefs.proxy,
                                     engine == "custom",
                                     existingBase,
                                     existingModel,
@@ -291,7 +290,7 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                 if (dictionaries) DictionaryManager(prefs) { dictionaries = false }
             }
             "网络" -> SettingsGroup {
-                NetworkSettingsFields(prefs, !saving, { scope.launch { notices.showSnackbar(prefs.tr("代理地址格式无效，请填写主机:端口")) } }, ::save)
+                NetworkSettingsFields(prefs, !saving, ::save)
             }
             "隐私与安全" -> {
                 SettingsGroup {
@@ -529,27 +528,6 @@ private fun InterestSetting(prefs: ReaderPreferences, enabled: Boolean, save: (S
 }
 
 @Composable
-private fun ProxySetting(prefs: ReaderPreferences, enabled: Boolean, invalid: () -> Unit, save: (String, () -> Unit) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    var address by remember { mutableStateOf("") }
-    val proxy = proxyAddress(prefs.proxy)
-    val summary = if (proxy?.host != null) "${proxy.host}:${proxy.proxyPort}" else prefs.tr("未设置（使用系统网络 / VPN）")
-    SettingAction(prefs.tr("HTTP 代理"), summary, enabled) { address = prefs.proxy; open = true }
-    if (open) AlertDialog(onDismissRequest = { if (enabled) open = false }, title = { Text(prefs.tr("HTTP 代理")) },
-        text = { OutlinedTextField(address, { address = it }, singleLine = true, enabled = enabled,
-            label = { Text(prefs.tr("填写代理主机:端口，留空表示不使用")) }) },
-        dismissButton = { TextButton(enabled = enabled, onClick = { open = false }) { Text(prefs.tr("取消")) } },
-        confirmButton = { TextButton(enabled = enabled, onClick = {
-            val trimmed = address.trim()
-            val uri = proxyAddress(trimmed)
-            if (trimmed.isNotEmpty() && (uri == null || uri.port == -1 && "://" !in trimmed)) {
-                open = false
-                invalid()
-            } else save(trimmed) { open = false }
-        }) { Text(prefs.tr("保存")) } })
-}
-
-@Composable
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun <T> SettingChoice(title: String, value: T, options: Map<T,String>, enabled: Boolean, summary: String? = null, change: (T) -> Unit) {
     var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -576,7 +554,7 @@ internal fun <T> SettingChoice(title: String, value: T, options: Map<T,String>, 
 }
 
 @Composable
-internal fun NetworkSettingsFields(prefs:ReaderPreferences,enabled:Boolean,invalid:()->Unit,save:(suspend ()->Unit)->Unit) {
+internal fun NetworkSettingsFields(prefs:ReaderPreferences,enabled:Boolean,save:(suspend ()->Unit)->Unit) {
     SettingChoice(prefs.tr("每个站点的图片并发数"),prefs.imageConcurrency,(2..12).associateWith(Int::toString),enabled) {
         save { prefs.changeImageConcurrency(it) }
     }
@@ -590,8 +568,6 @@ internal fun NetworkSettingsFields(prefs:ReaderPreferences,enabled:Boolean,inval
         prefs.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。")) {
         save { prefs.updateSiteDns(it) }
     }
-    SettingsDivider()
-    ProxySetting(prefs,enabled,invalid) {address,done->save {prefs.setNetworkProxy(address);done()} }
 }
 
 @Composable
@@ -627,7 +603,7 @@ private fun CustomTranslationFields(prefs: ReaderPreferences, enabled: Boolean) 
             scope.launch {
                 busy = true; message = null
                 try {
-                    TranslationService.save(context, prefs.proxy, true, base, model, key, clearKey)
+                    TranslationService.save(context, true, base, model, key, clearKey)
                     key = ""; clearKey = false
                     message = prefs.tr("已保存")
                 } catch (e: CancellationException) {

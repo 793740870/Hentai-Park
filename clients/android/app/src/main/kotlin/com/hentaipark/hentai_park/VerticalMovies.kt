@@ -174,7 +174,7 @@ private suspend fun prepareClip(context:Context,source:String,clip:MovieClip,pre
         suspend fun open() {
             val resume=writer.resume()
             val address=withContext(Dispatchers.IO){
-                val service=AndroidSources.get(context,prefs.proxy)
+                val service=AndroidSources.get(context)
                 if (clip.attachment != null) {
                     service.openPostVideo(source,clip.work,clip.episode,clip.attachment.toString(),request)
                         .also { post=it }.location()

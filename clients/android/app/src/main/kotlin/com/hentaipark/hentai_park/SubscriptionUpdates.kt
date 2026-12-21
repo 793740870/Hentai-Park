@@ -73,7 +73,7 @@ internal fun SubscriptionUpdates(store:ProgressStore,prefs:ReaderPreferences,eve
         job=scope.launch {
             try{
                 error=false
-                val result=JSONObject(sourceCall(context,prefs.proxy){s,r->s.checkSubscriptions(store,true,r)})
+                val result=JSONObject(sourceCall(context){s,r->s.checkSubscriptions(store,true,r)})
                 error=result.optInt("failed")>0
                 deliverSubscriptionUpdates(context,store)
             }catch(e:CancellationException){throw e}catch(_:Exception){error=true}
@@ -210,7 +210,7 @@ internal fun SubscriptionContent(store:ProgressStore,prefs:ReaderPreferences,tar
             failure=null
             try {
                 val args=JSONArray().put(JSONObject().put("dimension",dimension).put("target",value))
-                val result=JSONObject(reader.read(context,prefs.proxy) { service,r ->
+                val result=JSONObject(reader.read(context) { service,r ->
                     service.browse(source,uniffi.park_ffi.BrowseMethod.SUBSCRIPTION_QUERY,args.toString(),r)
                 })
                 require(result.opt("keyword") is String && result.opt("filters") is JSONObject)

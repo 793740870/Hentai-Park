@@ -189,11 +189,6 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     // --- Section 3: 网络与下载 ---
     let network = section(&body, &app.tr("网络与下载"));
 
-    let proxy = gtk::PasswordEntry::new();
-    proxy.set_show_peek_icon(true);
-    proxy.set_text(&app.pref_str("proxy"));
-    stacked_row(&network, &app.tr("HTTP 代理"), &proxy);
-
     let dest_line = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     let destination = gtk::Entry::new();
     destination.set_editable(false);
@@ -332,6 +327,14 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     blocked.buffer().set_text(&words);
     stacked_row(&privacy, &app.tr("屏蔽标签"), &blocked_scroll);
 
+    let dns = gtk::CheckButton::with_label(&app.tr("备用 DNS"));
+    dns.set_active(app.pref_bool("siteDnsFallback"));
+    network.append(&dns);
+    let note = gtk::Label::new(Some(
+        &app.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
+    ));
+    note.set_wrap(true);
+    network.append(&note);
     // Save button handler (live in-place save, NO app force-quit!)
     {
         let (app, win, status, parent_weak) = (
@@ -341,7 +344,6 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
             parent.downgrade(),
         );
         let old_lang = current_lang;
-        let old_proxy = app.pref_str("proxy");
         save.connect_clicked(move |_| {
             let Some(win) = win.upgrade() else { return };
             let buf = blocked.buffer();
@@ -358,19 +360,6 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
             {
                 status.set_label(&app.tr("屏蔽规则无效"));
                 blocked.grab_focus();
-                return;
-            }
-            let proxy_val = proxy.text().as_str().trim().to_owned();
-            if crate::browser::Host::new(
-                app.data.clone(),
-                app.cache.clone(),
-                &proxy_val,
-                private.is_active(),
-            )
-            .is_err()
-            {
-                status.set_label(&app.tr("代理地址格式无效，请填写主机:端口"));
-                proxy.grab_focus();
                 return;
             }
             let new_lang = ids[language.selected() as usize].clone();
@@ -395,10 +384,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                 lock_pin_confirmation.grab_focus();
                 return;
             }
-            let needs_restart_note = new_lang != old_lang || proxy_val != old_proxy;
+            let needs_restart_note = new_lang != old_lang;
 
             let prefs: Vec<(String, Value)> = vec![
-                ("proxy".into(), json!(proxy_val)),
                 ("language".into(), json!(new_lang)),
                 ("themeMode".into(), json!(theme.selected() as i64)),
                 ("gridColumns".into(), json!(chosen_cols)),
@@ -414,6 +402,7 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                 ("appLockAfter".into(), json!(app_lock_after)),
                 ("blockedTags".into(), json!(tags)),
                 ("downloadDirectory".into(), json!(dest_dir)),
+                ("siteDnsFallback".into(), json!(dns.is_active())),
             ];
             let prefs_for_disk = prefs.clone();
             let pin_for_disk = pin.clone();
@@ -422,22 +411,6 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
             win.set_sensitive(false);
             glib::spawn_future_local(async move {
                 let result = gio::spawn_blocking(move || -> Result<(), &'static str> {
-                    let raw = prefs_for_disk[0].1.as_str().unwrap_or("");
-                    let address = if raw.is_empty() {
-                        None
-                    } else {
-                        let full = if raw.contains("://") {
-                            raw.to_owned()
-                        } else {
-                            format!("http://{raw}")
-                        };
-                        Some(
-                            url::Url::parse(&full)
-                                .map_err(|_| "代理地址格式无效，请填写主机:端口")?,
-                        )
-                    };
-                    park_net::Transport::with_system_trust(address, Vec::new())
-                        .map_err(|_| "代理地址格式无效，请填写主机:端口")?;
                     if let Some(dir) = prefs_for_disk
                         .iter()
                         .find(|(k, _)| k == "downloadDirectory")
@@ -474,7 +447,7 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                     Ok(Ok(())) => {
                         app_ref.apply_preferences(prefs);
                         let msg = if needs_restart_note {
-                            format!("{}（语言或代理改动将在下次启动生效）", app_ref.tr("已保存"))
+                            app_ref.tr("已保存。语言改动将在下次启动生效。")
                         } else {
                             app_ref.tr("已保存")
                         };

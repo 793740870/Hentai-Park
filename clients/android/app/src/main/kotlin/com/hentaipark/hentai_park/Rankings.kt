@@ -94,7 +94,7 @@ internal fun Rankings(store: ProgressStore, prefs: ReaderPreferences, sites: Lis
         loadFailure=false
         val locale=prefs.copy.locale()
         try {
-            boards=sourceCall(context,prefs.proxy) { service,request ->
+            boards=sourceCall(context) { service,request ->
                 sites.filter { it.optBoolean("rankings") }.flatMap { site ->
                     val manifest=JSONObject(service.sourceManifest(site.getString("key"),request))
                     CopyCatalog(locale,manifest.optJSONObject("i18n")?.toString()).use { copy ->
@@ -225,7 +225,7 @@ private fun RankingResults(store:ProgressStore,prefs:ReaderPreferences,board:Ran
         val declared=board.definition.optJSONArray("options").objects()
         try {
             definitions=if(declared.none { it.optBoolean("dynamic") }) declared else
-                JSONArray(reader.read(context,prefs.proxy){s,r->s.browse(board.source,BrowseMethod.RANKING_OPTIONS,JSONArray().put(board.key).toString(),r)}).objects()
+                JSONArray(reader.read(context){s,r->s.browse(board.source,BrowseMethod.RANKING_OPTIONS,JSONArray().put(board.key).toString(),r)}).objects()
         } catch(e:CancellationException){throw e} catch(_:Exception){failure=true}
     }
     if(failure){Failure("站点加载失败，请重试",prefs::tr){attempt++};return}

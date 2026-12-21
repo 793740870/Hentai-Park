@@ -67,7 +67,6 @@ internal object AndroidSources {
     @Volatile internal var observer: ((String, Event) -> Unit)? = null
     private var service: SourceService? = null
     private var browser: AndroidSourceBrowser? = null
-    private var activeProxy: String? = null
     private var activity: java.lang.ref.WeakReference<android.app.Activity>? = null
 
     fun dnsSettings(context: Context) =
@@ -93,9 +92,8 @@ internal object AndroidSources {
     }
 
     @Synchronized
-    fun get(context: Context, proxy: String): SourceService {
-        check(WebViewProxy.apply(proxy))
-        if (activeProxy == proxy) service?.let { return it }
+    fun get(context: Context): SourceService {
+        service?.let { return it }
         val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
         trust.init(null as KeyStore?)
         val certs = trust.trustManagers.filterIsInstance<X509TrustManager>()
@@ -103,7 +101,7 @@ internal object AndroidSources {
         val script = context.assets.open("park_polyfills.js").bufferedReader().use { it.readText() }
         val nextBrowser = AndroidSourceBrowser(context.applicationContext)
         val replacement = SourceService.newWithBrowser(
-            context.filesDir.path, context.cacheDir.path, script, proxy, certs, nextBrowser
+            context.filesDir.path, context.cacheDir.path, script, AndroidSystemProxy, certs, nextBrowser
         )
         replacement.setAppVersion(context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty())
         try {
@@ -118,12 +116,9 @@ internal object AndroidSources {
                 }, request)
             }
         } catch (error: Exception) { replacement.close(); throw error }
-        service?.close()
-        browser?.close()
         service = replacement
         browser = nextBrowser
         activity?.get()?.let { nextBrowser.attach(it) }
-        activeProxy = proxy
         return replacement
     }
 
@@ -1536,14 +1531,14 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
         val page = requestedPage
         onDispose { page?.session?.close() }
     }
-    var visiting by remember(work.source, chapter.id, prefs.proxy) { mutableStateOf(false) }
+    var visiting by remember(work.source, chapter.id) { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<PlaybackConfirmation?>(null) }
-    LaunchedEffect(visiting, work.source, chapter.id, prefs.proxy) {
+    LaunchedEffect(visiting, work.source, chapter.id) {
         if (!visiting) return@LaunchedEffect
         if (requestedPage != null) return@LaunchedEffect
         var acquired: PlaybackConfirmation? = null
         try {
-            sourceCall(context, prefs.proxy) { service, request ->
+            sourceCall(context) { service, request ->
                 acquired = service.playbackConfirmation(work.source, request)
             }
             confirmation = acquired
@@ -1717,7 +1712,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                 local = withContext(Dispatchers.IO) { store.videoFile(key) }
             } else {
                 withContext(Dispatchers.IO) {
-                    acquired = AndroidSources.get(context, prefs.proxy).videoLines(work.source, work.workId, chapter.id, request)
+                    acquired = AndroidSources.get(context).videoLines(work.source, work.workId, chapter.id, request)
                 }
                 val available = acquired!!.options()
                 val restored = restoredVideoLine(available, options.getOrNull(line), line)

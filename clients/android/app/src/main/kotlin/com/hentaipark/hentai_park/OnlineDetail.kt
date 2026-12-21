@@ -183,7 +183,7 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
                     error="内容不存在或已被删除"
                     return@LaunchedEffect
                 }
-                val found = readSubscriptionPost(siteReader,context,prefs.proxy,source,target,id)
+                val found = readSubscriptionPost(siteReader,context,source,target,id)
                 if (found == null) {
                     error="内容不存在或已被删除"
                     return@LaunchedEffect
@@ -192,7 +192,7 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
             } else if(!metadata && preview?.optString("presentation")=="post" && preview.has("downloadScope")) {
                 preview.postDetail(preview.getJSONObject("downloadScope"))
             } else {
-                val raw = siteReader.read(context,prefs.proxy) { s, r ->
+                val raw = siteReader.read(context) { s, r ->
                     s.browse(source, if(metadata) BrowseMethod.METADATA_DETAIL else BrowseMethod.DETAIL, args.toString(), r)
                 }
                 withContext(Dispatchers.Default) { JSONObject(raw) }
@@ -412,7 +412,7 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
             subscribing=true
             scope.launch {
                 val message=try {
-                    val added=sourceCall(context,prefs.proxy){s,r->s.saveSubscription(store,null,source,"work",id,title,r)}
+                    val added=sourceCall(context){s,r->s.saveSubscription(store,null,source,"work",id,title,r)}
                     scheduleSubscriptionCheck(context)
                     if(added) "已添加更新订阅" else "该订阅目标已存在"
                 } catch(e:CancellationException){throw e}
@@ -692,7 +692,7 @@ private fun LoadRelatedPage(
         try {
             val options = JSONObject().put("page", page).put("cursor", state.cursor)
             val args = JSONArray().put(workId).put(options).toString()
-            val result = JSONObject(reader.read(context, prefs.proxy) { service, request ->
+            val result = JSONObject(reader.read(context) { service, request ->
                 service.browse(source, BrowseMethod.RELATED, args, request)
             })
             val previous = if (result.optBoolean("reset")) emptyList()
@@ -746,10 +746,10 @@ internal fun PostPicture(source:String,images:SourceImages?,block:JSONObject,tit
     var attempt by remember(source,block){mutableIntStateOf(0)}
     var bitmap by remember(source,block){mutableStateOf<Bitmap?>(null)}
     var failure by remember(source,block){mutableStateOf<String?>(null)}
-    LaunchedEffect(source,block,prefs.proxy,attempt){
+    LaunchedEffect(source,block,attempt){
         failure=null
         try {
-            bitmap=sourceCall(context,prefs.proxy){s,r->s.postImage(source,resource.toString(),r).use{readPreviewBitmap(it.path(),null) ?: throw IOException()}}
+            bitmap=sourceCall(context){s,r->s.postImage(source,resource.toString(),r).use{readPreviewBitmap(it.path(),null) ?: throw IOException()}}
         } catch(e:CancellationException){throw e}
         catch(e:Exception){failure=sourceMessage(e)}
     }
@@ -786,7 +786,7 @@ private fun ArticleVideo(source:String,work:String,block:JSONObject,page:Int,pre
             val local=withContext(Dispatchers.IO){
                 val attachment=JSONObject(block.toString())
                 if(!attachment.has("episodeId") && !attachment.has("resource") && attachment.optString("url").isBlank()) attachment.put("episodeId",episode)
-                session=AndroidSources.get(context,prefs.proxy).openPostVideo(source,work,episode,attachment.toString(),request)
+                session=AndroidSources.get(context).openPostVideo(source,work,episode,attachment.toString(),request)
                 requireNotNull(session).location()
             }
             player.awaitVideoSurface()
@@ -807,12 +807,12 @@ private fun SingleComicPage(store:ProgressStore,prefs:ReaderPreferences,key:Chap
     var attempt by remember(key){mutableIntStateOf(0)}
     var image by remember(key){mutableStateOf<Bitmap?>(null)}
     var error by remember(key){mutableStateOf<String?>(null)}
-    LaunchedEffect(key,attempt,prefs.proxy){
+    LaunchedEffect(key,attempt){
         error=null
         try {
             image=nativeRequest { request->
                 val pages=try {store.chapterImages(key,context.cacheDir.path)}
-                    catch(_:StorageException.UnavailableDownload){AndroidSources.get(context,prefs.proxy).comicChapter(store,key,request)}
+                    catch(_:StorageException.UnavailableDownload){AndroidSources.get(context).comicChapter(store,key,request)}
                 pages.use {decode(it,0,false,request)}
             }
         } catch(e:CancellationException){throw e}

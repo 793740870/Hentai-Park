@@ -52,9 +52,8 @@ async fn mount(
     let game_host = Host::new(
         host.0.data.join("games"),
         host.0.cache.join("games"),
-        host.0.proxy.as_ref().map(Url::as_str).unwrap_or_default(),
         host.0.private,
-    )?;
+    );
     let profile = game.profile_name();
     let store = webkit6::UserContentFilterStore::new(
         host.0.cache.join("game-filters").to_str().ok_or("CONFIG")?,

@@ -155,11 +155,11 @@ internal fun AggregateSearch(
                 concurrent.withPermit {
                     val args = JSONArray().put(options).toString()
                     val body = if (allowInteractive) {
-                        siteReader.read(context, prefs.proxy) { service, r ->
+                        siteReader.read(context) { service, r ->
                             service.browse(key, BrowseMethod.SEARCH, args, r)
                         }
                     } else {
-                        sourceCall(context, prefs.proxy) { service, r ->
+                        sourceCall(context) { service, r ->
                             val response = service.browse(key, BrowseMethod.SEARCH, args, r)
                             if (response.confirmation != null) {
                                 response.confirmation?.close()
@@ -434,10 +434,10 @@ internal fun AggregateSearch(
                         if (rows.isNotEmpty()) {
                             val progress = rememberWorkCardProgress(store, prefs, historyRevision + undoRevision, key, rows)
                             var images by remember { mutableStateOf<SourceImages?>(null) }
-                            LaunchedEffect(key,store,prefs.proxy,state.first) {
+                            LaunchedEffect(key,store,state.first) {
                                 if (rows.any { it.optString("cover").startsWith("https://") }) {
                                     try {
-                                        receiveHandle(context,prefs.proxy,{ service,request -> service.sourceImages(key,store,request) }) { images=it }
+                                        receiveHandle(context,{ service,request -> service.sourceImages(key,store,request) }) { images=it }
                                         awaitCancellation()
                                     } catch(e:CancellationException){throw e}
                                     catch(_:SourceFailure){ /* 仍可从作品标题打开详情。 */ }

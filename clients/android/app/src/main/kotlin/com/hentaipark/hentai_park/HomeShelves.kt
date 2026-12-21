@@ -79,7 +79,7 @@ internal fun LoadHomeSites(home: HomeShelves, prefs: ReaderPreferences, active: 
         if (!active || home.catalog != null) return@LaunchedEffect
         home.failed = false
         try {
-            val sites = sourceCall(context,prefs.proxy) { s,r -> JSONArray(s.discoverySources(r)).objects() }
+            val sites = sourceCall(context) { s,r -> JSONArray(s.discoverySources(r)).objects() }
             // A failed manifest yields only a key and unavailable, with no category to display.
             if (sites.isNotEmpty() && sites.all { it.optBoolean("unavailable") }) home.failed = true
             else home.catalog = sites
@@ -184,7 +184,7 @@ private fun FeaturedSite(home: HomeShelves, prefs: ReaderPreferences, sites: Lis
                         scope.launch {
                             try {
                                 val first = home.catalog.orEmpty().first { it.optString("category") == site.optString("category") }
-                                sourceCall(context,prefs.proxy) { s,r -> s.movePlugin(id,first.getString("key"),false,r) }
+                                sourceCall(context) { s,r -> s.movePlugin(id,first.getString("key"),false,r) }
                                 prefs.displayOrder.clear()
                                 home.catalog=null
                                 home.revision++
@@ -285,9 +285,9 @@ private fun HomeShelf(home: HomeShelves, store: ProgressStore, prefs: ReaderPref
     LaunchedEffect(visible) { if (!visible) home.previews.remove(id) }
     if (prefs.dataSaver || !visible || arguments == null) return
     val context = LocalContext.current
-    val session = remember(home, id, arguments, prefs.proxy, home.revision) {
-        home.previews[id]?.takeIf { it.arguments == arguments && it.proxy == prefs.proxy }
-            ?: HomeFeed(arguments, prefs.proxy, store.takeUnless { prefs.incognito }).also { home.previews[id] = it }
+    val session = remember(home, id, arguments, home.revision) {
+        home.previews[id]?.takeIf { it.arguments == arguments }
+            ?: HomeFeed(arguments, store.takeUnless { prefs.incognito }).also { home.previews[id] = it }
     }
     val position = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -336,7 +336,7 @@ private fun HomeShelf(home: HomeShelves, store: ProgressStore, prefs: ReaderPref
     LaunchedEffect(session,active,needsImages) {
         if (!active || !needsImages) return@LaunchedEffect
         try {
-            receiveHandle(context,prefs.proxy,{ s,r -> s.sourceImages(id,store,r) }) { images=it }
+            receiveHandle(context,{ s,r -> s.sourceImages(id,store,r) }) { images=it }
             awaitCancellation()
         } catch (e: CancellationException) { throw e }
         catch (_: SourceFailure) { images=null }

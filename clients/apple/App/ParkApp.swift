@@ -11,7 +11,6 @@ import AppKit
 
 private struct PrivacyObscuredKey: EnvironmentKey { static let defaultValue = false }
 private struct CoverBlurKey: EnvironmentKey { static let defaultValue = false }
-private struct SiteProxyKey: EnvironmentKey { static let defaultValue = "" }
 private struct DataSavingModeKey: EnvironmentKey { static let defaultValue = DataSavingMode.off }
 #if os(iOS)
 private struct WindowSceneIdentifierKey: EnvironmentKey { static let defaultValue: String? = nil }
@@ -23,10 +22,6 @@ private extension EnvironmentValues {
 }
 #endif
 extension EnvironmentValues {
-    var siteProxyAddress: String {
-        get { self[SiteProxyKey.self] }
-        set { self[SiteProxyKey.self] = newValue }
-    }
     var dataSavingMode: DataSavingMode {
         get { self[DataSavingModeKey.self] }
         set { self[DataSavingModeKey.self] = newValue }
@@ -322,7 +317,6 @@ struct ParkApp: App {
                         .environment(\.blurCovers, settings.blurCovers == true)
                         .environment(\.autoTranslateContent, settings.autoTranslateContent == true)
                         .environment(\.dataSavingMode, settings.savingMode)
-                        .environment(\.siteProxyAddress, settings.proxy ?? "")
                         .environment(\.privacyObscured,hide)
                         .opacity(hide ? 0 : 1).accessibilityHidden(hide).allowsHitTesting(!hide)
                 }
@@ -828,9 +822,8 @@ private enum LibraryDestination {
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text(access.tr("连接与隐私")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 6)
-                        let proxyText = (access.privacy?.proxy ?? "").isEmpty ? "未设置代理" : (ProgressSession.proxySummary(access.privacy?.proxy ?? "") ?? "已启用")
                         VStack(spacing: 0) {
-                            profileRow(icon: "wifi", title: "网络", subtitle: proxyText) {
+                            profileRow(icon: "wifi", title: "网络", subtitle: "跟随系统") {
                                 destination = .settings(.network)
                             }
                             Divider().padding(.leading, 60)
@@ -3105,6 +3098,7 @@ private struct AppleSettingsForm<Content: View>: View {
 
 @MainActor private struct AppleSettingsPanel: View {
     @ObservedObject var access: LibraryAccess
+    @AppStorage("siteDnsFallback") private var siteDnsFallback = false
     let section: AppleSettingsSection
     let session: ProgressSession?
     let scheduledBackupFailed: Bool
@@ -3114,14 +3108,11 @@ private struct AppleSettingsForm<Content: View>: View {
         guard let saved = access.privacy?.homeCategories, !saved.isEmpty else { return allCategories }
         return Set(saved)
     }
-    @State private var editProxy = false
     @State private var dictionaries = false
     @State private var searchTranslationSettings=false
     @State private var shortVideoSettings = false
     @State private var runtimeLog = false
     @State private var subscriptionSettings = false
-    @State private var proxy = ""
-    @State private var invalidProxy = false
     #if os(macOS)
     @State private var displaySettingsFailed = false
     #endif
@@ -3246,6 +3237,9 @@ private struct AppleSettingsForm<Content: View>: View {
             }
             if section == .network {
                 Section(header: Text(access.tr("网络"))) {
+                    Toggle(access.tr("备用 DNS"), isOn: $siteDnsFallback)
+                    Text(access.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"))
+                        .font(.footnote).foregroundStyle(.secondary)
                     Picker(access.tr("省流量模式"), selection: Binding(
                         get: { access.privacy?.savingMode ?? .off },
                         set: { (mode: DataSavingMode) in
@@ -3255,14 +3249,6 @@ private struct AppleSettingsForm<Content: View>: View {
                         Text(access.tr("普通省流")).tag(DataSavingMode.standard)
                         Text(access.tr("超级省流")).tag(DataSavingMode.searchOnly)
                     }.pickerStyle(.menu).disabled(access.busy)
-                    Button(access.tr("HTTP 代理")) {
-                        proxy = access.privacy?.proxy ?? ""
-                        invalidProxy = false
-                        editProxy = true
-                    }
-                    let stored = access.privacy?.proxy ?? ""
-                    Text(stored.isEmpty ? access.tr("未设置（使用系统网络 / VPN）") :
-                        ProgressSession.proxySummary(stored) ?? access.tr("代理地址格式无效，请填写主机:端口")).font(.caption)
                 }
             }
             if section == .reading, let session {
@@ -3329,28 +3315,6 @@ private struct AppleSettingsForm<Content: View>: View {
         }
         .sheet(isPresented: $runtimeLog) {
             if let session { AppleRuntimeLogPage(session: session, tr: access.tr) }
-        }
-        .sheet(isPresented: $editProxy) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(access.tr("HTTP 代理")).font(.headline)
-                TextField(access.tr("填写代理主机:端口，留空表示不使用"), text: $proxy)
-                    .accessibilityIdentifier("proxy-address")
-                    .textFieldStyle(.roundedBorder).onChange(of: proxy) { _ in invalidProxy = false }
-                if invalidProxy { Text(access.tr("代理地址格式无效，请填写主机:端口")) }
-                if access.failed { Text(access.tr("保存失败，请重试")) }
-                HStack {
-                    Button(access.tr("取消")) { editProxy = false }
-                    Button(access.tr("保存")) {
-                        let value = proxy.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard value.isEmpty || ProgressSession.proxySummary(value) != nil else { invalidProxy = true; return }
-                        Task {
-                            guard let encoded = try? JSONEncoder().encode(value) else { return }
-                            await access.updatePreference("proxy", json: String(decoding: encoded, as: UTF8.self))
-                            if !access.failed { editProxy = false }
-                        }
-                    }
-                }
-            }.padding().disabled(access.busy).interactiveDismissDisabled(access.busy)
         }
     }
 }

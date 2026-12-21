@@ -12,7 +12,6 @@ using Park.Core.Configuration;
 using Park.Core.Diagnostics;
 using Park.Core.Localization;
 using Park.Core.Models;
-using Park.Engine.Network;
 using Park.Engine.Sources;
 using Park.Library;
 using Windows.ApplicationModel.DataTransfer;
@@ -995,10 +994,6 @@ public static partial class LibraryAndSettingsViews
         return group;
     }
 
-    private static string ProxySummary(string value) => string.IsNullOrWhiteSpace(value)
-        ? L.Tr("未设置（使用系统网络 / VPN）")
-        : HttpProxy.TryParse(value, out var address) ? $"{address!.Host}:{address.Port}" : L.Tr("代理地址格式无效，请填写主机:端口");
-
     public static FrameworkElement CreateSettingsView(MainWindow hostWindow)
     {
         var c = ParkTheme.Current;
@@ -1133,29 +1128,10 @@ public static partial class LibraryAndSettingsViews
             new TextBlock { Text = L.Tr("翻译时，所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词会发送给 Google 翻译。已命中当前语言词包的内容不发送；账号凭据、Cookie 和阅读记录不作为翻译数据发送。"), TextWrapping = TextWrapping.Wrap }
         ]));
 
-        // 2. Network & Proxy
+        // 2. Network
         var dnsFallback = new ToggleSwitch { IsOn = AppSettings.Instance.SiteDnsFallback,
             Header = L.Tr("备用 DNS"), OnContent = string.Empty, OffContent = string.Empty };
         dnsFallback.Toggled += (_, _) => AppSettings.Instance.SiteDnsFallback = dnsFallback.IsOn;
-        var proxyButton = ParkKit.TonalButton(ProxySummary(AppSettings.Instance.Proxy));
-        proxyButton.Click += async (_, _) =>
-        {
-            var address = new PasswordBox { Header = L.Tr("填写代理主机:端口，留空表示不使用"), Password = AppSettings.Instance.Proxy };
-            var hint = new TextBlock { Text = L.Tr("更改代理后，请重启应用以更新内置浏览器的连接。"), TextWrapping = TextWrapping.Wrap };
-            var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
-            var fields = new StackPanel { Spacing = 8, Children = { address, hint, error } };
-            var prompt = new ContentDialog { XamlRoot = body.XamlRoot, Title = L.Tr("HTTP 代理"), Content = fields,
-                PrimaryButtonText = L.Tr("保存"), CloseButtonText = L.Tr("取消") };
-            prompt.PrimaryButtonClick += (sender, args) =>
-            {
-                if (string.IsNullOrWhiteSpace(address.Password) || HttpProxy.TryParse(address.Password, out _)) return;
-                args.Cancel = true;
-                error.Text = L.Tr("代理地址格式无效，请填写主机:端口");
-            };
-            if (await prompt.ShowAsync() != ContentDialogResult.Primary) return;
-            AppSettings.Instance.Proxy = address.Password.Trim();
-            ParkKit.SetTonalButtonLabel(proxyButton, ProxySummary(AppSettings.Instance.Proxy));
-        };
         var saving = new ComboBox();
         var levels = new[] { "off", "standard", "super" };
         foreach (var label in new[] { "关闭", "普通省流", "超级省流" }) saving.Items.Add(L.Tr(label));
@@ -1175,7 +1151,6 @@ public static partial class LibraryAndSettingsViews
         var subscriptions = ParkKit.TonalButton(L.Tr("订阅与通知设置"), onClick: hostWindow.OpenSubscriptionSettings);
         body.Children.Add(ParkKit.RowGroupCard(L.Tr("网络设置"),
         [
-            MakeSettingRow(L.Tr("HTTP 代理"), proxyButton),
             dnsFallback,
             new TextBlock { Text = L.Tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
                 TextWrapping = TextWrapping.Wrap },
@@ -1447,7 +1422,6 @@ public static partial class LibraryAndSettingsViews
             var versions = AppHost.Instance.Sources.AllSources.Where(s => involved.Contains(s.Key)).ToDictionary(s => s.Key, s => s.Manifest.Version);
             logBox.Text = AppLog.Instance.ExportReport(
                 redacted: redactedCheck.IsChecked == true,
-                hasProxy: !string.IsNullOrEmpty(AppSettings.Instance.Proxy),
                 pluginVersions: versions);
         }
         var logStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };

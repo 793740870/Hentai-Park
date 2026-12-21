@@ -90,8 +90,6 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         withContext(Dispatchers.IO) { AndroidSources.updateSiteDns(appContext, enabled) }
         siteDnsFallback = enabled
     }
-    var proxy by mutableStateOf(data.optString("proxy"))
-        private set
     var replyWithoutAsking by mutableStateOf(data.optJSONArray("replyWithoutAsking")?.let { rows ->
         (0 until rows.length()).mapNotNull { rows.opt(it) as? String }.toSet()
     }.orEmpty())
@@ -100,17 +98,6 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         val selected = replyWithoutAsking + source
         save("replyWithoutAsking",org.json.JSONArray(selected))
         replyWithoutAsking = selected
-    }
-    suspend fun setNetworkProxy(address: String) = withContext(kotlinx.coroutines.NonCancellable) {
-        val previous = proxy
-        try {
-            check(withContext(Dispatchers.IO) { WebViewProxy.apply(address) })
-            save("proxy", JSONObject.quote(address))
-            proxy = address
-        } catch (error: Exception) {
-            withContext(Dispatchers.IO) { WebViewProxy.apply(previous) }
-            throw error
-        }
     }
     var autoAppUpdates by mutableStateOf(data.optBoolean("autoAppUpdates",true))
         private set
@@ -729,9 +716,7 @@ class MainActivity : ComponentActivity() {
                     val settings = withContext(Dispatchers.IO) {
                         opened = openLibrary(this@MainActivity)
                         stage = "preferences"
-                        ReaderPreferences(this@MainActivity,opened!!).also {
-                            WebViewProxy.apply(it.proxy)
-                        }
+                        ReaderPreferences(this@MainActivity,opened!!)
                     }
                     preferences = settings
                     locked = settings.locked && unlockResult != true

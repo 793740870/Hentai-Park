@@ -79,8 +79,8 @@ internal fun SiteInstallFlow(
                 val target = address.trim()
                 work {
                     if (android.net.Uri.parse(target).lastPathSegment?.endsWith(".json", true) == true) {
-                        repository = JSONArray(sourceCall(context, prefs.proxy) { s, r -> s.pluginRepository(target, r) }).objects()
-                    } else offer = sourceCall(context, prefs.proxy) { s, r -> s.previewPluginUrl(target, null, version, r) }
+                        repository = JSONArray(sourceCall(context) { s, r -> s.pluginRepository(target, r) }).objects()
+                    } else offer = sourceCall(context) { s, r -> s.previewPluginUrl(target, null, version, r) }
                 }
             }) { Text(prefs.tr("预览")) }
         })
@@ -96,7 +96,7 @@ internal fun SiteInstallFlow(
                         Text(linked.joinToString(" · "))
                         Button(enabled = !busy, onClick = {
                             work {
-                                sourceCall(context, prefs.proxy) { service, request ->
+                                sourceCall(context) { service, request ->
                                     service.linkPluginRepository(entries.first().getString("repositoryUrl"), linked, request)
                                 }
                                 val (changes, notice) = try { checkInstalledPlugins(context, prefs) }
@@ -114,7 +114,7 @@ internal fun SiteInstallFlow(
                             Modifier.fillMaxWidth()
                                 .clickable(enabled = !busy) {
                                     work {
-                                        val next = sourceCall(context, prefs.proxy) { s, r ->
+                                        val next = sourceCall(context) { s, r ->
                                             s.previewRepositoryPlugin(entry.getString("url"),
                                                 entry.optText("sha256"), entry.getString("repositoryUrl"),
                                                 entry.optText("key"), version, r)
@@ -134,7 +134,7 @@ internal fun SiteInstallFlow(
     offer?.let { candidate ->
         PluginReview(prefs, candidate, busy, message, cancel = { offer = null; message = null }) {
             work {
-                sourceCall(context, prefs.proxy) { s, r -> s.applyPluginChange(context, candidate, r) }
+                sourceCall(context) { s, r -> s.applyPluginChange(context, candidate, r) }
                 prefs.displayOrder.clear()
                 offer = null
                 onInstalled(emptyList(), null)

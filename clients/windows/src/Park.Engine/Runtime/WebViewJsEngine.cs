@@ -182,12 +182,6 @@ public sealed class WebViewJsEngine : IAsyncDisposable
             {
                 AreBrowserExtensionsEnabled = false,
             };
-            var proxy = AppSettings.Instance.Proxy;
-            if (!string.IsNullOrWhiteSpace(proxy))
-            {
-                if (!HttpProxy.TryParse(proxy, out var address)) throw new SourceError("CONFIG", "代理地址格式无效，请填写主机:端口");
-                opts.AdditionalBrowserArguments = $"--proxy-server=\"{HttpProxy.Endpoint(address!).GetLeftPart(UriPartial.Authority)}\"";
-            }
             _environment = await CoreWebView2Environment.CreateAsync(
                 browserExecutableFolder: null,
                 userDataFolder: AppPaths.WebViewProfilesDir,

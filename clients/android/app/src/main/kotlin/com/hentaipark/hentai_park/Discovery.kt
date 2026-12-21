@@ -155,7 +155,7 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
     LaunchedEffect(attempt) {
         if (initialSource != null) return@LaunchedEffect
         failed = false
-        try { sources = JSONArray(sourceCall(context, prefs.proxy) { s,r -> s.discoverySources(r) }).objects() }
+        try { sources = JSONArray(sourceCall(context) { s,r -> s.discoverySources(r) }).objects() }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }
@@ -201,7 +201,7 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
                 problem=null
                 try {
                     suspend fun reference(method:BrowseMethod,args:JSONArray):String {
-                        val raw=reader.read(context,prefs.proxy){s,r->s.browse(selected,method,args.toString(),r)}
+                        val raw=reader.read(context){s,r->s.browse(selected,method,args.toString(),r)}
                         val value=org.json.JSONTokener(raw).nextValue()
                         val text=when(value){is String->value;is Number->value.toString();else->""}
                         require(text.isNotBlank() && text.length<=4096 && text.none { it.code<32 })
@@ -318,7 +318,7 @@ private fun DirectorySiteRow(site:JSONObject,prefs:ReaderPreferences,accounts:Mu
     val account=accounts[key]
     LaunchedEffect(menu,key) {
         if((menu || account==null) && site.optBoolean("accountStatus")) try {
-            accounts[key]=sourceCall(context,prefs.proxy){s,r->s.siteAccount(key,r)}
+            accounts[key]=sourceCall(context){s,r->s.siteAccount(key,r)}
         } catch(e:CancellationException){throw e} catch(_:Exception){ /* 保留最近一次确认的状态。 */ }
     }
     val needsAccount=site.optBoolean("accountRequired") && account?.loggedIn!=true
@@ -353,7 +353,7 @@ private fun SiteAccountAction(source: String, manifest: JSONObject, prefs: Reade
     var revision by remember(source) { mutableIntStateOf(0) }
     val account by produceState<SiteAccount?>(null, source, revision) {
         if (manifest.optJSONObject("capabilities")?.optBoolean("status") == true) {
-            value = try { sourceCall(context, prefs.proxy) { service, request -> service.siteAccount(source, request) } }
+            value = try { sourceCall(context) { service, request -> service.siteAccount(source, request) } }
             catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { null }
         }
@@ -428,16 +428,16 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     var reload by remember(source) { mutableIntStateOf(0) }
     var showSettings by rememberSaveable(source) { mutableStateOf(false) }
     if (showSettings) SiteSettingsDialog(source, prefs, { showSettings = false }) { reload++ }
-    LaunchedEffect(source, chart, prefs.proxy, reload) {
+    LaunchedEffect(source, chart, reload) {
         error=null
         manifest=null
         var acquired:SourceImages?=null
         var stage=RuntimeJournal.Event.SourceManifest
         try {
-            val loaded=chart?.manifest ?: JSONObject(sourceCall(context,prefs.proxy){s,r->s.sourceManifest(source,r)})
+            val loaded=chart?.manifest ?: JSONObject(sourceCall(context){s,r->s.sourceManifest(source,r)})
             loaded.getJSONObject("capabilities")
             stage=RuntimeJournal.Event.SourceImages
-            sourceCall(context,prefs.proxy){s,r->acquired=s.sourceImages(source,store,r)}
+            sourceCall(context){s,r->acquired=s.sourceImages(source,store,r)}
             images=acquired
             manifest=loaded
             kotlinx.coroutines.awaitCancellation()
@@ -508,7 +508,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     }
     val spec=(if(ranking) boards else feeds).find{it.optString("key")==feed}
     var accountRevision by remember(source) { mutableIntStateOf(0) }
-    val sessions = remember(site, source, accountRevision, prefs.proxy, prefs.incognito, postTarget, searchLink) {
+    val sessions = remember(site, source, accountRevision, prefs.incognito, postTarget, searchLink) {
         SiteBrowseTabs()
     }
     var rankingQuery by rememberSaveable{mutableStateOf<String?>(null)}
@@ -718,11 +718,11 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
             val result=if (initial != null) initial.document else if (method==BrowseMethod.SEARCH && (initialResults!=null || keywords.size>1)) {
                 keywordPages.next { word, number, token ->
                     val opts=JSONObject(options.toString()).put("keyword",word).put("page",number).put("cursor",token)
-                    val raw = siteReader.read(context,prefs.proxy){s,r->s.browse(source,method,JSONArray().put(opts).toString(),r)}
+                    val raw = siteReader.read(context){s,r->s.browse(source,method,JSONArray().put(opts).toString(),r)}
                     withContext(Dispatchers.Default) { JSONObject(raw) }
                 }
             } else {
-                val raw=siteReader.read(context,prefs.proxy){s,r->s.browse(source,method,args.toString(),r)}
+                val raw=siteReader.read(context){s,r->s.browse(source,method,args.toString(),r)}
                 withContext(Dispatchers.Default) {
                     if (method==BrowseMethod.METADATA_SEARCH) JSONObject().put("items",JSONArray(raw)) else JSONObject(raw)
                 }
@@ -785,7 +785,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
             BrowseMethod.SEARCH -> JSONArray().put(params.put("filters",chosen).put("keyword",query))
             else -> JSONArray().put(feed).put(params)
         }
-        return JSONObject(siteReader.read(context,prefs.proxy){service,r->service.browse(source,route,args.toString(),r)})
+        return JSONObject(siteReader.read(context){service,r->service.browse(source,route,args.toString(),r)})
     }
     if (short && id!=null) {
         key(id) {
@@ -796,7 +796,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                 if(seed==null) try {
                     problemSeed=null
                     seed=withContext(Dispatchers.IO){store.storedWork(source,id)?.let(::JSONObject)}
-                    if(seed==null) seed=JSONObject(siteReader.read(context,prefs.proxy){service,r->
+                    if(seed==null) seed=JSONObject(siteReader.read(context){service,r->
                         service.browse(source,BrowseMethod.DETAIL,JSONArray().put(id).toString(),r)
                     })
                 } catch(e:CancellationException){throw e}

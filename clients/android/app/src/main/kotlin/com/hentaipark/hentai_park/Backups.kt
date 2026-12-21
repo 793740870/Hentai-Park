@@ -353,7 +353,7 @@ private fun RestoredSourceReview(site: RestoredSource, prefs: ReaderPreferences,
     if(proposal!=null) {
         PluginReview(prefs,proposal,busy,error,next) {
             request {
-                sourceCall(context,prefs.proxy){s,r->s.applyPluginChange(context, proposal, r)}
+                sourceCall(context){s,r->s.applyPluginChange(context, proposal, r)}
                 prefs.displayOrder.clear()
                 next()
             }
@@ -370,7 +370,7 @@ private fun RestoredSourceReview(site: RestoredSource, prefs: ReaderPreferences,
             confirmButton={Button(enabled=!busy,onClick={
                 request {
                     val version=context.packageManager.getPackageInfo(context.packageName,0).versionName.orEmpty()
-                    val candidate=sourceCall(context,prefs.proxy){s,r->s.previewPluginUrl(site.url,null,version,r)}
+                    val candidate=sourceCall(context){s,r->s.previewPluginUrl(site.url,null,version,r)}
                     try {
                         val info=org.json.JSONObject(candidate.description())
                         require(info.optJSONObject("manifest")?.optString("key")==site.key && info.optJSONObject("existing")==null)
