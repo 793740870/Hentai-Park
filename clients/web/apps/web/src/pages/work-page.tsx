@@ -1,4 +1,6 @@
 // 读取作品详情和章节。验证完成后按当前作品及失败阶段恢复读取，避免重复加载已成功的内容。
+import { selectAlbum } from '../voice-timeline.js';
+import { useResultFilters } from '../result-filters.js';
 import { CombinedTagSearch, DetailTag, DetailTagActions } from './detail-tag-actions.js';
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { EmptyState, StatusMessage, showToast } from '@hentai-park/design-system';
@@ -151,6 +153,8 @@ export function WorkPage({
 
   const work = state.data?.[0];
   const chapters = [...(state.data?.[1]?.items ?? []), ...extra];
+  const voiceFilter = useResultFilters(JSON.stringify([source, id]), Boolean(work?.voiceRoot), false);
+  const visibleChapters = voiceFilter.directory(chapters, work?.voiceLanguageStatus);
   const requested = requestedChapter ? chapters.find(row => row.chapterId === requestedChapter) : undefined;
   const confirmed = Boolean(work && work.source === source && work.workId === id && !state.refreshing && !state.error);
   const updateRead = useOpenedSubscription(confirmed && (!requestedChapter || Boolean(requested)));
@@ -196,6 +200,11 @@ export function WorkPage({
       ? '/work/' + [source, id].map(encodeURIComponent).join('/') + '?directory=' + encodeURIComponent(chapter.chapterId)
       : (chapter.nodeType ? (['audio', 'video'].includes(chapter.nodeType) ? '/watch/' : '/read/') : playback ? '/watch/' : '/read/') +
         [source, id, chapter.chapterId].map(encodeURIComponent).join('/');
+  const openChapter = (event: React.MouseEvent<HTMLAnchorElement>, chapter: Pick<ApiChapter,"chapterId"|"nodeType">) => {
+    if (kind==='voice' && chapter.nodeType!=='directory' && !event.metaKey && !event.ctrlKey)
+      selectAlbum(source,id,visibleChapters);
+    navigateClick(event,navigate,chapterHref(chapter));
+  };
   const requestedHref = confirmed && requested && readable(requested) ? chapterHref(requested) : undefined;
   useEffect(() => {
     if (requestedHref) navigate(requestedHref, true);
@@ -300,7 +309,7 @@ export function WorkPage({
             <ul className="chapter-list">
               {chapters.map((chapter) => (
                 <li key={chapter.chapterId}>
-                  <a href={chapterHref(chapter)} onClick={(event) => navigateClick(event, navigate, chapterHref(chapter))}>
+                  <a href={chapterHref(chapter)} onClick={(event) => openChapter(event, chapter)}>
                     {chapter.title}
                   </a>
                 </li>
@@ -418,7 +427,7 @@ export function WorkPage({
                     <a
                       className="primary-link"
                       href={chapterHref(primaryChapter)}
-                      onClick={(event) => navigateClick(event, navigate, chapterHref(primaryChapter))}
+                      onClick={(event) => openChapter(event, primaryChapter)}
                     >
                       {primaryChapter.nodeType && !['audio', 'video'].includes(primaryChapter.nodeType)
                         ? t('查看附件')
@@ -531,12 +540,13 @@ export function WorkPage({
                     {directory ? <span>{t(' / 当前目录')}</span> : null}
                   </nav>
                 ) : null}
-                {chapters.length ? (
+                {voiceFilter.controls}
+                {visibleChapters.length ? (
                   <ChapterDownloads
                     key={workIdentityKey({ source, id }) + ':' + (directory ?? '')}
                     source={source}
                     workId={id}
-                    chapters={chapters}
+                    chapters={visibleChapters}
                     isVideo={kind === 'video'}
                     allowDownload={canDownload}
                     hasMore={Boolean(cursor)}
@@ -544,7 +554,7 @@ export function WorkPage({
                       readable(chapter) || chapter.nodeType === 'directory' ? (
                         <a
                           href={chapterHref(chapter)}
-                          onClick={(event) => navigateClick(event, navigate, chapterHref(chapter))}
+                          onClick={(event) => openChapter(event, chapter)}
                         >
                           <span>{chapter.title}</span>
                           <span className="chapter-state">

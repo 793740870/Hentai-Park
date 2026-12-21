@@ -100,6 +100,7 @@ export type ApiWork = {
   workId: string;
   blocked?: boolean;
   previewOnly?: boolean;
+  previewBlocked?: boolean;
   title: string;
   presentation?: 'post' | 'work';
   sourceUrl: string;
@@ -145,6 +146,9 @@ export type ApiChapter = {
   chapterId: string;
   title: string;
   nodeType?: VoiceNodeType;
+  subtitleIds?: string[];
+  subtitleLanguage?: string;
+  voiceLanguageStatus?: string;
   readState: ReadState;
   pageProgress: number | null;
   videoPosition: number | null;
