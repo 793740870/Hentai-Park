@@ -1067,10 +1067,21 @@ public static partial class LibraryAndSettingsViews
         };
         sysAccentSwitch.Toggled += (_, _) => AppSettings.Instance.UseSystemAccent = sysAccentSwitch.IsOn;
 
+        var scaleCombo = new ComboBox { MinWidth = 110 };
+        for (int percent = 75; percent <= 200; percent += 5)
+            scaleCombo.Items.Add($"{percent}%");
+        scaleCombo.SelectionChanged += (_, _) =>
+        {
+            if (scaleCombo.SelectedIndex < 0) return;
+            var percent = 75 + scaleCombo.SelectedIndex * 5;
+            if (percent != AppSettings.Instance.DesktopScale) AppSettings.Instance.DesktopScale = percent;
+        };
+
         void RefreshAppearanceControls()
         {
             var settings = AppSettings.Instance;
             themeCombo.SelectedIndex = Math.Max(0, Array.FindIndex(themeOpts, option => option.Key == settings.ThemeMode));
+            scaleCombo.SelectedItem = $"{settings.DesktopScale}%";
             sysAccentSwitch.IsOn = settings.UseSystemAccent;
             foreach (var button in accentDots.Children.OfType<Button>())
             {
@@ -1081,7 +1092,7 @@ public static partial class LibraryAndSettingsViews
         }
         void OnAppearanceChanged(SettingsDomain domain, string key)
         {
-            if (key is "themeMode" or "seedColor" or "useSystemAccent")
+            if (key is "themeMode" or "seedColor" or "useSystemAccent" or "desktopScale")
                 body.DispatcherQueue.TryEnqueue(RefreshAppearanceControls);
         }
         body.Loaded += (_, _) =>
@@ -1114,6 +1125,7 @@ public static partial class LibraryAndSettingsViews
         [
             MakeSettingRow(L.Tr("主题"), themeCombo),
             MakeSettingRow(L.Tr("界面语言"), langCombo),
+            MakeSettingRow(L.Tr("界面缩放"), scaleCombo),
             MakeSettingRow(L.Tr("强调色"), accentDots),
             MakeSettingRow(L.Tr("跟随 Windows 系统强调色"), sysAccentSwitch),
             MakeSettingRow(L.Tr("屏幕刷新率"), displayControls),

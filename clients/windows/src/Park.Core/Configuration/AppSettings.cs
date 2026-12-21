@@ -248,6 +248,12 @@ public sealed class AppSettings
         }
     }
 
+    public int DesktopScale
+    {
+        get => Math.Clamp(GetInt32("desktopScale", 100), 75, 200);
+        set => Set("desktopScale", Math.Clamp(value, 75, 200));
+    }
+
     public string ThemeMode
     {
         get => GetString("themeMode", "dark");
