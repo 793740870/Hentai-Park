@@ -45,6 +45,9 @@ public sealed class LibraryStore
 
     public ParkDatabase Database => _db;
 
+    /// <summary>Looks up a plugin type for works saved without a mediaKind.</summary>
+    public Func<string, string?>? SourceType { get; set; }
+
     public LibraryStore(ParkDatabase db)
     {
         _db = db;
@@ -262,7 +265,7 @@ public sealed class LibraryStore
 
                 var jsonStr = reader.GetString(2);
                 var obj = JsonNode.Parse(jsonStr) as JsonObject ?? [];
-                var work = WorkItem.FromJson(src, obj);
+                var work = WorkItem.FromJson(src, obj, SourceType?.Invoke(src));
                 long? favAt = reader.IsDBNull(3) ? null : reader.GetInt64(3);
 
                 var cats = new List<string>();
@@ -557,7 +560,7 @@ public sealed class LibraryStore
                 var obj = JsonNode.Parse(r.GetString(8)) as JsonObject ?? [];
                 obj["id"] = r.GetString(1);
                 list.Add(new HistoryEntry(
-                    WorkItem.FromJson(src, obj),
+                    WorkItem.FromJson(src, obj, SourceType?.Invoke(src)),
                     r.GetInt64(2),
                     r.IsDBNull(3) ? null : r.GetString(3),
                     r.IsDBNull(4) ? null : r.GetString(4),

@@ -72,6 +72,7 @@ public sealed class AppHost
             onPersist: (key, storeObj, flush) => Sources.HandleRuntimePersistAsync(key, storeObj, flush));
 
         Sources = new SourceManager(JsEngine, Http, Cookies);
+        Library.SourceType = key => Sources.GetSource(key)?.Manifest.Type;
         // 图片默认请求头和解密参数只存在于插件真实清单，静态站点索引不包含这些字段。
         Images = new ImagePipeline(Http, Sources.ReadImageManifestAsync);
         Images.BrowserImage = (source, uri, headers, ct) =>

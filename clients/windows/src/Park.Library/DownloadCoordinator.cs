@@ -110,7 +110,7 @@ public sealed partial class DownloadCoordinator
                 root.TryGetProperty("item", out var item) && item.Deserialize<JsonObject>() is { } metadata &&
                 metadata["source"]?.ToString() == source)
             {
-                var stored = WorkItem.FromJson(source, metadata, media.GetString()!) with { MediaKind = media.GetString()! };
+                var stored = WorkItem.FromJson(source, metadata) with { MediaKind = media.GetString()! };
                 if (stored.Id.Length == 0 || uid != $"{source}:{stored.Id}") return null;
                 var movieStatus = root.GetProperty("status").GetInt32();
                 if (movieStatus is < 0 or > 4) return null;
