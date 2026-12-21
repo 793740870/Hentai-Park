@@ -27,7 +27,7 @@ Park.register({
   },
   key: 'jm',
   name: '禁漫天堂',
-  version: '0.0.22', minAppVersion: '0.9.2',
+  version: '0.0.23', minAppVersion: '0.9.2',
   type: 'comic',
   category: 'doujin',
   color: '#F7841E',
@@ -816,7 +816,8 @@ Park.register({
         .map((s) => ({ title: String(s.title || '').replace(/→.*$/, '').trim(), items: s.content.map((e) => this.toItem(e)) }));
       return { sections, page: 1, hasNext: false };
     }
-    if (key === 'latest') return this.filter('0', 'mr', page);
+    // 全部分类按更新时间排序时，每天批量更新的韩漫连载会排在新上传的本子前面。
+    if (key === 'latest') return this.pageOf({ content: await this.api('/latest', { page: page - 1 }) }, page);
     if (key === 'ranking') return this.filter('0', o.period || 'mv_m', page);
     if (key === 'tags') return this.themeFeed(o, page);
     return this.filter(o.category || 'doujin', o.sort || 'mr', page);
