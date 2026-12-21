@@ -49,6 +49,11 @@ jobs:
     uses: ./.github/workflows/linux-release.yml
   web-build:
     if: github.event_name == 'push' || inputs.action == 'build'
+    # The reusable workflow declares package access for its publishing jobs.
+    # Both jobs are skipped in this metadata-only call.
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/web-docker.yml
     with:
       publish: false
@@ -151,6 +156,9 @@ jobs:
           retention-days: 1
   web-publish:
     needs: verify
+    permissions:
+      contents: read
+      packages: write
     uses: ./.github/workflows/web-docker.yml
     with:
       publish: true

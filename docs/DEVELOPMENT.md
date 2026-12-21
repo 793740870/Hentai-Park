@@ -273,14 +273,15 @@ GitHub Release 正文就是应用内更新对话框的内容，由各平台更�
 
 - `release.yml` 在 `codex/release-*` 候选分支推送后构建全平台。可以在默认分支手动选择 `build`。候选运行生成 Android 三个 ABI 的正式签名 APK、Apple IPA 与通用 macOS ZIP、Windows 两种架构的安装程序与便携包、Linux amd64 的 deb 和摘要，并执行 Web 校验与镜像元数据检查（Docker 镜像仅在 `publish` 阶段构建一次并推送，避免两段重复构建）。
 - 将通过验收的同一提交放到默认分支并创建版本标签，再在标签上执行 `publish`。填写构建运行号和三个已验 APK 摘要。流程核对提交、工件、包名、版本码、ABI 和证书，跳过重复的 `web-ci`，用两个原生架构的运行器构建并合并推送 Web 镜像，随后把原工件附到同一 GitHub Release（重跑上传时使用 `--clobber` 覆盖同名附件）。发布工作流也可在默认分支运行，此时填写已签收的标签以定位原工件。
-- 发布体验版时，在 `publish` 阶段勾选 `prerelease`。新建的 GitHub Release 会标记为 Pre-release，Web 镜像只推送版本号和提交标签，保留稳定版的 `latest`。
+- 发布体验版时，在 `publish` 阶段勾选 `prerelease`。新建的 GitHub Release 会标记为 Pre-release。Web 镜像同步推送到 Docker Hub 和 GHCR，体验版只发布版本号和提交标签，保留两端稳定版的 `latest`。工作流核对两端标签的镜像索引后才创建 GitHub Release。
 - `pubspec.yaml` 保存原生应用版本和构建号，`clients/web/package.json` 保存 Web 版本。联合发布时，两处版本必须与 `vX.Y.Z` 标签一致。发布说明写在 `docs/RELEASE_NOTES.md`。
 
 | 设置 | 用途 |
 | --- | --- |
 | `ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` | 正式 Android APK 必须使用的发布密钥 |
 | `WINDOWS_PFX_BASE64`、`WINDOWS_PFX_PASSWORD`、可选 `WINDOWS_TIMESTAMP_URL` | Windows Authenticode 签名。未配置证书时生成标有 unsigned 的文件 |
-| `DOCKERHUB_IMAGE`、`DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` | Web 双架构镜像发布 |
+| `DOCKERHUB_IMAGE`、`DOCKERHUB_USERNAME`、`DOCKERHUB_TOKEN` | Docker Hub 镜像名、用户名和发布令牌 |
+| `GITHUB_TOKEN`（工作流自动提供） | GHCR 镜像发布，调用工作流需授予 `packages: write` |
 
 ## 播放缓存与反搜历史
 
@@ -311,7 +312,7 @@ GitHub Release 正文就是应用内更新对话框的内容，由各平台更�
 
 ## Web 客户端
 
-Web 工程位于 `clients/web`，共用根 `assets/sources` 与 `assets/runtime`，不维护第二套插件或 SDK。独立 Node/pnpm 基线、启动器、生成资产、Docker Hub 工作流与验证边界见 [Web 开发说明](web/DEVELOPMENT.md)；用户入口见 [Web 部署](../clients/web/DEPLOYMENT.md)。
+Web 工程位于 `clients/web`，共用根 `assets/sources` 与 `assets/runtime`，不维护第二套插件或 SDK。独立 Node/pnpm 基线、启动器、生成资产、Docker Hub 和 GHCR 发布流程与验证边界见 [Web 开发说明](web/DEVELOPMENT.md)；用户入口见 [Web 部署](../clients/web/DEPLOYMENT.md)。
 
 ## Windows 客户端
 
