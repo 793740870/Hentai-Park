@@ -28,13 +28,14 @@ impl Tile {
         let tile = self.clone();
         let index = self.position;
         let crop = app.pref_bool("readerCrop");
+        let filter = PageFilter::read(&app);
         self.scope.run(
             move |r| {
-                Pixels::decode(
+                Pixels::page(
                     images
                         .image(index, crop, false, r)
                         .map_err(|_| "加载失败")?,
-                    false,
+                    filter,
                 )
             },
             move |result| {
@@ -149,6 +150,13 @@ pub(super) fn show(
         .hscrollbar_policy(gtk::PolicyType::Never)
         .build();
     content.append(&scroll);
+    let scroll_target = scroll.downgrade();
+    super::attach_taps(&scroll, &app, 0, move |step| {
+        if let Some(view) = scroll_target.upgrade() {
+            let adj = view.vadjustment();
+            adj.set_value(adj.value() + f64::from(step) * adj.page_size() * 0.9);
+        }
+    });
     let weak_list = list.downgrade();
     let weak = scroll.downgrade();
     let entries = bound.clone();
