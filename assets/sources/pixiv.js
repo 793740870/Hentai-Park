@@ -49,6 +49,30 @@
     return work && workType(work) === (content === 'manga' ? 1 : 0) && !work.isMasked && !work.is_masked &&
       !(work.isAdContainer) && /^\d+$/.test(String(work.id || work.illust_id || ''));
   }
+  function thumbnailList(bucket) {
+    if (Array.isArray(bucket)) return bucket;
+    if (bucket && typeof bucket === 'object') return Object.values(bucket);
+    return [];
+  }
+  function orderByIds(works, ids) {
+    const byId = new Map();
+    for (const w of works) {
+      const id = String(w?.id || w?.illust_id || '');
+      if (id && !byId.has(id)) byId.set(id, w);
+    }
+    const out = [], used = new Set();
+    for (const rawId of ids) {
+      const id = String(rawId || '');
+      if (id && !used.has(id) && byId.has(id)) {
+        used.add(id);
+        out.push(byId.get(id));
+      }
+    }
+    for (const [id, w] of byId.entries()) {
+      if (!used.has(id)) out.push(w);
+    }
+    return out;
+  }
   function toItem(work, ranking = false) {
     const square = !ranking;
     return {
@@ -73,7 +97,7 @@
       "ru": {"Pixiv Cookie 格式无效":"Некорректный формат Cookie Pixiv","Pixiv 作品编号无效":"Некорректный ID произведения Pixiv","Pixiv 动图暂不支持，请在站点查看":"Анимации Pixiv пока не поддерживаются. Смотрите их на сайте","Pixiv 筛选参数无效":"Некорректные параметры фильтра Pixiv","Pixiv 请求失败，请检查网络后重试":"Запрос Pixiv не удался. Проверьте сеть и повторите","Pixiv 账号":"Аккаунт Pixiv","Pixiv 返回的数据无效，请稍后重试":"Pixiv вернул некорректные данные. Повторите позже","作品类型":"Тип произведения","内容分级":"Возрастной рейтинг","匹配方式":"Режим совпадения","插画":"Иллюстрация","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"Сообщество иллюстраций и манги: рекомендации, рейтинги, поиск и многостраничные оригиналы","标签完全匹配":"Точное совпадение тега","标签部分匹配":"Частичное совпадение тега","标题与简介":"Название и описание","每日":"Ежедневно","站点默认":"По умолчанию на сайте","粘贴 Pixiv 的 PHPSESSID 值":"Вставьте значение PHPSESSID Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Войдите в Pixiv. Возможно, Cookie истёк; для R-18 также разрешите показ на сайте","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"Введите слова или теги; фильтруйте мангу, иллюстрации и контент R-18","默认作品类型":"Тип произведений по умолчанию","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"Войдите для персональных рекомендаций, отметок «Нравится» и закладок. Включите показ R-18 в настройках. Cookie хранятся только на устройстве.","作者其他作品":"Другие работы автора","原站不支持取消点赞":"Сайт не поддерживает отмену отметки «Нравится»"},
       "ar": {"Pixiv Cookie 格式无效":"تنسيق Cookie الخاص بـ Pixiv غير صالح","Pixiv 作品编号无效":"معرّف عمل Pixiv غير صالح","Pixiv 动图暂不支持，请在站点查看":"رسوم Pixiv المتحركة غير مدعومة حالياً. شاهدها في الموقع","Pixiv 筛选参数无效":"معلمات تصفية Pixiv غير صالحة","Pixiv 请求失败，请检查网络后重试":"فشل طلب Pixiv. تحقّق من الشبكة وحاول مجدداً","Pixiv 账号":"حساب Pixiv","Pixiv 返回的数据无效，请稍后重试":"أعاد Pixiv بيانات غير صالحة. حاول لاحقاً","作品类型":"نوع العمل","内容分级":"تصنيف المحتوى","匹配方式":"طريقة المطابقة","插画":"رسوم","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"مجتمع للرسوم والمانغا مع توصيات شخصية وترتيب وبحث وقراءة الصور الأصلية متعددة الصفحات","标签完全匹配":"مطابقة تامة للوسم","标签部分匹配":"مطابقة جزئية للوسم","标题与简介":"العنوان والوصف","每日":"يومي","站点默认":"الإعداد الافتراضي للموقع","粘贴 Pixiv 的 PHPSESSID 值":"الصق قيمة PHPSESSID من Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"سجّل الدخول إلى Pixiv. قد تكون صلاحية Cookie انتهت؛ يجب أيضاً تفعيل عرض R-18 في الموقع","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"أدخل كلمات أو وسوماً؛ صفِّ النتائج حسب المانغا والرسوم ومحتوى R-18","默认作品类型":"نوع العمل الافتراضي","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"سجّل الدخول للتوصيات الشخصية والإعجابات والمفضلة. فعّل عرض R-18 في إعدادات الحساب. تُحفظ ملفات Cookie على الجهاز فقط.","作者其他作品":"أعمال أخرى للمبدع","原站不支持取消点赞":"لا يدعم الموقع إلغاء الإعجاب"},
     },
-    key: 'pixiv', name: 'Pixiv', version: '0.0.15', minAppVersion: '0.9.2', type: 'comic', category: 'other',
+    key: 'pixiv', name: 'Pixiv', version: '0.0.16', minAppVersion: '0.9.2', type: 'comic', category: 'other',
     color: '#0096FA', icon: 'https://www.pixiv.net/favicon.ico',
     description: '插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读',
     homepage: HOME, domains: ['pixiv.net'], language: 'multi',
@@ -192,31 +216,114 @@
       const rating = choice(options.rating, ['all', 'r18'], 'all');
       if (key === 'recommended') {
         if (rating === 'r18') await this.requireLogin();
-        // Discovery is a batch sampler, not a page-number endpoint. Carry seen IDs so
-        // cached/repeated batches cannot masquerade as endlessly advancing pages.
         let previous = [];
+        let rkPage = 1;
+        let topMangaUsed = false;
         if (req.cursor) {
-          try { previous = JSON.parse(String(req.cursor)); } catch (_) { throw Park.error('CONFIG', PARSE); }
-          if (!Array.isArray(previous) || previous.length > 2048 || previous.some(id => !/^[1-9]\d{0,11}$/.test(String(id)))) throw Park.error('CONFIG', PARSE);
+          let parsedCursor;
+          try { parsedCursor = JSON.parse(String(req.cursor)); } catch (_) { throw Park.error('CONFIG', PARSE); }
+          if (Array.isArray(parsedCursor)) {
+            previous = parsedCursor;
+          } else if (parsedCursor && typeof parsedCursor === 'object' && Array.isArray(parsedCursor.seen)) {
+            previous = parsedCursor.seen;
+            if (parsedCursor.rkPage !== undefined) {
+              const p = Number(parsedCursor.rkPage);
+              if (!Number.isSafeInteger(p) || p < 1 || p > 20) throw Park.error('CONFIG', PARSE);
+              rkPage = p;
+            }
+            topMangaUsed = parsedCursor.topMangaUsed === true;
+          } else {
+            throw Park.error('CONFIG', PARSE);
+          }
+          if (previous.length > 2048 || previous.some(id => !/^[1-9]\d{0,11}$/.test(String(id)))) throw Park.error('CONFIG', PARSE);
         } else if (page > 1) throw Park.error('CONFIG', PARSE);
         const seen = new Set(previous.map(String)), items = [];
         let hasNext = true;
-        // Filtering mixed discovery batches can leave very few manga. Fill a useful
-        // page with bounded sequential reads, stopping immediately on no progress.
-        for (let batch = 0; batch < 3 && items.length < 18; batch++) {
-          const data = await this.request('/ajax/illust/discovery', { mode: rating, limit: 60, lang: 'zh' }, { auth: rating === 'r18' });
-          if (!data || !Array.isArray(data.illusts)) throw Park.error('PARSE', PARSE);
-          let added = 0;
-          for (const work of data.illusts) {
-            const id = String(work?.id || '');
-            if (!/^[1-9]\d{0,11}$/.test(id) || seen.has(id)) continue;
-            seen.add(id);
-            added++;
-            if (isVisible(work, content)) items.push(toItem(work));
+        const pushWork = (work, ranking = false) => {
+          const id = String(work?.id || work?.illust_id || '');
+          if (!/^[1-9]\d{0,11}$/.test(id) || seen.has(id)) return false;
+          if (!isVisible(work, content)) return false;
+          seen.add(id);
+          items.push(toItem(work, ranking));
+          return true;
+        };
+
+        // 漫画推荐优先使用 /ajax/top/manga（一次返回充足漫画条目），避免 /ajax/illust/discovery 过滤后只剩 0~2 张卡。
+        if (content === 'manga' && rating === 'all' && !topMangaUsed) {
+          topMangaUsed = true;
+          try {
+            const top = await this.request(
+              '/ajax/top/manga',
+              { mode: 'all', lang: 'zh' },
+              { headers: { Referer: HOME + '/manga' } },
+            );
+            const rawThumbs = thumbnailList(top?.thumbnails?.illust);
+            if (rawThumbs.length) {
+              const recIds = Array.isArray(top?.page?.recommend?.ids)
+                ? top.page.recommend.ids
+                : (Array.isArray(top?.page?.recommend) ? top.page.recommend : []);
+              const editorIds = Array.isArray(top?.page?.editorRecommend)
+                ? top.page.editorRecommend.map(r => r && r.illustId).filter(Boolean)
+                : [];
+              const rankIds = Array.isArray(top?.page?.ranking?.items)
+                ? top.page.ranking.items.map(r => r && r.id).filter(Boolean)
+                : [];
+              for (const work of orderByIds(rawThumbs, [...recIds, ...editorIds, ...rankIds])) {
+                pushWork(work, false);
+                if (items.length >= 24) break;
+              }
+            }
+          } catch (_) {
+            // 降级到 discovery + ranking 兜底，不阻断推荐流
           }
-          if (!added || seen.size >= 2048) { hasNext = false; break; }
         }
-        return { items, page, hasNext, cursor: hasNext ? JSON.stringify([...seen]) : null };
+
+        const maxDiscoveryBatches = content === 'illust' ? 4 : 2;
+        if (items.length < 20) {
+          let emptyBatches = 0;
+          for (let batch = 0; batch < maxDiscoveryBatches && items.length < 24; batch++) {
+            const data = await this.request('/ajax/illust/discovery', { mode: rating, limit: 60, lang: 'zh' }, { auth: rating === 'r18' });
+            if (!data || !Array.isArray(data.illusts)) throw Park.error('PARSE', PARSE);
+            let addedAny = 0;
+            for (const work of data.illusts) {
+              if (pushWork(work, false)) addedAny++;
+            }
+            if (!addedAny) {
+              emptyBatches++;
+              if (emptyBatches >= 2) break;
+            } else {
+              emptyBatches = 0;
+            }
+            if (seen.size >= 2048) { hasNext = false; break; }
+          }
+        }
+
+        // 若 discovery 过滤后仍不足（如漫画筛选、R-18 漫画或匿名小推荐池），按页衔接站内对应分类排行榜补齐。
+        if (items.length < 18 && rkPage <= 10 && seen.size < 2048) {
+          try {
+            const rkMode = 'daily' + (rating === 'r18' ? '_r18' : '');
+            const rkData = await this.request(
+              '/ranking.php',
+              { mode: rkMode, content: content === 'manga' ? 'manga' : 'illust', format: 'json', p: rkPage },
+              { auth: rating === 'r18' },
+            );
+            if (rkData && Array.isArray(rkData.contents)) {
+              for (const work of rkData.contents) {
+                pushWork(work, true);
+                if (items.length >= 24) break;
+              }
+              rkPage = Number(rkData.next) > rkPage ? rkPage + 1 : 11;
+            }
+          } catch (e) {
+            if (items.length === 0) throw e;
+          }
+        }
+
+        if (items.length === 0 || seen.size >= 2048) hasNext = false;
+        return {
+          items, page, hasNext,
+          cursor: hasNext ? JSON.stringify({ seen: [...seen].slice(-2048), rkPage, topMangaUsed }) : null,
+        };
       }
       if (key !== 'ranking') throw Park.error('CONFIG', 'Pixiv 筛选参数无效');
       if (rating === 'r18') await this.requireLogin();
