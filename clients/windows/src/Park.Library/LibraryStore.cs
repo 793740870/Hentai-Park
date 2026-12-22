@@ -37,6 +37,7 @@ public sealed record MigrationResult(bool Completed, bool KeptOriginalFavorite, 
 public sealed class LibraryStore
 {
     private readonly ParkDatabase _db;
+    private readonly Func<string, string?>? _sourceType;
     private readonly SemaphoreSlim _queueGate = new(1, 1);
     private readonly Queue<Func<CancellationToken, Task>> _pendingWrites = new();
 
@@ -45,10 +46,15 @@ public sealed class LibraryStore
 
     public ParkDatabase Database => _db;
 
-    public LibraryStore(ParkDatabase db)
+    public LibraryStore(ParkDatabase db, Func<string, string?>? sourceType = null)
     {
         _db = db;
+        _sourceType = sourceType;
     }
+
+    // 旧版快照可能没有类型。仅在缺失时查站点清单，保留作品自己声明的媒体类型。
+    private WorkItem ReadWork(string source, JsonObject item) =>
+        WorkItem.FromJson(source, item, item["mediaKind"] is null ? _sourceType?.Invoke(source) : null);
 
     public async Task FlushAsync(CancellationToken ct = default)
     {
@@ -262,7 +268,7 @@ public sealed class LibraryStore
 
                 var jsonStr = reader.GetString(2);
                 var obj = JsonNode.Parse(jsonStr) as JsonObject ?? [];
-                var work = WorkItem.FromJson(src, obj);
+                var work = ReadWork(src, obj);
                 long? favAt = reader.IsDBNull(3) ? null : reader.GetInt64(3);
 
                 var cats = new List<string>();
@@ -583,7 +589,7 @@ public sealed class LibraryStore
                 var obj = JsonNode.Parse(r.GetString(8)) as JsonObject ?? [];
                 obj["id"] = r.GetString(1);
                 list.Add(new HistoryEntry(
-                    WorkItem.FromJson(src, obj),
+                    ReadWork(src, obj),
                     r.GetInt64(2),
                     r.IsDBNull(3) ? null : r.GetString(3),
                     r.IsDBNull(4) ? null : r.GetString(4),
@@ -751,7 +757,12 @@ public sealed class LibraryStore
             ON CONFLICT(source, id) DO UPDATE SET
                 title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE works.title END,
                 cover = CASE WHEN excluded.cover <> '' THEN excluded.cover ELSE works.cover END,
-                json = excluded.json;
+                json = CASE
+                    WHEN json_extract(excluded.json, '$.mediaKind') IS NOT NULL THEN excluded.json
+                    WHEN NOT json_valid(works.json) THEN excluded.json
+                    WHEN json_type(works.json, '$.mediaKind') = 'text'
+                        THEN json_set(excluded.json, '$.mediaKind', json_extract(works.json, '$.mediaKind'))
+                    ELSE excluded.json END;
             """;
         cmd.Parameters.AddWithValue("$src", item.Source);
         cmd.Parameters.AddWithValue("$id", item.Id);
