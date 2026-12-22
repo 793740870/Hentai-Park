@@ -1406,36 +1406,9 @@ private extension UIWindow {
 
     var body: some View {
         VStack(spacing: 0) {
-            if controlsVisible {
-                HStack(spacing: 10) {
-                    if showBack {
-                        Button(action: back) {
-                            Image(systemName: "arrow.left")
-                        }
-                        .buttonStyle(ParkCircleGlassButtonStyle())
-                        .accessibilityLabel(Text(tr("返回")))
-                    }
-                    Text(work.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                    Spacer()
-                    if count > 0 {
-                        Text("\(current + 1)/\(count)")
-                            .font(.caption.weight(.medium).monospacedDigit())
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .parkGlassCard(cornerRadius: 16)
-                    }
-                    modeMenu
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-            }
-            if modeError {
-                Button(tr("保存失败，请重试")) { modeError = false; settingsRevision += 1 }
-            }
             if failed {
                 Text(tr("加载失败"))
                 Button(tr("重试")) { retry += 1 }
-                Spacer()
             } else if readingSettings?.effective == .vertical, let images, count > 0 {
                 ComicPageStrip(session: session, images: images, appearance: appearance, count: count, aspects: pageAspects,
                                initial: current, jump: scrollTarget, tr: tr,
@@ -1497,6 +1470,42 @@ private extension UIWindow {
                 .accessibilityIdentifier("reader-viewport")
                 .task(id:visibleRead?.token){await saveVisiblePage()}
             } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .top) {
+            if controlsVisible {
+                HStack(spacing: 10) {
+                    if showBack {
+                        Button(action: back) {
+                            Image(systemName: "arrow.left")
+                        }
+                        .buttonStyle(ParkCircleGlassButtonStyle())
+                        .accessibilityLabel(Text(tr("返回")))
+                    }
+                    Text(work.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Spacer()
+                    if count > 0 {
+                        Text("\(Int(sliderPage ?? Double(current)) + 1)/\(count)")
+                            .font(.caption.weight(.medium).monospacedDigit())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .parkGlassCard(cornerRadius: 16)
+                    }
+                    modeMenu
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .padding(8)
+            }
+        }
+        .overlay {
+            if modeError {
+                Button(tr("保存失败，请重试")) { modeError = false; settingsRevision += 1 }
+                    .buttonStyle(ParkGlassPillButtonStyle())
+            }
+        }
+        .overlay(alignment: .bottom) {
             if controlsVisible {
                 HStack(spacing: 12) {
                     Button { advance(-1) } label: { Image(systemName: "chevron.left") }
@@ -1543,9 +1552,11 @@ private extension UIWindow {
                 }
                 .environment(\.layoutDirection, readingSettings?.effective == .rightToLeft ? .rightToLeft : .leftToRight)
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .padding(8)
             } else if appearance?.showPageNumber != false && count > 0 {
-                Text("\(current + 1) / \(count)").font(.caption).monospacedDigit()
+                Text("\(current + 1) / \(count)").font(.caption).monospacedDigit().padding(6).background(.regularMaterial, in: Capsule()).padding(8).allowsHitTesting(false)
             }
         }
         #if os(iOS)

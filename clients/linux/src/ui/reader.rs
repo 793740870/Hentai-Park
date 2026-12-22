@@ -274,7 +274,7 @@ fn load_chapter(
                 let tools = row(8);
                 margins(&tools, 6);
                 tools.set_halign(gtk::Align::Center);
-                content.append(&tools);
+
                 let picture = gtk::Picture::new();
                 let picture2 = gtk::Picture::new();
                 picture.set_can_shrink(true);
@@ -289,7 +289,7 @@ fn load_chapter(
                     .vexpand(true)
                     .child(&pictures)
                     .build();
-                content.append(&viewport);
+                let chrome = mount_canvas(&content, &viewport, &tools);
                 let message = column(4);
                 content.append(&message);
                 let spin = gtk::SpinButton::with_range(1.0, count as f64, 1.0);
@@ -397,7 +397,7 @@ fn load_chapter(
                 spin.connect_value_changed(move |s| show_image(r.clone(), s.value_as_int() - 1));
                 let weak_reader = Rc::downgrade(&reader);
                 let target = spin.downgrade();
-                attach_taps(&viewport, &app, mode, move |step| {
+                attach_taps(&viewport, &chrome, &app, mode, move |step| {
                     if let (Some(r), Some(s)) = (weak_reader.upgrade(), target.upgrade()) {
                         r.turn(&s, step);
                     }
@@ -410,6 +410,16 @@ fn load_chapter(
                     let Some(w) = weak.upgrade() else {
                         return glib::Propagation::Proceed;
                     };
+                    if !w.is_active()
+                        || s.has_focus()
+                        || flags.intersects(
+                            gdk::ModifierType::CONTROL_MASK
+                                | gdk::ModifierType::ALT_MASK
+                                | gdk::ModifierType::SUPER_MASK,
+                        )
+                    {
+                        return glib::Propagation::Proceed;
+                    }
                     if key == gdk::Key::Escape {
                         if w.is_fullscreen() {
                             w.unfullscreen()
@@ -581,10 +591,35 @@ fn half_bounds(width: usize, right: bool) -> std::ops::Range<usize> {
     }
 }
 
-fn attach_taps(scroll: &gtk::ScrolledWindow, app: &App, mode: i32, turn: impl Fn(i32) + 'static) {
-    if !app.pref_bool("tapToPage") {
-        return;
-    }
+// Keep the image allocation stable while the tool strip is shown or hidden.
+fn mount_canvas(
+    content: &gtk::Box,
+    view: &gtk::ScrolledWindow,
+    tools: &gtk::Box,
+) -> gtk::ScrolledWindow {
+    let stage = gtk::Overlay::new();
+    stage.set_vexpand(true);
+    stage.set_child(Some(view));
+    let chrome = gtk::ScrolledWindow::builder()
+        .valign(gtk::Align::Start)
+        .vscrollbar_policy(gtk::PolicyType::Never)
+        .child(tools)
+        .build();
+    chrome.add_css_class("background");
+    stage.add_overlay(&chrome);
+    content.append(&stage);
+    chrome
+}
+
+fn attach_taps(
+    scroll: &gtk::ScrolledWindow,
+    chrome: &gtk::ScrolledWindow,
+    app: &App,
+    mode: i32,
+    turn: impl Fn(i32) + 'static,
+) {
+    let enabled = app.pref_bool("tapToPage");
+    let chrome = chrome.downgrade();
     let mut layout = app.pref_i64("readerTapLayout").unwrap_or(0);
     if layout == 0 {
         layout = if mode == 0 { 2 } else { 1 };
@@ -620,8 +655,10 @@ fn attach_taps(scroll: &gtk::ScrolledWindow, app: &App, mode: i32, turn: impl Fn
             flip_x,
             flip_y,
         );
-        if step != 0 {
+        if enabled && step != 0 {
             turn(step);
+        } else if let Some(bar) = chrome.upgrade() {
+            bar.set_visible(!bar.is_visible());
         }
     });
     scroll.add_controller(tap);

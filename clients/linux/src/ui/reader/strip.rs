@@ -101,7 +101,7 @@ pub(super) fn show(
     }));
     let index_label = label(&format!("{} / {count}", start + 1));
     toolbar.append(&index_label);
-    content.append(&toolbar);
+
     let status = column(2);
     content.append(&status);
     let items = gtk::StringList::new(&[]);
@@ -149,9 +149,9 @@ pub(super) fn show(
         .child(&list)
         .hscrollbar_policy(gtk::PolicyType::Never)
         .build();
-    content.append(&scroll);
+    let chrome = super::mount_canvas(&content, &scroll, &toolbar);
     let scroll_target = scroll.downgrade();
-    super::attach_taps(&scroll, &app, 0, move |step| {
+    super::attach_taps(&scroll, &chrome, &app, 0, move |step| {
         if let Some(view) = scroll_target.upgrade() {
             let adj = view.vadjustment();
             adj.set_value(adj.value() + f64::from(step) * adj.page_size() * 0.9);
