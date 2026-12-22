@@ -14,7 +14,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
@@ -700,20 +702,34 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
         }
         val series = item.optJSONArray("series").objects()
         if (series.isNotEmpty()) item {
-            Text(prefs.tr("同系列"),style=MaterialTheme.typography.titleMedium)
-            for (row in series) RelatedWork(row,openRelated)
+            RelatedWorksCarousel(
+                title = prefs.tr("同系列"),
+                rows = series,
+                source = source,
+                site = site,
+                images = images,
+                prefs = prefs,
+                translateTitles = translating,
+                open = openRelated,
+            )
         }
         for (section in item.optJSONArray("relatedSections").objects()) {
             val rows = section.optJSONArray("items").objects()
             if (rows.isNotEmpty()) item {
-                Text(section.optString("title"), style = MaterialTheme.typography.titleMedium)
-                for (row in rows) RelatedWork(row, openRelated)
+                RelatedWorksCarousel(
+                    title = section.optString("title"),
+                    rows = rows,
+                    source = source,
+                    site = site,
+                    images = images,
+                    prefs = prefs,
+                    translateTitles = translating,
+                    open = openRelated,
+                )
             }
         }
         if (canReadRelated || item.optJSONArray("related").objects().isNotEmpty()) item {
-            RelatedWorksSection(source, item, canReadRelated, prefs, state.related) { row ->
-                RelatedWork(row, openRelated)
-            }
+            RelatedWorksSection(source, site, item, images, canReadRelated, prefs, translating, state.related, openRelated)
         }
         if (!metadata) item { DetailBlockActions(prefs, source, id, item) }
     }
@@ -826,10 +842,138 @@ internal fun DetailGallery(
 }
 
 @Composable
-private fun RelatedWork(row: JSONObject, open: (JSONObject) -> Unit) {
+private fun RelatedWorkCard(
+    source: String,
+    row: JSONObject,
+    kind: String,
+    aspect: Float,
+    cardWidth: Dp,
+    images: SourceImages?,
+    prefs: ReaderPreferences,
+    translateTitles: Boolean,
+    open: (JSONObject) -> Unit,
+) {
     val workId = row.optString("id")
-    if (workId.isNotBlank()) TextButton(onClick = { open(row) }) {
-        Text(row.optString("title").ifBlank { workId })
+    if (workId.isBlank()) return
+    val title = row.optString("title").ifBlank { workId }
+    val duration = row.optString("duration").ifBlank { row.optString("length") }
+    val badge = row.optString("badge")
+    val origin = rememberCoverOrigin(source, row)
+    val titleStyle = workTileTitleStyle(cardWidth)
+    Column(
+        modifier = Modifier
+            .width(cardWidth)
+            .clickable {
+                origin.capture()
+                open(row)
+            }
+            .padding(bottom = 4.dp),
+    ) {
+        WorkCoverBox(
+            images = images,
+            url = row.optString("cover"),
+            title = title,
+            kind = kind,
+            prefs = prefs,
+            aspect = aspect,
+            sourceBlurred = row.optBoolean("coverBlurred"),
+            live = false,
+            duration = duration,
+            badge = badge,
+            origin = origin,
+        )
+        Spacer(Modifier.height(ParkGap.s))
+        RemoteText(
+            title,
+            translateTitles,
+            prefs,
+            style = titleStyle,
+            maxLines = 2,
+            minLines = 2,
+            cardTitle = true,
+        )
+    }
+}
+
+@Composable
+private fun RelatedWorksCarousel(
+    title: String,
+    rows: List<JSONObject>,
+    source: String,
+    site: JSONObject,
+    images: SourceImages?,
+    prefs: ReaderPreferences,
+    translateTitles: Boolean,
+    open: (JSONObject) -> Unit,
+) {
+    if (rows.isEmpty()) return
+    val visible = remember(rows) { rows.filter { it.optString("id").isNotBlank() } }
+    if (visible.isEmpty()) return
+    val kind = site.optString("type")
+    val aspect = remember(visible, kind) { siteGridAspect(visible, kind) }
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val fontScale = configuration.fontScale
+    val tablet = configuration.smallestScreenWidthDp >= 600
+    val novel = kind == "novel" ||
+        visible.first().optString("mediaKind") == "novel" ||
+        visible.first().optString("contentDomain") == "novel"
+    Column(Modifier.fillMaxWidth()) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(ParkGap.s))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            // 对齐 0.15.x WorkRecommendations：平板宽屏封面网格，手机/窄屏横滑。
+            val useGrid = tablet && maxWidth >= 720.dp && !novel
+            if (useGrid) {
+                val scale = fontScale.coerceIn(1f, 1.5f)
+                val target = (if (aspect > 1f) 240f else 160f) * scale
+                val columns = (((maxWidth.value + ParkGap.m.value) / (target + ParkGap.m.value)).toInt())
+                    .coerceIn(1, 10)
+                val cardWidth = (maxWidth - ParkGap.m * (columns - 1)) / columns
+                Column(verticalArrangement = Arrangement.spacedBy(ParkGap.l)) {
+                    for (chunk in visible.chunked(columns)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(ParkGap.m)) {
+                            for (row in chunk) {
+                                RelatedWorkCard(
+                                    source = source,
+                                    row = row,
+                                    kind = kind,
+                                    aspect = aspect,
+                                    cardWidth = cardWidth,
+                                    images = images,
+                                    prefs = prefs,
+                                    translateTitles = translateTitles,
+                                    open = open,
+                                )
+                            }
+                            repeat(columns - chunk.size) {
+                                Spacer(Modifier.width(cardWidth))
+                            }
+                        }
+                    }
+                }
+            } else {
+                // 对齐 0.15.x WorkCarousel：横图约 200dp，竖图约 118dp，卡片间距 Gap.m。
+                val cardWidth = if (aspect > 1f) 200.dp else 118.dp
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(ParkGap.m)) {
+                    itemsIndexed(visible, key = { index, row ->
+                        val id = row.optString("id")
+                        if (id.isNotEmpty()) "$id#$index" else "related-$index"
+                    }) { _, row ->
+                        RelatedWorkCard(
+                            source = source,
+                            row = row,
+                            kind = kind,
+                            aspect = aspect,
+                            cardWidth = cardWidth,
+                            images = images,
+                            prefs = prefs,
+                            translateTitles = translateTitles,
+                            open = open,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -865,16 +1009,35 @@ private fun LoadRelatedPage(
 
 @Composable
 private fun RelatedWorksSection(
-    source: String, detail: JSONObject, remote: Boolean, prefs: ReaderPreferences,
-    state: DetailPageState, content: @Composable (JSONObject) -> Unit,
+    source: String,
+    site: JSONObject,
+    detail: JSONObject,
+    images: SourceImages?,
+    remote: Boolean,
+    prefs: ReaderPreferences,
+    translateTitles: Boolean,
+    state: DetailPageState,
+    open: (JSONObject) -> Unit,
 ) {
     // 首次显示才发起读取。请求由作品详情持有，简介展开或回收列表条目不会中断它。
     if (remote) LaunchedEffect(state) { if (state.requestedPage == 0) state.requestedPage = 1 }
     val initial = remember(detail) { detail.optJSONArray("related").objects() }
     val rows = state.rows ?: initial
     if (rows.isEmpty() && !remote) return
-    Text(prefs.tr("相关作品"), style = MaterialTheme.typography.titleMedium)
-    for (row in rows) content(row)
+    if (rows.isNotEmpty()) {
+        RelatedWorksCarousel(
+            title = prefs.tr("相关作品"),
+            rows = rows,
+            source = source,
+            site = site,
+            images = images,
+            prefs = prefs,
+            translateTitles = translateTitles,
+            open = open,
+        )
+    } else {
+        Text(prefs.tr("相关作品"), style = MaterialTheme.typography.titleMedium)
+    }
     val failure = state.failure
     when {
         failure != null -> SourceReadFailure(source, failure, prefs) {
