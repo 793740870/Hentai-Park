@@ -1,4 +1,5 @@
 // 启动 Web 应用并订阅实例事件。验证完成由发起页面重读，避免全局刷新取消重试。
+import './polyfills.js';
 import {
   StrictMode,
   Suspense,
