@@ -6,6 +6,7 @@ mod comments;
 pub(super) mod covers;
 mod community;
 mod filters;
+mod recommendations;
 
 pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
     let p = shell.page(&name, false);
@@ -1151,14 +1152,27 @@ fn render_detail(
     title.add_css_class("park-hero-title");
     title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     title.set_selectable(true);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.set_tooltip_text(Some(&title.text()));
     let header = row(20);
     header.set_margin_bottom(8);
     let cover = string(&item, "cover");
-    if !cover.is_empty() && !shell.app.data_saving() {
+    let has_cover = !cover.is_empty() && !shell.app.data_saving();
+    let (width, height) = card_dimensions(&m, std::slice::from_ref(item.as_ref()));
+    let reserve = if string(&item, "subtitle").is_empty() {
+        32
+    } else {
+        64
+    };
+    title.set_lines(if has_cover {
+        ((height - reserve) / 28).clamp(1, 6)
+    } else {
+        3
+    });
+    if has_cover {
         let picture = gtk::Picture::new();
         picture.set_content_fit(gtk::ContentFit::Contain);
         let frame = gtk::Overlay::new();
-        let (width, height) = card_dimensions(&m, std::slice::from_ref(item.as_ref()));
         frame.set_size_request(width, height);
         frame.set_valign(gtk::Align::Start);
         frame.set_overflow(gtk::Overflow::Hidden);
@@ -1179,6 +1193,9 @@ fn render_detail(
         .filter(|v| !v.is_empty() && *v != title.text())
     {
         let text = dim_label(subtitle);
+        text.set_lines(1);
+        text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        text.set_tooltip_text(Some(subtitle));
         text.set_selectable(true);
         info.append(&text);
     }
@@ -1580,11 +1597,8 @@ fn render_detail(
             page.body.append(&line);
         }
     }
-    let related = rows(&item["related"]).to_vec();
     super::extras::detail(shell.clone(), &page, m.clone(), item.clone());
-    if !related.is_empty() {
-        cards(shell, &page, &page.body, m, related, None);
-    }
+    recommendations::show(shell, page, m, &item);
 }
 
 pub(super) fn event(shell: Rc<Shell>, event: Value) {
@@ -1983,18 +1997,67 @@ fn thumbnails(shell: Rc<Shell>, page: Page, manifest: Rc<Value>, work: Rc<Value>
                 page.body.append(&label(&shell.tr("暂无内容")));
                 return;
             }
+            let columns = shell
+                .app
+                .pref_i64("previewColumns")
+                .filter(|n| (2..=8).contains(n))
+                .unwrap_or(6) as u32;
             let grid = gtk::FlowBox::builder()
                 .selection_mode(gtk::SelectionMode::None)
-                .min_children_per_line(1)
-                .max_children_per_line(8)
+                .homogeneous(true)
+                .min_children_per_line(columns)
+                .max_children_per_line(columns)
+                .row_spacing(8)
+                .column_spacing(8)
                 .build();
+            let controls = row(8);
+            controls.set_halign(gtk::Align::End);
+            let picker = gtk::DropDown::from_strings(&["2", "3", "4", "5", "6", "7", "8"]);
+            picker.set_selected(columns - 2);
+            let text = shell.tr("每行预览数");
+            picker.update_property(&[gtk::accessible::Property::Label(&text)]);
+            controls.append(&label(&text));
+            controls.append(&picker);
+            page.body.append(&controls);
+            let (tiles, owner) = (grid.clone(), Rc::downgrade(&shell));
+            picker.connect_selected_notify(move |picker| {
+                let Some(owner) = owner.upgrade() else {
+                    return;
+                };
+                let count = picker.selected() + 2;
+                tiles.set_min_children_per_line(count);
+                tiles.set_max_children_per_line(count);
+                let root = owner.app.data.join("park");
+                let (s, selector) = (owner.clone(), picker.downgrade());
+                picker.set_sensitive(false);
+                Scope::default().run(
+                    move |_| {
+                        park_storage::backup::set_preferences(
+                            &root,
+                            [("previewColumns".into(), json!(count))].into_iter(),
+                        )
+                        .map_err(|_| "保存失败，请重试")
+                    },
+                    move |result| {
+                        if let Some(picker) = selector.upgrade() {
+                            picker.set_sensitive(true);
+                        }
+                        if result.is_ok() {
+                            s.app.set_pref_in_memory("previewColumns", json!(count));
+                        } else {
+                            s.toast(&s.tr("保存失败，请重试"));
+                        }
+                    },
+                );
+            });
             let requests = Covers::default();
             for item in items {
                 let Some(url) = item.as_str().or_else(|| item["url"].as_str()) else {
                     continue;
                 };
                 let picture = gtk::Picture::new();
-                picture.set_size_request(120, 160);
+                picture.set_size_request(1, 160);
+                picture.set_content_fit(gtk::ContentFit::Contain);
                 grid.insert(&picture, -1);
                 let part = |k: &str| item[k].as_u64().and_then(|v| u32::try_from(v).ok());
                 let region = if item.get("offsetX").is_some() || item.get("offsetY").is_some() {

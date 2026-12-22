@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -385,7 +386,7 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
         return
     }
     if (route != null) { showDestination(route); return }
-    if (canReadRelated) LoadRelatedPage(source, id, item, siteReader, prefs, state.related)
+    if (canReadRelated) LoadRelatedPage(source, id, item, siteReader, state.related)
 
     val directory = item.optJSONArray("chapters")
     val book = DownloadBook(source,id,title,site.getString("type"),site.optString("category"),
@@ -433,8 +434,23 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
         }
         PageTranslationAction(prefs,translationOverride,true) { translationOverride=it }
     }
-    val relatedShelf: @Composable (List<JSONObject>) -> Unit = { rows ->
-        RelatedWorkShelf(source, site.optString("type"), rows, images, prefs, translating, openRelated)
+    val config = LocalConfiguration.current
+    val kind = site.optString("type")
+    val related = state.related
+    val groups = remember(item, related.rows, source, prefs.filterJson) {
+        val filter = if (prefs.hasBlockRules) prefs.contentFilter() else null
+        filter.use {
+            fun visible(rows: List<JSONObject>) = rows.filter {
+                it.optString("id").isNotBlank() && filter?.matchItem(source, it) == null
+            }.distinctBy { it.getString("id") }
+            buildList {
+                add("同系列" to visible(item.optJSONArray("series").objects()))
+                for (section in item.optJSONArray("relatedSections").objects()) {
+                    add(section.optString("title") to visible(section.optJSONArray("items").objects()))
+                }
+                add("相关作品" to visible(related.rows ?: item.optJSONArray("related").objects()))
+            }
+        }
     }
     LazyColumn(
         state = list,
@@ -617,8 +633,8 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
                 }
             }
         }
-        if(isComic && (item.optJSONArray("thumbnails").objects().isNotEmpty() || capabilities?.optBoolean("thumbnails")==true)) item {
-            DetailPreviews(source,id,item,capabilities?.optBoolean("thumbnails")==true,images,prefs,siteReader,
+        if(isComic && ((item.optJSONArray("thumbnails")?.length() ?: 0) > 0 || capabilities.optBoolean("thumbnails"))) item {
+            DetailPreviews(source,id,item,capabilities.optBoolean("thumbnails"),images,prefs,siteReader,
                 enabled=lastChapter?.isSuccess==true && episodes.isNotEmpty()) { index ->
                 previewPage=index
                 watching=(episodes.find{it.id==lastChapter?.getOrNull()?.chapterId} ?: episodes.first()).id
@@ -704,20 +720,30 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
         if(hasResources) item(key="game-resources") {
             if(!viewingResources) GameResources(store,source,site.optString("name",source),id,title,prefs)
         }
-        val series = item.optJSONArray("series").objects()
-        if (series.isNotEmpty()) item {
-            Text(prefs.tr("同系列"),style=MaterialTheme.typography.titleMedium)
-            relatedShelf(series)
-        }
-        for (section in item.optJSONArray("relatedSections").objects()) {
-            val rows = section.optJSONArray("items").objects()
-            if (rows.isNotEmpty()) item {
-                Text(section.optString("title"), style = MaterialTheme.typography.titleMedium)
-                relatedShelf(rows)
+        groups.forEachIndexed { index, (heading, rows) ->
+            val remote = index == groups.lastIndex && canReadRelated
+            val pending = related.requestedPage == 0 || related.requestedPage > related.loadedPage
+            if (rows.isNotEmpty() || remote && (pending || related.more || related.failure != null)) {
+                item {
+                    if (remote) LaunchedEffect(related) {
+                        if (related.requestedPage == 0) related.requestedPage = 1
+                    }
+                    val label = if (index == 0 || index == groups.lastIndex) prefs.tr(heading) else heading.ifBlank { prefs.tr("相关作品") }
+                    Text(label, style = MaterialTheme.typography.titleMedium)
+                }
+                if (rows.isNotEmpty()) {
+                    val aspect = siteGridAspect(rows, kind)
+                    val available = config.screenWidthDp.coerceAtMost(1040) - 32
+                    val columns = adaptiveGridColumns(available, config.fontScale, prefs.gridColumns, aspect > 1f)
+                    val grid = !phoneLayout && available >= 720 && kind != "novel"
+                    relatedWorks(rows, columns, grid) { row ->
+                        RelatedWorkCard(source, kind, row, images, prefs, aspect, translating, openRelated)
+                    }
+                }
+                if (remote && (pending || related.more || related.failure != null)) {
+                    item { RelatedPageActions(source, prefs, related) }
+                }
             }
-        }
-        if (canReadRelated || item.optJSONArray("related").objects().isNotEmpty()) item {
-            RelatedWorksSection(source, item, canReadRelated, prefs, state.related, relatedShelf)
         }
         if (!metadata) item { DetailBlockActions(prefs, source, id, item) }
     }
@@ -829,39 +855,30 @@ internal fun DetailGallery(
     }
 }
 
-@Composable
-private fun RelatedWorkShelf(
-    source: String, kind: String, rows: List<JSONObject>, images: SourceImages?,
-    prefs: ReaderPreferences, translateTitles: Boolean, open: (JSONObject) -> Unit,
+private fun LazyListScope.relatedWorks(
+    rows: List<JSONObject>, columns: Int, grid: Boolean, card: @Composable (JSONObject) -> Unit,
 ) {
-    val works = remember(rows) {
-        rows.filter { it.optString("id").isNotBlank() }.distinctBy { it.getString("id") }
-    }
-    if (works.isEmpty()) return
-    val aspect = remember(works, kind) { siteGridAspect(works, kind) }
-    val fontScale = LocalConfiguration.current.fontScale
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(top = ParkGap.s)) {
-        val columns = adaptiveGridColumns(maxWidth.value.toInt(), fontScale, prefs.gridColumns, aspect > 1f)
-        val width = ((maxWidth - ParkGap.s * (columns - 1)) / columns).coerceAtLeast(48.dp)
-        val titleStyle = workTileTitleStyle(width)
-        ShelfRow(
-            state = rememberLazyListState(),
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(ParkGap.s),
-            verticalAlignment = Alignment.Top,
-        ) {
-            items(works, key = { it.getString("id") }) { row ->
-                val title = row.optString("title").ifBlank { row.getString("id") }
-                val origin = rememberCoverOrigin(source, row)
-                Column(Modifier.width(width).clickable { origin.capture(); open(row) }) {
-                    WorkCoverBox(
-                        images = images, url = row.optString("cover"), title = title, kind = kind,
-                        prefs = prefs, aspect = aspect, sourceBlurred = row.optBoolean("coverBlurred"),
-                        live = false, duration = row.optString("duration").ifBlank { row.optString("length") },
-                        badge = row.optString("badge"), origin = origin,
-                    )
-                    Spacer(Modifier.height(ParkGap.s))
-                    RemoteText(title, translateTitles, prefs, style = titleStyle, maxLines = 2, minLines = 2, cardTitle = true)
+    if (grid) {
+        // Let the detail list recycle whole rows without nesting vertical scroll containers.
+        items((rows.size + columns - 1) / columns) { line ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ParkGap.s)) {
+                repeat(columns) { column ->
+                    Box(Modifier.weight(1f)) { rows.getOrNull(line * columns + column)?.let { card(it) } }
+                }
+            }
+        }
+    } else item {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val peek = if (rows.size > columns) 20.dp else 0.dp
+            val width = ((maxWidth - peek - ParkGap.s * (columns - 1)) / columns).coerceAtLeast(48.dp)
+            ShelfRow(
+                state = rememberLazyListState(),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(ParkGap.s),
+                verticalAlignment = Alignment.Top,
+            ) {
+                items(rows, key = { it.getString("id") }) { row ->
+                    Box(Modifier.width(width)) { card(row) }
                 }
             }
         }
@@ -869,9 +886,23 @@ private fun RelatedWorkShelf(
 }
 
 @Composable
+private fun RelatedWorkCard(
+    source: String, kind: String, row: JSONObject, images: SourceImages?, prefs: ReaderPreferences,
+    aspect: Float, translateTitles: Boolean, open: (JSONObject) -> Unit,
+) {
+    val origin = rememberCoverOrigin(source, row)
+    BoxWithConstraints(Modifier.fillMaxWidth().clickable { origin.capture(); open(row) }) {
+        Column {
+            BrowseTileContent(source, row, kind, row.optString("contentDomain"), images, prefs, aspect,
+                this@BoxWithConstraints.maxWidth, translateTitles, origin, favorite = false)
+        }
+    }
+}
+
+@Composable
 private fun LoadRelatedPage(
     source: String, workId: String, detail: JSONObject, reader: ManualSiteReader,
-    prefs: ReaderPreferences, state: DetailPageState,
+    state: DetailPageState,
 ) {
     val context = LocalContext.current
     val page = state.requestedPage
@@ -899,24 +930,14 @@ private fun LoadRelatedPage(
 }
 
 @Composable
-private fun RelatedWorksSection(
-    source: String, detail: JSONObject, remote: Boolean, prefs: ReaderPreferences,
-    state: DetailPageState, content: @Composable (List<JSONObject>) -> Unit,
-) {
-    // 首次显示才发起读取。请求由作品详情持有，简介展开或回收列表条目不会中断它。
-    if (remote) LaunchedEffect(state) { if (state.requestedPage == 0) state.requestedPage = 1 }
-    val initial = remember(detail) { detail.optJSONArray("related").objects() }
-    val rows = state.rows ?: initial
-    if (rows.isEmpty() && !remote) return
-    Text(prefs.tr("相关作品"), style = MaterialTheme.typography.titleMedium)
-    content(rows)
+private fun RelatedPageActions(source: String, prefs: ReaderPreferences, state: DetailPageState) {
     val failure = state.failure
     when {
         failure != null -> SourceReadFailure(source, failure, prefs) {
             state.failure = null
             state.retry++
         }
-        remote && (state.requestedPage == 0 || state.requestedPage > state.loadedPage) ->
+        state.requestedPage == 0 || state.requestedPage > state.loadedPage ->
             CircularProgressIndicator(Modifier.size(24.dp))
         state.more -> TextButton(onClick = { state.requestedPage = state.loadedPage + 1 }) { Text(prefs.tr("加载更多")) }
     }

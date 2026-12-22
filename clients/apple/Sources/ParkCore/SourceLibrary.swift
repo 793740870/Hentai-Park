@@ -410,6 +410,8 @@ public struct SiteWork: Decodable, Identifiable, Sendable {
   public let mediaKind: String?
   public let coverBlurred: Bool?
   public fileprivate(set) var allowsComments = true
+  public fileprivate(set) var series: [SiteWork] = []
+  public fileprivate(set) var relatedSections: [SiteWorkPage.Section] = []
   public fileprivate(set) var recommendations: [SiteWork] = []
   public fileprivate(set) var commentURL: String?
   public let cover: String?
@@ -1181,7 +1183,30 @@ extension ProgressSession {
       let page = try JSONSerialization.data(withJSONObject: ["items": variants])
       work.variants = try await decodeSitePage(String(decoding: page, as: UTF8.self), source: site, cursor: nil).items
     }
-    if let related = fields["related"] as? [[String: Any]], !related.isEmpty {
+    // Keep the source's groups independent, including when a work occurs in several groups.
+    func recommendations(_ value: Any?) -> [[String: Any]] {
+      var seen = Set<String>()
+      return (value as? [[String: Any]] ?? []).compactMap { row in
+        guard let id = row["id"] as? String, !id.isEmpty, seen.insert(id).inserted else { return nil }
+        var item = row
+        if (item["title"] as? String ?? "").isEmpty { item["title"] = id }
+        return item
+      }
+    }
+    let series = recommendations(fields["series"])
+    let related = recommendations(fields["related"])
+    let groups = (fields["relatedSections"] as? [[String: Any]] ?? []).map { group -> [String: Any] in
+      ["title": group["title"] as? String ?? "", "items": recommendations(group["items"])]
+    }
+    if !series.isEmpty {
+      let page = try JSONSerialization.data(withJSONObject: ["items": series])
+      work.series = try await decodeSitePage(String(decoding: page, as: UTF8.self), source: site, cursor: nil).items
+    }
+    if !groups.isEmpty {
+      let page = try JSONSerialization.data(withJSONObject: ["sections": groups])
+      work.relatedSections = try await decodeSitePage(String(decoding: page, as: UTF8.self), source: site, cursor: nil).sections
+    }
+    if !related.isEmpty {
       let page = try JSONSerialization.data(withJSONObject: ["items": related])
       work.recommendations = try await decodeSitePage(String(decoding: page, as: UTF8.self), source: site, cursor: nil).items
     }

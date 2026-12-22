@@ -1506,6 +1506,31 @@
     padding: 10px;
     min-width: 0;
   }
+  .work-title h1 {
+    margin: 0;
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+  .work-title .chapter-state { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .work-title-dialog {
+    width: min(32rem, 90vw);
+    max-height: 75dvh;
+    overflow: auto;
+    border: 1px solid var(--browse-border);
+    border-radius: 16px;
+    background: var(--browse-surface);
+    color: var(--browse-text);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .work-title-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+  .work-title-dialog form { text-align: end; }
+  @media (pointer: coarse) {
+    .work-title { -webkit-touch-callout: none; user-select: none; }
+  }
   .work-heading .chapter-state { margin: 8px 0 0; line-height: 1.6; }
   .work-overview-content > p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }
   .work-overview-content > .action-row { margin: 0; gap: 8px; }

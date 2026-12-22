@@ -1734,6 +1734,8 @@ private enum DetailDestination: Hashable, Identifiable {
   @State private var novelAnchor: NovelReaderAnchor?
   @State private var previewPage: Int?
   @State private var previewsExpanded = false
+  @AppStorage("previewColumns") private var previewColumns = 0
+  @State private var showFullTitle = false
   @State private var previewPager = PreviewPager()
   @State private var previewAttempt = 0
   @State private var lastPreviewAttempt = 0
@@ -1957,20 +1959,42 @@ private enum DetailDestination: Hashable, Identifiable {
     }
   }
 
-  private func detailHeading(_ detail: SiteWork, stacked: Bool) -> some View {
-    VStack(alignment: .leading, spacing: ParkGap.s) {
-      remote(detail.title)
-        .font(.system(stacked ? .title2 : .title3, design: .serif).weight(.semibold))
-        .fixedSize(horizontal: false, vertical: true)
-      if let subtitle = detail.subtitle, subtitle != detail.title {
-        remote(subtitle).font(.subheadline).foregroundStyle(.secondary)
+  private func detailHeading(_ detail: SiteWork, coverHeight: CGFloat? = nil) -> some View {
+    let subtitle = detail.subtitle.flatMap { $0.isEmpty || $0 == detail.title ? nil : $0 }
+    let full = [detail.title, subtitle].compactMap { $0 }.joined(separator: "\n")
+    return VStack(alignment: .leading, spacing: ParkGap.s) {
+      VStack(alignment: .leading, spacing: ParkGap.s) {
+        remote(detail.title)
+          .font(.system(coverHeight == nil ? .title2 : .title3, design: .serif).weight(.semibold))
+          .lineLimit(coverHeight == nil ? 3 : 6)
+          .truncationMode(.tail)
+        if let subtitle {
+          remote(subtitle).font(.subheadline).foregroundStyle(.secondary)
+            .lineLimit(1).layoutPriority(1)
+        }
       }
+      .contentShape(Rectangle())
+      #if os(macOS)
+      .help(Text(verbatim: full))
+      #else
+      .onLongPressGesture { showFullTitle = true }
+      .accessibilityAction { showFullTitle = true }
+      .sheet(isPresented: $showFullTitle) {
+        VStack(alignment: .trailing) {
+          Button(tr("关闭")) { showFullTitle = false }
+          ScrollView {
+            Text(verbatim: full).textSelection(.enabled)
+              .frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }.padding()
+      }
+      #endif
       HStack(spacing: 6) {
         ParkSiteBadge(name: site.name ?? site.key, size: 20)
         Text(site.name ?? site.key).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-      }
+      }.layoutPriority(1)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .frame(maxWidth: .infinity, maxHeight: coverHeight, alignment: .topLeading)
   }
 
   @ViewBuilder private func detailHeader(_ detail: SiteWork, width: CGFloat) -> some View {
@@ -1988,7 +2012,7 @@ private enum DetailDestination: Hashable, Identifiable {
       } else if imageFailed {
         Button(tr("重试")) { imageAttempt += 1 }.buttonStyle(ParkGlassPillButtonStyle())
       }
-      detailHeading(detail, stacked: true)
+      detailHeading(detail)
     } else {
       HStack(alignment: .top, spacing: ParkGap.l) {
         if let cover {
@@ -2001,9 +2025,16 @@ private enum DetailDestination: Hashable, Identifiable {
         } else if imageFailed {
           Button(tr("重试")) { imageAttempt += 1 }.buttonStyle(ParkGlassPillButtonStyle())
         }
-        detailHeading(detail, stacked: false)
+        let aspect = cover.map { CGFloat($0.width) / CGFloat(max(1, $0.height)) }
+          ?? CGFloat(detail.coverAspect ?? preview?.coverAspect ?? 0.7)
+        detailHeading(detail, coverHeight: min(184, width * 0.30) / max(0.1, aspect))
       }
     }
+  }
+
+  private func recommendationCards(_ works: [SiteWork], width: CGFloat) -> some View {
+    DetailWorkCards(session: session, library: library, site: site, locale: locale, tr: tr,
+      works: works, width: width, translationPage: translationPage, select: { relatedWork = $0 })
   }
 
   private func details(width: CGFloat) -> some View {
@@ -2191,12 +2222,23 @@ private enum DetailDestination: Hashable, Identifiable {
                     }
                   }
                   #if os(macOS)
-                  ScrollView(.horizontal) {
-                    LazyHStack(alignment: .top, spacing: 8) { tiles }
-                  }.frame(height: 124)
+                  let defaultColumns = 6
                   #else
-                  LazyVGrid(columns: [GridItem(.adaptive(minimum: 82, maximum: 140))]) { tiles }
+                  let defaultColumns = UIDevice.current.userInterfaceIdiom == .pad ? 5 : 3
                   #endif
+                  let count = (2...8).contains(previewColumns) ? previewColumns : defaultColumns
+                  HStack {
+                    Spacer()
+                    Picker(tr("每行预览数"), selection: $previewColumns) {
+                      Text(tr("自动")).tag(0)
+                      ForEach(2...8, id: \.self) { n in
+                        Text(tr("每行 {count} 个").replacingOccurrences(of: "{count}", with: String(n))).tag(n)
+                      }
+                    }.pickerStyle(.menu)
+                  }
+                  LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 1), spacing: 8), count: count), spacing: 12) {
+                    tiles.buttonStyle(.plain)
+                  }
                   if previewPager.hasNext {
                     if let previewError { Text(tr(previewError)) }
                     else if previewPager.nextRemotePage > 1 && !previewPager.automatic {
@@ -2218,9 +2260,20 @@ private enum DetailDestination: Hashable, Identifiable {
               DetailEntriesPanel(session: session, library: library, site: site, work: detail, kind: .comments,
                 locale: locale, incognito: incognito, tr: tr, select: { relatedWork = $0 })
             }
+            if !detail.series.isEmpty {
+              Text(tr("同系列")).font(.headline)
+              recommendationCards(detail.series, width: width)
+            }
+            ForEach(detail.relatedSections) { section in
+              VStack(alignment: .leading, spacing: 10) {
+                Text(section.title.isEmpty ? tr("相关作品") : section.title).font(.headline)
+                recommendationCards(section.items, width: width)
+              }
+            }
             if site.related || !detail.recommendations.isEmpty {
               DetailEntriesPanel(session: session, library: library, site: site, work: detail, kind: .related,
-                locale: locale, incognito: incognito, tr: tr, select: { relatedWork = $0 })
+                locale: locale, incognito: incognito, tr: tr, select: { relatedWork = $0 },
+                width: width, translationPage: translationPage)
             }
           }
           .frame(maxWidth: 880, alignment: .leading)
@@ -2490,7 +2543,7 @@ private enum DetailDestination: Hashable, Identifiable {
     Group {
       if let image { Image(decorative: image, scale: 1).resizable().scaledToFit() }
       else { Image(systemName: "photo").foregroundStyle(.secondary) }
-    }.frame(height: 90).accessibilityHidden(true)
+    }.frame(maxWidth: .infinity).aspectRatio(0.7, contentMode: .fit).frame(maxHeight: 208).accessibilityHidden(true)
     .task(id: item) {
       guard image == nil else { return }
       do {
@@ -2848,6 +2901,43 @@ private struct AuthorPlayRequest: Identifiable {
   }
 }
 
+@MainActor private struct DetailWorkCards: View {
+  let session: ProgressSession
+  let library: SourceLibrary
+  let site: InstalledSite
+  let locale: String
+  let tr: (String) -> String
+  let works: [SiteWork]
+  let width: CGFloat
+  let translationPage: TranslationPage?
+  let select: (SiteWork) -> Void
+  @Environment(\.sizeCategory) private var textSize
+  @State private var hidden = Set<String>()
+
+  var body: some View {
+    let visible = works.filter { !hidden.contains($0.id) }
+    let aspect = ParkAspect.batchAspect(for: visible, mediaType: site.mediaType, category: site.category)
+    let viewport = min(width, 880 + 2 * ParkGap.page)
+    let grid = viewport - ParkGap.page * 2 >= 720 && site.mediaType != "novel"
+    let cardWidth = ParkAspect.shelfCardWidth(viewportWidth: viewport, aspect: aspect,
+      accessibility: textSize.isAccessibilityCategory)
+    let cards = ForEach(visible) { row in
+      ParkWorkCard(session: session, library: library, site: site, work: row, aspect: aspect,
+        locale: locale, tr: tr, translationPage: translationPage, onOpen: { select(row) },
+        onBlocked: { hidden.insert(row.id) })
+        .frame(width: grid ? nil : cardWidth, alignment: .leading)
+    }
+    if grid {
+      LazyVGrid(columns: ParkAspect.gridColumns(for: viewport, aspect: aspect,
+        accessibility: textSize.isAccessibilityCategory), spacing: ParkGap.l) { cards }
+    } else {
+      ScrollView(.horizontal, showsIndicators: false) {
+        LazyHStack(alignment: .top, spacing: ParkGap.m) { cards }.padding(.vertical, 2)
+      }
+    }
+  }
+}
+
 @MainActor private struct DetailEntriesPanel: View {
   let session: ProgressSession
   let library: SourceLibrary
@@ -2859,7 +2949,8 @@ private struct AuthorPlayRequest: Identifiable {
   let tr: (String) -> String
   let select: (SiteWork) -> Void
   var parent: SiteComment? = nil
-  @Environment(\.sizeCategory) private var textSize
+  var width: CGFloat = 0
+  var translationPage: TranslationPage? = nil
   @State private var selectedReply: SiteComment?
   @State private var sort = "default"
   @State private var orders: [SiteCommentOrder] = []
@@ -2907,36 +2998,8 @@ private struct AuthorPlayRequest: Identifiable {
         if kind == .related {
           let relatedWorks: [SiteWork] = entries.compactMap { if case .work(let w) = $0 { return w } else { return nil } }
           if !relatedWorks.isEmpty {
-            let aspect = ParkAspect.batchAspect(for: relatedWorks, mediaType: site.mediaType, category: site.category)
-            let cardWidth: CGFloat = textSize.isAccessibilityCategory
-              ? (aspect > 1 ? 224 : 164) : (aspect > 1 ? 168 : 112)
-            ScrollView(.horizontal, showsIndicators: false) {
-              LazyHStack(alignment: .top, spacing: 10) {
-                ForEach(relatedWorks) { row in
-                  Button { select(row) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                      ParkCoverImage(
-                        session: session,
-                        source: site.key,
-                        address: row.cover ?? "",
-                        aspect: aspect,
-                        placeholder: ParkAspect.placeholderSymbol(mediaType: site.mediaType, category: site.category),
-                        coverBlurred: row.coverBlurred == true,
-                        maxDecodeSize: 320
-                      )
-                      Text(row.title)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(textSize.isAccessibilityCategory ? 4 : 2)
-                        .multilineTextAlignment(.leading)
-                    }
-                    .frame(width: cardWidth, alignment: .leading)
-                  }
-                  .buttonStyle(.plain)
-                }
-              }
-              .padding(.vertical, 2)
-            }
+            DetailWorkCards(session: session, library: library, site: site, locale: locale, tr: tr,
+              works: relatedWorks, width: width, translationPage: translationPage, select: select)
           }
         } else {
           let shownEntries = (parent == nil && !showAllComments && entries.count > 3) ? Array(entries.prefix(3)) : entries
