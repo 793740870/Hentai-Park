@@ -697,6 +697,7 @@ private suspend fun prepareClip(
     slot: ClipSlot,
     preparing: Semaphore?,
     loop: Boolean,
+    pool: Int,
     initialSpeed: Float = 1f,
 ) = coroutineScope {
     val request = Request()
@@ -713,13 +714,14 @@ private suspend fun prepareClip(
     var player: ExoPlayer? = null
 
     suspend fun attachAndPrepare(address: String, resume: Long): Boolean {
-        val p = createParkPlayer(context)
+        val p = createParkPlayer(context, pool)
         player = p
         if (loop) p.repeatMode = Player.REPEAT_MODE_ONE
         if (initialSpeed != 1f) p.setPlaybackSpeed(initialSpeed)
         slot.writer = writer
-        var lineFailed = false
-        var lineReady = false
+        // 下面的 snapshotFlow 只能感知快照状态，普通变量改了它不会醒。
+        var lineFailed by mutableStateOf(false)
+        var lineReady by mutableStateOf(false)
         var adjustedResume = false
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -749,8 +751,8 @@ private suspend fun prepareClip(
             }
         })
         slot.player = p
-        // 当前页先绑定真实画面再启动解码。离屏预加载没有 PlayerView，不能占着预加载许可等待。
-        if (preparing == null) p.awaitVideoSurface()
+        // 先绑定真实画面再启动解码。预加载的页面由 VerticalPager 提前组合，同样有 PlayerView。
+        p.awaitVideoSurface()
         p.setMediaItem(MediaItem.fromUri(address), resume)
         p.prepare()
         snapshotFlow { lineReady || lineFailed }.first { it }
@@ -1024,7 +1026,8 @@ internal fun VerticalMovies(
     val active = current?.let { slots[it.identity] }
     val keep = if (drama) 2 else prefs.shortRetain
     val ahead = if (drama) 1 else prefs.shortPreload
-    val permits = remember(ahead, keep) { Semaphore(if (drama) 3 else 1 + ahead + keep) }
+    val pool = if (drama) 3 else 1 + ahead + keep
+    val permits = remember(ahead, keep) { Semaphore(pool) }
     val preparing = remember { Semaphore(2) }
     val prior = remember(current?.identity, recent.toList(), keep) {
         recent.filter { it != current?.identity }.take(keep)
@@ -1141,6 +1144,7 @@ internal fun VerticalMovies(
                     slot = slot,
                     preparing = preparing.takeUnless { clip.identity == current?.identity },
                     loop = !drama,
+                    pool = pool,
                     initialSpeed = if (drama) dramaSpeed else 1f,
                 )
             }
@@ -1225,7 +1229,8 @@ internal fun VerticalMovies(
         ReaderTheme(prefs, dark = true) {
             TranslationPage(source to "short-video") {
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    VerticalPager(pager, Modifier.fillMaxSize()) { index ->
+                    // 预加载和最近看过的页面提前组合，先有真实画面再解码。部分解码器从占位画面切过来只有黑屏。
+                    VerticalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = maxOf(ahead, keep)) { index ->
                         if (hasTail && index >= feed.size) {
                             ShortVideoTailContent(
                                 prefs = prefs,
@@ -1243,9 +1248,12 @@ internal fun VerticalMovies(
                         val clip = feed[index]
                         val slot = slots[clip.identity]
                         val player = slot?.player
+                        // 远处只为已分配的播放器提供画面，不随预加载数量并发请求整屏封面。
+                        val nearby = abs(index - pager.currentPage) <= 1
+                        if (!nearby && player == null) return@VerticalPager
                         val isCurrent = index == pager.settledPage
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            if (clip.coverUrl.isNotBlank() && images != null && slot?.ready != true) {
+                            if (nearby && clip.coverUrl.isNotBlank() && images != null && slot?.ready != true) {
                                 OnlinePicture(
                                     images = images,
                                     url = clip.coverUrl,
