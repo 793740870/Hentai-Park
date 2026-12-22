@@ -105,20 +105,24 @@ public static class DiscoverAndSearchViews
             }
             return new Border { Background = c.ContainerHigh, Padding = new Thickness(4), CornerRadius = new CornerRadius(22), Child = options };
         }
-        var filterBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        filterBar.Children.Add(ScopeGroup(L.Tr("内容范围"),
-            [("all", L.Tr("全部")), ("twoD", L.Tr("二次元")), ("threeD", L.Tr("三次元"))],
-            AppSettings.Instance.HomeDimension, key => AppSettings.Instance.HomeDimension = key));
-        filterBar.Children.Add(ScopeGroup(L.Tr("媒体类型"),
-            [("all", L.Tr("全部")), ("image", L.Tr("图片")), ("video", L.Tr("视频")), ("voice", L.Tr("音声")), ("other", L.Tr("其他"))],
-            AppSettings.Instance.HomeMedia, key => AppSettings.Instance.HomeMedia = key));
-        if (AppSettings.Instance.HomeDimension != "all" || AppSettings.Instance.HomeMedia != "all")
-            filterBar.Children.Add(ParkKit.TonalButton(L.Tr("重置"), onClick: () =>
-            {
-                AppSettings.Instance.HomeDimension = AppSettings.Instance.HomeMedia = "all";
-                onSelectDomain(null);
-            }));
-        contentStack.Children.Add(new HorizontalShelfScroller(true) { ShelfContent = filterBar });
+        // 范围筛选决定首页列出哪些分区，不筛选单个分区内的作品。
+        if (activeDomain is null)
+        {
+            var filterBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            filterBar.Children.Add(ScopeGroup(L.Tr("内容范围"),
+                [("all", L.Tr("全部")), ("twoD", L.Tr("二次元")), ("threeD", L.Tr("三次元"))],
+                AppSettings.Instance.HomeDimension, key => AppSettings.Instance.HomeDimension = key));
+            filterBar.Children.Add(ScopeGroup(L.Tr("媒体类型"),
+                [("all", L.Tr("全部")), ("image", L.Tr("图片")), ("video", L.Tr("视频")), ("voice", L.Tr("音声")), ("other", L.Tr("其他"))],
+                AppSettings.Instance.HomeMedia, key => AppSettings.Instance.HomeMedia = key));
+            if (AppSettings.Instance.HomeDimension != "all" || AppSettings.Instance.HomeMedia != "all")
+                filterBar.Children.Add(ParkKit.TonalButton(L.Tr("重置"), onClick: () =>
+                {
+                    AppSettings.Instance.HomeDimension = AppSettings.Instance.HomeMedia = "all";
+                    onSelectDomain(null);
+                }));
+            contentStack.Children.Add(new HorizontalShelfScroller(true) { ShelfContent = filterBar });
+        }
 
         // 3. Horizontal Domain Capsule Strip
         var domainStripScroll = new HorizontalShelfScroller(true);
@@ -134,9 +138,12 @@ public static class DiscoverAndSearchViews
         }
         AddDomain(null, L.Tr("全部"));
 
-        var visibleDomains = FilterDomains(AppSettings.Instance.DomainOrder, AppSettings.Instance.HomeDimension, AppSettings.Instance.HomeMedia);
-        foreach (var dom in visibleDomains)
-            AddDomain(dom, L.DomainDisplayName(dom));
+        var domainOrder = AppSettings.Instance.DomainOrder;
+        var visibleDomains = FilterDomains(domainOrder, AppSettings.Instance.HomeDimension, AppSettings.Instance.HomeMedia);
+        // 侧栏可以直达首页筛选范围外的分区，仍需显示当前选中的胶囊。
+        foreach (var dom in domainOrder)
+            if (dom == activeDomain || visibleDomains.Contains(dom))
+                AddDomain(dom, L.DomainDisplayName(dom));
         domainStripScroll.ShelfContent = domainRow;
         contentStack.Children.Add(new Border
         {
@@ -1529,10 +1536,11 @@ public static class DiscoverAndSearchViews
     {
         return domains.Where(d =>
         {
+            // 与共享核心一致，未指定维度的分区同时匹配二次元和三次元。
             var dimOk = dimension switch
             {
-                "twoD" => PublicContract.TwoDDomains.Contains(d) || d is "onlineGame" or "other",
-                "threeD" => PublicContract.ThreeDDomains.Contains(d) || d is "onlineGame" or "other",
+                "twoD" => !PublicContract.ThreeDDomains.Contains(d),
+                "threeD" => !PublicContract.TwoDDomains.Contains(d),
                 _ => true,
             };
             if (!dimOk) return false;
