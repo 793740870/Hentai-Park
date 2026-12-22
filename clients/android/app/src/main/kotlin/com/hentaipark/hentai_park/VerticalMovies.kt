@@ -1140,8 +1140,11 @@ internal fun VerticalMovies(
     val desired = buildList {
         if (current != null) add(current)
         for (id in prior) feed.find { it.identity == id }?.let { add(it) }
-        if (current != null && (!drama || prior.isEmpty()) && active?.ready == true && foreground) {
-            addAll(feed.drop(settledPage + 1).take(ahead))
+        if (current != null && (!drama || prior.isEmpty()) && foreground) {
+            // 当前条还在加载时不新开预加载，已经就绪的留着。当前条重试后仍失败时照常预加载。
+            val next = feed.drop(settledPage + 1).take(ahead)
+            val open = active?.ready == true || (active?.failed == true && !failedPreload)
+            addAll(if (open) next else next.filter { slots[it.identity]?.ready == true })
         }
     }.distinctBy { it.identity }
     for (clip in desired) key(clip.identity) {
