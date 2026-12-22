@@ -6,6 +6,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
@@ -19,8 +22,8 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.PlayerView
@@ -66,7 +69,10 @@ internal class VideoGestures(
     private var watchedLayer: View? = null
     private var resetPill: View? = null
     private var jumpTip: TextView? = null
-    private var vertTipView: TextView? = null
+    private var vertTipView: LinearLayout? = null
+    private var vertTipIcon: ImageView? = null
+    private var vertTipBar: ProgressBar? = null
+    private var vertTipText: TextView? = null
     private var controllerShown = false
     private var controlsRoot: View? = null
     private var controlsWantVisible = true
@@ -193,6 +199,9 @@ internal class VideoGestures(
         resetPill = null
         jumpTip = null
         vertTipView = null
+        vertTipIcon = null
+        vertTipBar = null
+        vertTipText = null
         allowZoom = false
         xf.reset()
         layerSizeWatcher?.let { watchedLayer?.removeOnLayoutChangeListener(it) }
@@ -236,14 +245,6 @@ internal class VideoGestures(
         scheduleAutoHide()
     }
 
-    private fun hideControlsInstant() {
-        val pv = playerView ?: return
-        controlsWantVisible = false
-        ui.removeCallbacks(hideControls)
-        controlsRoot?.let { it.animate().cancel(); it.alpha = 0f }
-        pv.hideController()
-    }
-
     fun attach(pv: PlayerView) {
         gestureView?.let { (it.parent as? ViewGroup)?.removeView(it) }
         playerView = pv
@@ -273,15 +274,13 @@ internal class VideoGestures(
         val pill = makeBoostPill(pv)
         boostPill = pill
         val seekTip = makePill(pv, Gravity.CENTER, 0)
-        val vertTip = makePill(pv, Gravity.CENTER, 0).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            compoundDrawablePadding = (6 * density).toInt()
-            compoundDrawableTintList = ColorStateList.valueOf(Color.WHITE)
-        }
+        val vertTip = makeVertHudPill(pv)
         vertTipView = vertTip
         jumpTip = makePill(pv, Gravity.CENTER, 0)
+        val timeBar = pv.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.exo_progress)
+        val positionView = pv.findViewById<TextView>(R.id.exo_position)
         // 拖动底部时间轴期间保持控制层可见，避免 3.5 秒后半途消失
-        pv.findViewById<androidx.media3.ui.DefaultTimeBar>(R.id.exo_progress)?.addListener(
+        timeBar?.addListener(
             object : androidx.media3.ui.TimeBar.OnScrubListener {
                 override fun onScrubStart(timeBar: androidx.media3.ui.TimeBar, position: Long) {
                     holdControls(true)
@@ -300,6 +299,7 @@ internal class VideoGestures(
         var seekTarget = 0L
         var lastSeekAt = 0L
         var seekWasPlaying = false
+        var seekControlsWereVisible = false
         var brightnessStart = 0f
         var volumeStart = 0
 
@@ -369,12 +369,12 @@ internal class VideoGestures(
                     }
                     if (dragMode != DRAG_NONE && boosting) resetBoost()
                     if (dragMode == DRAG_SEEK) {
-                        // 拖动期间暂停并改为关键帧跳转，节流预览；松手再精确跳到目标位置。
+                        // 横滑拖进度时同步唤出并保持底部进度条可见，实时跟随手指更新进度，松手再精确跳转。
                         seekWasPlaying = player.playWhenReady
+                        seekControlsWereVisible = controllerShown
                         player.playWhenReady = false
                         player.setSeekParameters(SeekParameters.CLOSEST_SYNC)
-                        pv.controllerAutoShow = false
-                        hideControlsInstant()
+                        holdControls(true)
                         onSeekScrub(true)
                     }
                 }
@@ -387,15 +387,21 @@ internal class VideoGestures(
                     DRAG_SEEK -> {
                         val dur = player.duration.takeIf { it > 0 } ?: return false
                         val frac = totalX / pv.width.coerceAtLeast(1)
-                        val span = dur.toFloat().coerceIn(SEEK_SPAN_MIN, SEEK_SPAN_MAX)
-                        val deltaMs = (frac * abs(frac) * span).toLong()
+                        val span = dur.toFloat().coerceIn(SEEK_SPAN_MIN, SEEK_SPAN_LINEAR_MAX)
+                        val deltaMs = (frac * span).toLong()
                         seekTarget = (seekStart + deltaMs).coerceIn(0L, dur)
+                        val actualDelta = seekTarget - seekStart
+                        val sign = if (actualDelta >= 0L) "+" else "-"
+                        // 实时同步底部进度条与时间文字
+                        timeBar?.setDuration(dur)
+                        timeBar?.setPosition(seekTarget)
+                        positionView?.text = videoTime(seekTarget)
                         val now = SystemClock.uptimeMillis()
                         if (now - lastSeekAt >= SEEK_PREVIEW_MS) {
                             lastSeekAt = now
                             player.seekTo(seekTarget)
                         }
-                        seekTip.text = "${videoTime(seekTarget)} / ${videoTime(dur)}"
+                        seekTip.text = "${videoTime(seekTarget)} / ${videoTime(dur)}  ($sign${videoTime(abs(actualDelta))})"
                         seekTip.visibility = View.VISIBLE
                         return true
                     }
@@ -432,11 +438,15 @@ internal class VideoGestures(
 
         fun endSeek(commit: Boolean) {
             if (dragMode != DRAG_SEEK) return
+            val finalPos = if (commit) seekTarget else seekStart
             player.setSeekParameters(SeekParameters.EXACT)
-            player.seekTo(if (commit) seekTarget else seekStart)
+            player.seekTo(finalPos)
+            timeBar?.setPosition(finalPos)
+            positionView?.text = videoTime(finalPos)
             player.playWhenReady = seekWasPlaying
-            pv.controllerAutoShow = true
             onSeekScrub(false)
+            holdControls(false)
+            if (!seekControlsWereVisible) fadeControlsOut()
             seekTip.visibility = View.GONE
         }
 
@@ -674,13 +684,66 @@ internal class VideoGestures(
         }
     }
 
-    private fun showVertTip(tip: TextView, iconRes: Int, percent: Int) {
-        val icon = ContextCompat.getDrawable(activity, iconRes)?.apply {
-            val s = (18 * density).toInt()
-            setBounds(0, 0, s, s)
+    private fun makeVertHudPill(container: FrameLayout): LinearLayout {
+        val pill = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val ph = (14 * density).toInt()
+            val pvd = (9 * density).toInt()
+            setPadding(ph, pvd, ph, pvd)
+            setBackgroundResource(R.drawable.video_pill_bg)
+            visibility = View.GONE
         }
-        tip.setCompoundDrawablesRelative(icon, null, null, null)
-        tip.text = "$percent%"
+        val iconSize = (18 * density).toInt()
+        val icon = ImageView(activity).apply {
+            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val radius = 2 * density
+        val track = GradientDrawable().apply {
+            setColor(0x4DFFFFFF)
+            cornerRadius = radius
+        }
+        val fill = GradientDrawable().apply {
+            setColor(Color.WHITE)
+            cornerRadius = radius
+        }
+        val progressDrawable = LayerDrawable(arrayOf(track, ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL))).apply {
+            setId(0, android.R.id.background)
+            setId(1, android.R.id.progress)
+        }
+        val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            this.progressDrawable = progressDrawable
+        }
+        val label = TextView(activity).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            fontFeatureSettings = "tnum"
+            includeFontPadding = false
+            minWidth = (36 * density).toInt()
+            gravity = Gravity.END
+        }
+        pill.addView(icon, LinearLayout.LayoutParams(iconSize, iconSize))
+        pill.addView(bar, LinearLayout.LayoutParams((96 * density).toInt(), (4 * density).toInt()).apply {
+            marginStart = (10 * density).toInt()
+            marginEnd = (10 * density).toInt()
+        })
+        pill.addView(label, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        container.addView(pill, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER
+        ))
+        vertTipIcon = icon
+        vertTipBar = bar
+        vertTipText = label
+        return pill
+    }
+
+    private fun showVertTip(tip: LinearLayout, iconRes: Int, percent: Int) {
+        val clamped = percent.coerceIn(0, 100)
+        vertTipIcon?.setImageResource(iconRes)
+        vertTipBar?.progress = clamped
+        vertTipText?.text = "$clamped%"
         tip.visibility = View.VISIBLE
     }
 
@@ -838,8 +901,8 @@ internal class VideoGestures(
         const val DRAG_BRIGHT = 3
         const val DRAG_VOLUME = 4
         const val AUTO_HIDE_DELAY_MS = 3500L
-        const val SEEK_SPAN_MIN = 60_000f
-        const val SEEK_SPAN_MAX = 1_800_000f
+        const val SEEK_SPAN_MIN = 30_000f
+        const val SEEK_SPAN_LINEAR_MAX = 180_000f
         const val SEEK_PREVIEW_MS = 120L
         const val TOP_DEAD_ZONE_DP = 56f
         const val ROT_SLOP_DEG = 6f

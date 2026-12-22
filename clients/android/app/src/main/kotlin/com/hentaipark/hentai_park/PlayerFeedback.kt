@@ -73,14 +73,22 @@ internal fun GestureHintOverlay(
         }
 
         is GestureHint.Seek -> if (hint.dragging) {
+            val sign = if (hint.forward) "+" else "-"
+            val progress = if (hint.durationMs > 0L) (hint.targetMs.toFloat() / hint.durationMs).coerceIn(0f, 1f) else 0f
             Box(modifier, contentAlignment = Alignment.Center) {
                 HintPill {
-                    Text(
-                        "${videoTime(hint.targetMs)} / ${videoTime(hint.durationMs)}",
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                        textAlign = TextAlign.Center,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "${videoTime(hint.targetMs)} / ${videoTime(hint.durationMs)}  ($sign${videoTime(hint.stepMs)})",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            textAlign = TextAlign.Center,
+                        )
+                        HudBar(progress = progress, modifier = Modifier.width(156.dp))
+                    }
                 }
             }
         } else {
@@ -101,15 +109,17 @@ internal fun GestureHintOverlay(
         }
 
         is GestureHint.Brightness -> {
+            val pct = hint.percent.coerceIn(0, 100)
             Box(modifier, contentAlignment = Alignment.Center) {
                 HintPill {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(painterResource(R.drawable.video_brightness), null, Modifier.size(18.dp), tint = Color.White)
+                        HudBar(progress = pct / 100f, modifier = Modifier.width(96.dp))
                         Text(
-                            prefs.tr("亮度 {percent}%", mapOf("percent" to hint.percent.toString())),
+                            "$pct%",
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         )
@@ -119,15 +129,17 @@ internal fun GestureHintOverlay(
         }
 
         is GestureHint.Volume -> {
+            val pct = hint.percent.coerceIn(0, 100)
             Box(modifier, contentAlignment = Alignment.Center) {
                 HintPill {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Icon(painterResource(R.drawable.video_volume), null, Modifier.size(18.dp), tint = Color.White)
+                        HudBar(progress = pct / 100f, modifier = Modifier.width(96.dp))
                         Text(
-                            prefs.tr("音量 {percent}%", mapOf("percent" to hint.percent.toString())),
+                            "$pct%",
                             color = Color.White,
                             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                         )
@@ -135,5 +147,21 @@ internal fun GestureHintOverlay(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HudBar(progress: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .height(4.dp)
+            .background(Color.White.copy(alpha = 0.28f), RoundedCornerShape(2.dp)),
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .background(Color.White, RoundedCornerShape(2.dp)),
+        )
     }
 }

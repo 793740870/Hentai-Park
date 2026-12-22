@@ -1,9 +1,11 @@
 package com.hentaipark.hentai_park
 
 import android.content.Context
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityManager
@@ -1392,13 +1394,46 @@ internal fun VerticalMovies(
                                     )
                                     .then(
                                         if (!isCurrent) Modifier else if (player != null) {
+                                            val audioManager = remember(context) {
+                                                context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                                            }
+                                            val dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window
                                             Modifier.videoGestures(
                                                 player = player,
                                                 prefs = prefs,
                                                 overlayTouch = overlayTouch,
+                                                getBrightness = {
+                                                    val b = dialogWindow?.attributes?.screenBrightness ?: -1f
+                                                    if (b >= 0f) b else runCatching {
+                                                        Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) / 255f
+                                                    }.getOrDefault(0.5f)
+                                                },
+                                                setBrightness = { value ->
+                                                    dialogWindow?.let { win ->
+                                                        val lp = win.attributes
+                                                        lp.screenBrightness = value.coerceIn(0.01f, 1f)
+                                                        win.attributes = lp
+                                                    }
+                                                },
+                                                getVolume = {
+                                                    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                    audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+                                                },
+                                                setVolume = { value ->
+                                                    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                                                    val targetVol = (value * max).roundToInt().coerceIn(0, max)
+                                                    runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0) }
+                                                },
                                                 onToggleControls = { togglePlayback() },
                                                 onTogglePlay = { togglePlayback() },
                                                 onHint = { gestureHint.value = it },
+                                                onSeekPreview = { posMs, durMs ->
+                                                    scrubbing.value = if (posMs != null && durMs > 0L) {
+                                                        (posMs.toFloat() / durMs).coerceIn(0f, 1f)
+                                                    } else {
+                                                        null
+                                                    }
+                                                },
                                                 onSeekCommitted = {
                                                     slot.save()
                                                     seekRevision++
@@ -1863,6 +1898,7 @@ private fun Modifier.videoGestures(
     onToggleControls: () -> Unit,
     onTogglePlay: () -> Unit,
     onHint: (GestureHint?) -> Unit,
+    onSeekPreview: ((Long?, Long) -> Unit)? = null,
     onSeekCommitted: (() -> Unit)? = null,
     onHaptic: (() -> Unit)? = null,
 ): Modifier = pointerInput(player, prefs.videoLongPressSpeed, prefs.videoDoubleTapSeekSeconds, horizontalSeek) {
@@ -1951,6 +1987,7 @@ private fun Modifier.videoGestures(
                             val duration = player.duration.coerceAtLeast(0L)
                             target = (startTime + dx.toDouble() / width * minOf(duration, 120000L))
                                 .roundToLong().coerceIn(0L, duration)
+                            onSeekPreview?.invoke(target, duration)
                             onHint(GestureHint.Seek(target >= startTime, abs(target - startTime), target, duration, true))
                         }
                         GestureDrag.BRIGHTNESS -> {
@@ -1971,6 +2008,7 @@ private fun Modifier.videoGestures(
             } finally {
                 handler.removeCallbacks(longPress)
                 previousSpeed?.let { player.setPlaybackSpeed(it) }
+                if (drag == GestureDrag.SEEK) onSeekPreview?.invoke(null, 0L)
                 if (previousSpeed != null || drag != null) onHint(null)
             }
             if (!released) return@awaitEachGesture
