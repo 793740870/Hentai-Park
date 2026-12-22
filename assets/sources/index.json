@@ -286,7 +286,7 @@
     {
       "key": "rule34video",
       "name": "Rule34Video",
-      "version": "0.0.12",
+      "version": "0.0.13",
       "type": "video",
       "category": "anime",
       "file": "rule34video.js",
