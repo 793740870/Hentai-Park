@@ -129,7 +129,7 @@ internal fun MetadataMagnets(source:String,id:String,prefs:ReaderPreferences,rea
         val list=rows
         when {
             error!=null -> SourceReadFailure(source,error!!,prefs){attempt++}
-            list==null -> CircularProgressIndicator()
+            list==null -> InlineLoading()
             list.isEmpty() -> Text(prefs.tr("暂无磁链资源"))
             else -> for(row in list) {
                 Text(row.name,style=MaterialTheme.typography.titleSmall)
@@ -273,12 +273,12 @@ internal fun MetadataPage(store:ProgressStore,prefs:ReaderPreferences,initialSou
         }
         when {
             setupError!=null->SourceReadFailure(source,setupError!!,prefs){baseAttempt++}
-            current==null->Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() }
+            current==null->PageLoading()
             selected!=null->key(source,selected){OnlineDetail(store,source,selected,seed,true,current,if(source==initialSource)initialImages else images,prefs,sites,
                 metadataContext=origin.takeIf {source==initialSource && selected==initialId},openSite={menu=true},openRelated={})}
             error!=null->SourceReadFailure(source,error!!,prefs){attempt++}
             term.isBlank()->Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Text(prefs.tr("搜索作品资料")) }
-            results==null->Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() }
+            results==null->PageLoading()
             results!!.isEmpty()->Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { Text(prefs.tr("未找到作品资料")) }
             else->LazyColumn {items(results.orEmpty()){row->TextButton(onClick={id=row.getString("id")}){Text(row.getString("code")+" · "+row.getString("title"))}}}
         }

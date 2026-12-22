@@ -552,7 +552,11 @@ impl Catalog {
         if index == 0 {
             self.page.scope.cancel();
         }
-        loading(&self.footer, &self.shell.app);
+        if self.loaded.borrow().is_empty() {
+            loading(&self.footer, &self.shell.app);
+        } else {
+            inline_loading(&self.footer, &self.shell.app);
+        }
         self.add_cancel_jump();
         let query = self.query.borrow().clone();
         let key = string(&self.manifest, "key");

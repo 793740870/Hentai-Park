@@ -785,7 +785,7 @@ public static class DiscoverAndSearchViews
             if (!append && !keep)
             {
                 ResetPage();
-                resultsScroll.Content = new ProgressRing { IsActive = true, Width = 36, Height = 36, Margin = new Thickness(0, 48, 0, 0) };
+                resultsScroll.Content = ParkKit.PageLoading();
             }
 
             else UpdateFooter();

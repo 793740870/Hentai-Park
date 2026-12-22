@@ -400,7 +400,7 @@ internal fun DetailDestination(store: ProgressStore, prefs: ReaderPreferences, s
         catch(e:Exception){ error=sourceMessage(e) }
     }
     error?.let { SourceReadFailure(source,it,prefs){attempt++};return }
-    val page=target ?: run { CircularProgressIndicator();return }
+    val page=target ?: run { PageLoading();return }
     val keyword=page.optString("keyword")
     if(page.getString("type") in setOf("domain","allSites")) {
         val allSites=page.getString("type")=="allSites"

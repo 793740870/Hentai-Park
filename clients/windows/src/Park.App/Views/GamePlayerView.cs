@@ -23,7 +23,7 @@ internal static class GamePlayerView
         var root = new Grid { RowSpacing = 8 };
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var frame = new Border { Child = new ProgressRing { IsActive = true } };
+        var frame = new Border { Child = ParkKit.PageLoading() };
         var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var scroller = new HorizontalShelfScroller(true) { ShelfContent = bar };
         Grid.SetRow(scroller, 1);

@@ -559,7 +559,7 @@ enum ShortCachePlan {
           } else { Text(tr(playback.failureMessage ?? "短视频播放失败")) }
           Button(tr("重试"), action: retry)
         }
-      } else {ProgressView()}
+      } else {ParkPageLoading()}
     }
   }
 }
@@ -625,7 +625,7 @@ enum ShortCachePlan {
             .simultaneousGesture(DragGesture(minimumDistance:45).onEnded{v in
               guard abs(v.translation.height)>1.6*abs(v.translation.width) else{return};move(v.translation.height<0 ? 1 : -1)
             })
-        } else {ProgressView()}
+        } else {ParkPageLoading()}
         if !pure {
           Text(rows[i].title).font(.headline)
           HStack{
@@ -636,11 +636,13 @@ enum ShortCachePlan {
           }
           if details,let description=rows[i].description{ScrollView{Text(description)}.frame(maxHeight:120)}
         }
-      } else if job == nil && message==nil{
+      } else if !ready || job != nil {
+        ParkPageLoading()
+      } else if message == nil {
         if wanted != nil && !next {Text(tr("没有找到相关作品"))}
         else {Text(tr(next ? "当前页没有可显示的短视频，可继续加载" : "暂时没有更多短视频"))}
       }
-      if job != nil {ProgressView()}
+      if index != nil && job != nil {ProgressView()}
       if let message {Text(tr(message));Button(tr("重试")){if limited || !next{restart()}else{fetch()}}}
       else if next && job == nil && (rows.isEmpty || limited){Button(tr("加载更多")){limited=false;fetch()}}
     }.padding(.vertical).siteConfirmation(prompt,tr:tr)
@@ -1178,7 +1180,7 @@ struct MovieReader: View {
         }
         if playback.saveFailed { Button(tr("保存失败，请重试")) { playback.checkpoint() } }
       } else {
-        ProgressView()
+        ParkPageLoading()
       }
     }
     .task(id: retry) {

@@ -142,7 +142,7 @@ internal fun FeedArticle(
             return@Column
         }
         if (detail == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            PageLoading()
             return@Column
         }
 

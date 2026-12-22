@@ -129,7 +129,7 @@ enum InstalledSources {
             }
           }
         } else {
-          ProgressView().frame(maxWidth: .infinity)
+          ParkPageLoading()
         }
       }.onReceive(NotificationCenter.default.publisher(for: .parkHomeSiteVisibilityChanged)) { _ in
         retry += 1
@@ -215,8 +215,8 @@ enum InstalledSources {
         ReferenceResources(session:session,library:library,site:site,item:reference,tr:tr).id([site.key,reference.id])
       } else if let failure {
         Text(tr(failure)); Button(tr("重试")) { attempt += 1 }
-      } else { ProgressView() }
-    }.task(id: attempt) {
+      }
+    }.parkPageLoading(reference == nil && failure == nil).task(id: attempt) {
       failure = nil
       do {
         let result = try await prompt.perform { ticket in
@@ -369,7 +369,7 @@ enum InstalledSources {
         }
       } else if failed {
         Text(tr("图片加载失败"));Button(tr("重试")){failed=false;attempt+=1}
-      }else{ProgressView()}
+      }else{ParkPageLoading()}
     }.task(id:[index,attempt]){
       let requested=index
       guard urls.indices.contains(requested) else{failed=true;return}
@@ -1156,7 +1156,7 @@ enum SourceResultsMerge {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
           } else if loading {
-            ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+            if !visible.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24) }
             if jumpTarget != nil { Button(tr("取消")) { cancelJump() } }
           } else if awaitingSearch {
             ParkEmptyStateView(icon: "magnifyingglass", title: tr(site.search == true ? "请先输入搜索关键词" : "此站点不支持搜索"))
@@ -1181,6 +1181,7 @@ enum SourceResultsMerge {
         .padding(.horizontal, ParkGap.page)
         .padding(.vertical, ParkGap.s)
       }
+      .parkPageLoading(loading && visible.isEmpty && problem == nil)
       .onChange(of: scrollToTopToken) { _ in
         withAnimation { proxy.scrollTo("results-top", anchor: .top) }
       }
@@ -1499,7 +1500,7 @@ enum SourceResultsMerge {
         VStack {
           Button(tr("返回"), action: back)
           Text(title).font(.headline)
-          if failed { Button(tr("站点加载失败，请重试")) { retry += 1 } } else { ProgressView() }
+          if failed { Button(tr("站点加载失败，请重试")) { retry += 1 } } else { ParkPageLoading() }
         }
       }
     }.task(id: retry) {
@@ -2127,7 +2128,7 @@ private enum DetailDestination: Hashable, Identifiable {
           Button(tr("重试")) { attempt += 1 }.buttonStyle(ParkGlassPillButtonStyle())
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
       } else {
-        ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        ParkPageLoading()
       }
     }
     .parkPageSurface()
@@ -2426,7 +2427,7 @@ private enum DetailDestination: Hashable, Identifiable {
           if let problem {
             Text(tr(problem))
             Button(tr("重试")) { attempt += 1 }
-          } else { ProgressView() }
+          } else { ParkPageLoading() }
         }
       }
     }.task(id: attempt) {
@@ -2501,7 +2502,7 @@ private struct AuthorPlayRequest: Identifiable {
               Button { open(row) } label: { AuthorCurrentItem(session: session, list: row) }
                 .disabled(opening != nil)
             }
-          } else if !problem { ProgressView() }
+          } else if !problem { ParkPageLoading() }
         }
       }
     }.task(id: attempt) {
@@ -2648,7 +2649,7 @@ private struct AuthorPlayRequest: Identifiable {
         VStack {
           Button(tr("返回"), action: close)
           if let error { Text(tr(error)); Button(tr("重试")) { retry += 1 } }
-          else { ProgressView() }
+          else { ParkPageLoading() }
         }
       }
     }.siteConfirmation(prompt, tr: tr)

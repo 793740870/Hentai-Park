@@ -10,6 +10,8 @@
 
 ### 改进
 
+- 首次打开页面时，加载指示器居中显示在内容区。刷新和翻页时保留已有内容。
+- Android 短视频在拖动时继续播放，松手切换，页面停稳后再更新观看历史。
 - Android 小说可在调整字号和行距时预览排版，漫画阅读器改进了双页显示、缩放和翻页。
 - 作品详情按组展示标签。图片反搜可先裁剪图片，再选择一个或多个服务查找出处。
 - 视频拖动时可预览进度，长按加速后松手恢复原倍速。直播弹幕会避开播放控件。
@@ -18,6 +20,7 @@
 
 ### 修复
 
+- 修复 Android 音声开始播放后进度可能不更新的问题。
 - 修复 Windows 在收到较早的阅读进度时可能无法继续写入书库的问题，并改进收藏和历史的媒体类型识别。
 - 修复 Windows 切换分区后筛选范围和选中状态不一致的问题。
 - 修复游戏按键在隐藏控制区或窗口失去焦点后可能保持按下的问题。
@@ -38,6 +41,8 @@
 
 ### Improvements
 
+- Loading indicators now appear in the center of the content area when a page first opens. Existing content stays visible during refreshes and pagination.
+- On Android, short videos keep playing as you drag. Release to switch videos. Watch history updates once the page settles.
 - Preview font size and line spacing changes in the Android novel reader. The comic reader improves two-page layouts, zooming and page turns.
 - Work details now group related tags. Crop an image before searching for its source with one or more reverse image search services.
 - Preview the playback position while seeking and release a long press to return to the previous speed. Live comments stay clear of playback controls.
@@ -46,6 +51,7 @@
 
 ### Fixes
 
+- Fixed an issue on Android where audio progress could stop updating after playback started.
 - Fixed a Windows issue where an older progress update could block subsequent library writes. Favorites and history now identify media types more reliably.
 - Fixed inconsistent filters and selection when switching sections in Windows.
 - Fixed game controls that could remain pressed after hiding the controls or switching away from the window.

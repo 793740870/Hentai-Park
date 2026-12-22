@@ -120,7 +120,7 @@ internal fun WorkDownload(
         AlertDialog(onDismissRequest = { if (!busy) requested = emptyList() },
             title = { Text(prefs.tr("选择下载线路")) },
             text = { LazyColumn {
-                if (lines == null && failure == null) item { CircularProgressIndicator() }
+                if (lines == null && failure == null) item { InlineLoading() }
                 items(options.size) { index ->
                     TextButton(enabled = !busy, onClick = { save(requested, lines, index.toUInt()) }) {
                         Text(options[index].label)

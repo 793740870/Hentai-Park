@@ -200,7 +200,7 @@ internal fun SavedAuthorPlaylists(store: ProgressStore, prefs: ReaderPreferences
         PlaylistHeader(prefs.tr("播放列表"), prefs, close)
         val visible = playlists.lists.values.mapNotNull { it.visible(prefs) }
         when {
-            loaded == null -> CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+            loaded == null -> PageLoading()
             loaded == false -> Failure("加载失败", prefs::tr) { attempt++ }
             visible.isEmpty() -> Text(prefs.tr("没有播放列表"), Modifier.padding(16.dp))
             else -> LazyColumn(state = listState) {
@@ -302,7 +302,7 @@ private fun AuthorPlaylistPlayer(store: ProgressStore, prefs: ReaderPreferences,
         if (media?.isFailure == true) {
             Failure("加载失败", prefs::tr) { attempt++ }
             actions.next?.let { skip -> TextButton(onClick = skip) { Text(prefs.tr("跳过")) } }
-        } else CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+        } else PageLoading()
         if (saveFailed) Text(prefs.tr("保存失败"))
     }
     if (choosing) {

@@ -442,7 +442,7 @@ pub(super) fn open(shell: Rc<Shell>, sites: &[Value]) {
             out.append(&label(name));
             let group = column(6);
             out.append(&group);
-            loading(&group, &shell.app);
+            inline_loading(&group, &shell.app);
             let service = shell.app.service.clone();
             let (s, p, key, png) = (
                 shell.clone(),
@@ -554,7 +554,7 @@ fn more_candidates(
         let Some(footer) = target.upgrade() else {
             return;
         };
-        loading(&footer, &s.app);
+        inline_loading(&footer, &s.app);
         p.run(
             move |r| {
                 let next = if q.has_continuation() {

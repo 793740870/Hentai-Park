@@ -596,7 +596,7 @@ impl Shelf {
             json!([self.site["entryFeed"]["key"], {"page": st.cursors.len()+1,
                 "cursor":st.cursors.last(), "options":{}, "common":{}}])
         };
-        loading(&self.status, &shell.app);
+        inline_loading(&self.status, &shell.app);
         let (s, shelf) = (shell.clone(), self.clone());
         let mut child = page.clone();
         child.scope = self.scope.clone();

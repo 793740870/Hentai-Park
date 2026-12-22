@@ -1,3 +1,4 @@
+import {PageLoading} from './page-ui.js';
 import {restoreAlbum} from './voice-timeline.js';
 import {ThumbnailPanel} from './thumbnail-panel.js';
 import {confirmAction} from '@hentai-park/design-system';
@@ -125,7 +126,7 @@ export function CommentLinkDestination() {
     return ()=>controller.abort();
   },[attempt]);
   if(error)return <div role="alert"><p>{error}</p><button type="button" onClick={()=>setAttempt(n=>n+1)}>{t('重试')}</button></div>;
-  return <p role="status">{t('正在加载')}</p>;
+  return <PageLoading />;
 }
 
 function CommentLink({source,address,children}:{source:string;address:string;children:ReactNode}) {

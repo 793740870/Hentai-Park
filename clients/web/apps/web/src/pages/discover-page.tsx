@@ -9,7 +9,7 @@ import { HomeSourcePicker, useHomePreferences } from '../home-preferences.js';
 import { siteResponseTimes } from '../site-speed.js';
 import { HomeSource } from '../home-source.js';
 import { t } from '../i18n.js';
-import { PageHeader, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
+import { PageHeader, PageLoading, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 import { usePreferences } from '../preferences.js';
 import { SearchBox } from '../shared/search-combobox.js';
 import { WorkCard } from '../shared/work-card.js';
@@ -385,7 +385,7 @@ export function DiscoverPage({
         {prefs.error}
         <button className="chip" onClick={() => window.dispatchEvent(new Event('hp:invalidate'))}>{t('重试')}</button>
       </StatusMessage>
-    ) : <p role="status">{t('加载中')}</p>;
+    ) : <PageLoading />;
   }
   return (
     <DiscoveryTranslation.Provider value={sitesOnly ? null : translation}>

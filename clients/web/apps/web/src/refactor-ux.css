@@ -1408,6 +1408,44 @@
     animation: hp-spin 700ms linear infinite;
   }
 
+  /* Only grow the active page while waiting. Hidden tabs and preloaded clips stay out of layout. */
+  .main-column:has(
+    #page-content > .page-loading,
+    #page-content > :is(.root-page, .reading-shell, .short-video-page):not([hidden]) > .page-loading,
+    .short-video-page > [data-short-video]:not([hidden]) .page-loading
+  ) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+
+    & > .content { padding-bottom: 0; }
+
+    & > .content,
+    & #page-content,
+    & :is(.root-page, .reading-shell, .short-video-page, .short-video-stage, [data-short-video]):not([hidden]):has(.page-loading) {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+  }
+
+  .page-loading {
+    display: grid;
+    place-items: center;
+    flex: 1;
+    min-height: 96px;
+  }
+
+  .page-loading > .inline-spinner {
+    width: 36px;
+    height: 36px;
+    border-width: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page-loading > .inline-spinner { animation: none; }
+  }
+
   @keyframes hp-spin {
     to { transform: rotate(360deg); }
   }

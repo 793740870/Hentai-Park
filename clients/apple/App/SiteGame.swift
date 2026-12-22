@@ -54,7 +54,7 @@ import SwiftUI
           ProgressView()
         }
       } else {
-        ProgressView()
+        ParkPageLoading()
       }
     }.task(id: retry) {
       guard #available(iOS 17, macOS 14, *) else {

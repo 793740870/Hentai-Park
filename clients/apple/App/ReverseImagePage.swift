@@ -447,7 +447,7 @@ private struct ReversePreview:View {
         Button(tr("在浏览器中打开")) {openURL(u){if !$0 {failed=true}}}
         if failed {Text(tr("无法打开原站"))}
       } else if failed {Button(tr("图片加载失败，点击重试")){attempt+=1}}
-      else {ProgressView()}
+      else {ParkPageLoading()}
     }.padding().task(id:attempt){
       guard address.hasPrefix("data:") else{return}
       do {

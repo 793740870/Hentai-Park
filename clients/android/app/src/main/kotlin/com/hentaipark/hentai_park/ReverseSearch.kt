@@ -414,7 +414,7 @@ private fun ReverseHistoryDialog(store: ProgressStore, prefs: ReaderPreferences,
     else AlertDialog(onDismissRequest = close, title = { Text(prefs.tr("反搜历史")) }, text = {
         Column {
             if (error) Failure("加载失败", prefs::tr) { version++ }
-            else if (snapshot == null) CircularProgressIndicator()
+            else if (snapshot == null) InlineLoading()
             else if (entries.isEmpty()) Text(prefs.tr("暂无反搜历史"))
             val current = snapshot
             if (current != null) LazyColumn(Modifier.heightIn(max = 440.dp)) {

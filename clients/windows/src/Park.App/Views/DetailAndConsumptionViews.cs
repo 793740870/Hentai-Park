@@ -55,12 +55,13 @@ public static class WorkDetailAndReadersViews
             return WorkInformation.Create(initialWork, record.Manifest, hostWindow);
         var c = ParkTheme.Current;
         var stageHost = new Grid { Padding = new Thickness(24, 18, 24, 32) };
-        stageHost.Children.Add(new ProgressRing { IsActive = true, Width = 38, Height = 38 });
 
         var revealBlockedTemporarily = false;
 
         async Task LoadDetailAsync(SiteVerification? resume = null)
         {
+            stageHost.Children.Clear();
+            stageHost.Children.Add(ParkKit.PageLoading());
             // 验证后重读仍属于当前详情页，关闭标签时撤销未完成的请求。
             using var request = new CancellationTokenSource();
             void Leave(object sender, RoutedEventArgs e) => request.Cancel();

@@ -24,7 +24,7 @@ impl Tile {
         if self.started.replace(true) {
             return;
         }
-        loading(&self.status, &app);
+        inline_loading(&self.status, &app);
         let tile = self.clone();
         let index = self.position;
         let crop = app.pref_bool("readerCrop");

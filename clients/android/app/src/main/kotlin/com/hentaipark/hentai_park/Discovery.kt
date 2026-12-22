@@ -192,7 +192,7 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
             return@Column
         }
         if (failed) { Failure("站点加载失败，请重试",prefs::tr) { attempt++ }; return@Column }
-        val baseline = sources ?: run { CircularProgressIndicator(); return@Column }
+        val baseline = sources ?: run { PageLoading(); return@Column }
         val catalog = remember(baseline,prefs.displayOrder.results) { prefs.displayOrder.apply(baseline) }
         randomSite?.let { selected ->
             val row=catalog.find { it.optString("key")==selected }
@@ -215,7 +215,7 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
                 } catch(e:CancellationException){throw e}
                 catch(e:Exception){problem=sourceMessage(e)}
             }
-            problem?.let { SourceReadFailure(selected,it,prefs){retry++} } ?: CircularProgressIndicator()
+            problem?.let { SourceReadFailure(selected,it,prefs){retry++} } ?: PageLoading()
             return@Column
         }
         if(reverse){ReverseSearch(store,prefs,catalog,manageSites);return@Column}
@@ -457,7 +457,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                 }
             }
         }
-        error?.let { Failure(it,prefs::tr){reload++} } ?: DetailLoading()
+        error?.let { Failure(it,prefs::tr){reload++} } ?: PageLoading()
         return
     }
     if(chart==null && (site.optBoolean("metadataOnly") || metadataView)) {
@@ -845,7 +845,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                     onSettingsChanged = { reload++ },
                 ) { dispatcher?.onBackPressed() }
                 else if (problemSeed != null) Failure(problemSeed!!, prefs::tr) { fetchSeed++ }
-                else DetailLoading()
+                else PageLoading()
             }
         } else {
             PostVideoSequence(
