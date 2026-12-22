@@ -394,8 +394,9 @@ internal fun VoicePlayer(
                 true,
             )
             p.setPlaybackSpeed(speed)
-            var lineReady = false
-            var lineFailed = false
+            // 下面的 snapshotFlow 只能感知快照状态，普通变量改了它不会醒。
+            var lineReady by mutableStateOf(false)
+            var lineFailed by mutableStateOf(false)
             var adjustedEof = false
             p.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
