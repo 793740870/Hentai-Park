@@ -352,6 +352,8 @@ internal fun SiteDocumentPage(
         val view = (popup ?: main) ?: return
         val current = grant ?: return
         val actual = view.url ?: return
+        // X 在登录弹窗中也会反复导航。只在用户完成登录时同步会话。
+        if (source == "x" && !reportFailure) return
         if (checking || !loaded || failure || !siteUrl(actual)) return
         fun samePage() = session === current && (popup ?: main) === view && view.url == actual && loaded && !failure
         fun stillActive() = samePage() && current.active()
@@ -364,6 +366,14 @@ internal fun SiteDocumentPage(
                 if (!stillActive()) return@launch
                 if (!reportFailure && keys.isNotEmpty() && values.isEmpty()) return@launch
                 val cookieInfo = view.siteSessionCookies(actual)
+                if (source == "x") {
+                    val names = cookieInfo.filter { it.substringBefore(';').substringAfter('=', "").isNotBlank() }
+                        .map { it.substringBefore('=') }.toSet()
+                    if (!actual.startsWith("https://x.com/") || "auth_token" !in names || "ct0" !in names) {
+                        if (stillActive()) notice = "尚未识别到登录，请确认网页显示账号后点击完成；如有验证提示，请先完成验证"
+                        return@launch
+                    }
+                }
                 val userAgent = view.settings.userAgentString
                 if (!stillActive()) return@launch
                 val loggedIn = sourceCall(context) { s, r ->
