@@ -93,7 +93,7 @@ Park.register({
       "熟女": "ناضجات"
     }
   },
-  key: 'rouvideo', name: '肉视频', version: '0.0.3', minAppVersion: '0.9.2', type: 'video', category: 'adult', color: '#E85D75',
+  key: 'rouvideo', name: '肉视频', version: '0.0.4', minAppVersion: '0.9.2', type: 'video', category: 'adult', color: '#E85D75',
   description: '成人视频库，支持分类、搜索与原生 HLS 播放', homepage: 'https://rou.video', domains: ['rou.video'], language: 'zh',
   linkPatterns: ['rou\\.video/v/([a-z0-9]+)(?:[/?#]|$)'], idPattern: '^[a-z0-9]{10,40}$',
   imageNetwork: {mode: 'browser', origin: 'https://rou.video', domains: ['v.rn252.xyz']},
@@ -112,27 +112,142 @@ Park.register({
   page(value) { const page = value == null ? 1 : Number(value); if (!Number.isSafeInteger(page) || page < 1 || page > 100000) throw Park.error('CONFIG', '视频列表地址无效'); return page; },
   // 图片 CDN 会更换主机，只要求是公网 HTTPS 地址。
   absolute(value) { if (typeof value !== 'string' || !value) return ''; try { const u = new URL(value.trim(), this.BASE); return Park.url.parse(u.href, this.BASE, [u.hostname])?.href || ''; } catch (_) { return ''; } },
-  async doc(path, params) {
+  formatDuration(seconds) {
+    const total = Math.floor(Number(seconds));
+    if (!Number.isFinite(total) || total <= 0) return '';
+    const h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+    return (h ? h + '小时' : '') + (m ? m + '分' : '') + (s || (!h && !m) ? s + '秒' : '');
+  },
+  // 解析 TanStack Router 流式水合脚本（$_TSR.router）中的序列化 loaderData，不使用 eval/Function。
+  parseTsr(html) {
+    if (typeof html !== 'string' || !html) return null;
+    const doc = Park.html.parse(html);
+    let sc = '';
+    for (const node of doc.querySelectorAll('script[data-tsr-stream-part]')) {
+      const text = node.textContent || '';
+      if (text.includes('$_TSR.router=')) { sc = text; break; }
+    }
+    if (!sc) return null;
+    let i = sc.indexOf('$R[0]=');
+    if (i < 0) return null;
+    const R = [], len = sc.length;
+    const skip = () => { while (i < len && (sc[i] === ' ' || sc[i] === '\n' || sc[i] === '\r' || sc[i] === '\t')) i++; };
+    const parseStr = () => {
+      let j = i + 1;
+      while (j < len) {
+        if (sc[j] === '\\') { j += 2; continue; }
+        if (sc[j] === '"') { const s = JSON.parse(sc.slice(i, j + 1)); i = j + 1; return s; }
+        j++;
+      }
+      throw new Error('Unterminated string');
+    };
+    const parseObj = obj => {
+      i++; skip();
+      while (i < len && sc[i] !== '}') {
+        skip();
+        let key;
+        if (sc[i] === '"') key = parseStr();
+        else {
+          const start = i;
+          while (i < len && /[A-Za-z0-9_$]/.test(sc[i])) i++;
+          if (i === start) throw new Error('Bad key');
+          key = sc.slice(start, i);
+        }
+        skip();
+        if (sc[i] !== ':') throw new Error('Expected :');
+        i++;
+        obj[key] = parseVal();
+        skip();
+        if (sc[i] === ',') i++;
+      }
+      if (sc[i] === '}') i++;
+      return obj;
+    };
+    const parseArr = arr => {
+      i++; skip();
+      while (i < len && sc[i] !== ']') {
+        arr.push(parseVal());
+        skip();
+        if (sc[i] === ',') i++;
+      }
+      if (sc[i] === ']') i++;
+      return arr;
+    };
+    const parseVal = () => {
+      skip();
+      if (sc.startsWith('$R[', i)) {
+        i += 3;
+        const close = sc.indexOf(']', i);
+        if (close < 0) throw new Error('Bad ref');
+        const idx = Number(sc.slice(i, close));
+        i = close + 1; skip();
+        if (sc[i] === '=') {
+          i++; skip();
+          if (sc[i] === '{') { const obj = {}; R[idx] = obj; return parseObj(obj); }
+          if (sc[i] === '[') { const arr = []; R[idx] = arr; return parseArr(arr); }
+          const v = parseVal(); R[idx] = v; return v;
+        }
+        return R[idx];
+      }
+      const ch = sc[i];
+      if (ch === '{') return parseObj({});
+      if (ch === '[') return parseArr([]);
+      if (ch === '"') return parseStr();
+      if (ch === '!') { i++; return !parseVal(); }
+      if (sc.startsWith('null', i)) { i += 4; return null; }
+      if (sc.startsWith('true', i)) { i += 4; return true; }
+      if (sc.startsWith('false', i)) { i += 5; return false; }
+      if (sc.startsWith('undefined', i)) { i += 9; return undefined; }
+      if (sc.startsWith('void 0', i)) { i += 6; return undefined; }
+      if (sc.startsWith('NaN', i)) { i += 3; return NaN; }
+      if (sc.startsWith('Infinity', i)) { i += 8; return Infinity; }
+      if (sc.startsWith('-Infinity', i)) { i += 9; return -Infinity; }
+      if (sc.startsWith('new Date(', i)) {
+        i += 9; const arg = parseVal(); skip();
+        if (sc[i] === ')') i++;
+        return new Date(arg).toISOString();
+      }
+      const m = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(sc.slice(i, i + 40));
+      if (m) { i += m[0].length; return Number(m[0]); }
+      throw new Error('Unexpected token');
+    };
+    try {
+      const root = parseVal();
+      const matches = Array.isArray(root?.matches) ? root.matches : [];
+      for (let k = matches.length - 1; k >= 0; k--) {
+        const m = matches[k];
+        if (m && m.l && typeof m.l === 'object' && m.i !== '__root__#') return m.l;
+      }
+      return null;
+    } catch (_) { return null; }
+  },
+  async loader(path, params) {
     const r = await this.http.get(this.BASE + path, {params, headers: {Referer: this.BASE + '/'}});
     if (r.status === 404) throw Park.error('NOT_FOUND', '影片不存在');
     if (!r.ok) throw Park.error('HTTP', '成人视频请求失败', {status: r.status});
     Park.url.response(this, r, this.BASE + path);
-    return Park.html.parse(r.body);
+    const data = this.parseTsr(r.body);
+    if (!data) throw Park.error('PARSE', '成人视频详情解析失败');
+    return data;
   },
-  cards(doc, series = false) {
-    const out = [], seen = new Set(), pattern = series ? /^\/s\/([a-z0-9]+)$/ : /^\/v\/([a-z0-9]+)$/;
-    for (const a of doc.querySelectorAll('a[href]')) {
-      const m = pattern.exec(a.getAttribute('href') || ''), img = a.querySelector('img'), title = Park.html.text(a.querySelector('h3')) || img?.getAttribute('alt') || '';
-      const cover = img?.getAttribute('src') || img?.getAttribute('data-src') || '';
-      if (!m || !title || !img || !a.querySelector('h3') || seen.has(m[1]) || /AI短劇/.test(a.textContent)) continue;
-      seen.add(m[1]); out.push({id: m[1], title, cover: this.absolute(cover), coverAspect: series ? 3 / 4 : 16 / 10,
-        duration: [...a.querySelectorAll('span')].map(n => Park.html.text(n)).find(t => /^(?:\d+小時)?(?:\d+分)?(?:\d+秒)?$/.test(t) && t) || '', url: this.BASE + a.getAttribute('href')});
+  cards(lists) {
+    const out = [], seen = new Set();
+    for (const list of lists) {
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        const id = String(item?.id || ''), title = String(item?.name || '').trim();
+        const cover = this.absolute(item?.coverImageUrl);
+        const tags = Array.isArray(item?.tags) ? item.tags : [];
+        if (!/^[a-z0-9]{10,40}$/.test(id) || !title || !cover || seen.has(id) || item?.isEpisode || tags.includes('AI短劇')) continue;
+        seen.add(id);
+        out.push({id, title, cover, coverAspect: 16 / 10, duration: this.formatDuration(item?.duration), url: this.BASE + '/v/' + id});
+      }
     }
     return out;
   },
-  pageInfo(doc, page) {
-    let totalPages = page;
-    for (const a of doc.querySelectorAll('main a[href]')) { const u = a.getAttribute('href') || ''; const m = /(?:[?&])page=(\d+)/.exec(u); if (m) totalPages = Math.max(totalPages, Number(m[1])); }
+  pageInfo(data, page) {
+    const total = Number(data?.totalPage);
+    const totalPages = Number.isSafeInteger(total) && total >= 1 ? Math.max(page, total) : page;
     return {page, totalPages, hasNext: totalPages > page};
   },
   async feed(key, req = {}) {
@@ -142,28 +257,25 @@ Park.register({
     else if (key === 'latest') path = '/v?order=createdAt&page=' + page;
     else if (key === 'category') { const tag = String(options.category || 'all'); if (!this.feeds[2].options[0].values.some(v => v.value === tag)) throw Park.error('CONFIG', '视频列表地址无效'); path = tag === 'all' ? '/v?page=' + page : '/t/' + encodeURIComponent(tag) + '?page=' + page; }
     else throw Park.error('CONFIG', '未知视频列表');
-    const doc = await this.doc(path), main = doc.querySelector('main');
-    if (!main) throw Park.error('PARSE', '成人视频详情解析失败');
-    if (key === 'recommend') for (const section of main.querySelectorAll('section')) { if (Park.html.text(section.querySelector('h2')) === 'AI短劇') section.remove(); }
-    const items = this.cards(main);
+    const data = await this.loader(path);
+    const items = key === 'recommend'
+      ? this.cards([data.latestVideos, data.dailyHotCNAV, data.dailyHotSelfie, data.dailyHot91, data.dailyOnlyFans, data.dailyJV, data.hotCNAV, data.hotSelfie, data.hot91])
+      : this.cards([data.videos]);
     if (!items.length) throw Park.error('PARSE', '成人视频详情解析失败');
-    return {...this.pageInfo(doc, page), items};
+    return {...(key === 'recommend' ? {page, totalPages: 1, hasNext: false} : this.pageInfo(data, page)), items};
   },
   async search(req = {}) {
     const keyword = String(req.keyword || '').trim(), page = this.page(req.page);
     if (!keyword) return {items: [], page, totalPages: 0, hasNext: false};
-    const doc = await this.doc('/search', {q: keyword, page});
-    const main = doc.querySelector('main');
-    if (!main) throw Park.error('PARSE', '成人视频详情解析失败');
-    return {...this.pageInfo(doc, page), items: this.cards(main)};
+    const data = await this.loader('/search', {q: keyword, page});
+    return {...this.pageInfo(data, page), items: this.cards([data.videos])};
   },
-  jsonLd(doc) { for (const node of doc.querySelectorAll('script[type="application/ld+json"]')) { try { const v = JSON.parse(node.textContent || ''); if (v && (v['@type'] === 'VideoObject' || v.name)) return v; } catch (_) {} } return {}; },
   async detail(value) {
-    const id = this.id(value), doc = await this.doc('/v/' + id), data = this.jsonLd(doc);
-    const title = String(data.name || Park.html.text(doc.querySelector('h1')) || '').trim(), cover = this.absolute((Array.isArray(data.thumbnailUrl) ? data.thumbnailUrl[0] : data.thumbnailUrl) || doc.querySelector('meta[property="og:image"]')?.getAttribute('content'));
+    const id = this.id(value), data = await this.loader('/v/' + id), v = data?.video;
+    const title = String(v?.name || '').trim(), cover = this.absolute(v?.coverImageUrl);
     if (!title || !cover) throw Park.error('PARSE', '成人视频详情解析失败');
-    const tags = [...new Set((doc.querySelector('meta[name="keywords"]')?.getAttribute('content') || '').split(',').map(t => t.trim()).filter(Boolean))].map(name => ({name, keyword: name}));
-    return {id, title, url: this.BASE + '/v/' + id, cover, coverAspect: 16 / 10, description: String(data.description || ''), uploaded: String(data.uploadDate || ''), tags: tags.length ? [{namespace: 'tag', label: '标签', tags}] : []};
+    const tags = [...new Set((Array.isArray(v?.tags) ? v.tags : []).map(t => String(t || '').trim()).filter(Boolean))].map(name => ({name, keyword: name}));
+    return {id, title, url: this.BASE + '/v/' + id, cover, coverAspect: 16 / 10, description: String(v?.description || ''), uploaded: String(v?.createdAt || ''), tags: tags.length ? [{namespace: 'tag', label: '标签', tags}] : []};
   },
   async videos(value) { const id = this.id(value); return [{quality: 0, label: '原画', url: this.BASE + '/api/hls/' + id, headers: {Referer: this.BASE + '/v/' + id}, preferred: true, format: 'hls'}]; },
 });
