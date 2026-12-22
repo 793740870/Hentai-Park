@@ -2159,10 +2159,15 @@
   "选择漫画所在的父文件夹，每个子文件夹为一本漫画。": "Elige la carpeta principal con un cómic por subcarpeta.",
   "重置": "Restablecer",
   "隐藏预览内容": "Ocultar solo vistas previas",
+  "保存并导出会话": "Guardar y exportar la conversación",
+  "导出失败，请重试": "La exportación falló. Inténtalo de nuevo",
   "跳转指定页": "Ir a la página",
   "页码": "Número de página",
   "跳转": "Ir",
   "批量操作": "Acciones en grupo",
   "置底": "Mover al final",
+  "回滚到此处？": "¿Volver a este punto?",
+  "保留此条消息，删除后续消息。若要保留原对话，请选择从此处分支。": "Conservar este mensaje y eliminar los posteriores. Para conservar la conversación original, elige Crear rama desde aquí.",
+  "回滚到此处": "Volver a este punto",
   "卸载所选第三方站点？": "¿Desinstalar los sitios de terceros seleccionados?"
 }

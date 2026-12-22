@@ -2159,10 +2159,15 @@
   "选择漫画所在的父文件夹，每个子文件夹为一本漫画。": "Choose a parent folder with one comic per subfolder.",
   "重置": "Reset",
   "隐藏预览内容": "Hide preview-only content",
+  "保存并导出会话": "Save and export conversation",
+  "导出失败，请重试": "Export failed. Try again.",
   "跳转指定页": "Go to page",
   "页码": "Page number",
   "跳转": "Go",
   "批量操作": "Bulk actions",
   "置底": "Move to bottom",
+  "回滚到此处？": "Roll back to here?",
+  "保留此条消息，删除后续消息。若要保留原对话，请选择从此处分支。": "Keep this message and delete later messages. To preserve the original conversation, choose Branch from here.",
+  "回滚到此处": "Roll back to here",
   "卸载所选第三方站点？": "Uninstall the selected third-party sites?"
 }
