@@ -911,6 +911,7 @@ private enum LibraryDestination {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 24)
             }
+            .modifier(HomeShelfViewport())
             .modifier(HomeRefresh(enabled: true, refresh: { homeRefresh += 1 }))
             .parkPageSurface()
         } else if let rows = model.works {
@@ -2090,6 +2091,31 @@ private struct HomeRefresh: ViewModifier {
     }
 }
 
+private struct HomeShelfHeight: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+private extension EnvironmentValues {
+    var homeShelfHeight: CGFloat {
+        get { self[HomeShelfHeight.self] }
+        set { self[HomeShelfHeight.self] = newValue }
+    }
+}
+
+// Measure the vertical scroll view, not the full display or its scrolling content.
+private struct HomeShelfViewport: ViewModifier {
+    @State private var size: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.homeShelfHeight, size.width > size.height ? size.height : 0)
+            .background(GeometryReader { area in
+                Color.clear.onAppear { size = area.size }
+                    .onChange(of: area.size) { size = $0 }
+            })
+    }
+}
+
 @MainActor private struct HomeSiteGroups: View {
     @EnvironmentObject private var displayOrder: SiteDisplayOrder
     let session: ProgressSession
@@ -2413,6 +2439,7 @@ private struct HomeRefresh: ViewModifier {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
+            .modifier(HomeShelfViewport())
         }
         .parkPageSurface()
     }
@@ -2461,11 +2488,26 @@ private struct HomeRefresh: ViewModifier {
     @State private var paused = false
     @State private var cursorHistory = Set<String>()
     @Environment(\.sizeCategory) private var textSize
-    @ScaledMetric(relativeTo: .subheadline) private var titleHeight: CGFloat = 36
+    @Environment(\.homeShelfHeight) private var viewportHeight
+    @Environment(\.blurCovers) private var blurCovers
+    @ScaledMetric(relativeTo: .subheadline) private var titleLine: CGFloat = 19
+
+    private func shelfWidth(aspect: CGFloat) -> CGFloat {
+        if textSize.isAccessibilityCategory { return 192 }
+        let regular: CGFloat = aspect > 1 ? 184 : 112
+        guard viewportHeight > 0 else { return regular }
+        let textCovers = site.mediaType == "novel" && !blurCovers &&
+            works.allSatisfy { ($0.cover ?? "").isEmpty && $0.coverBlurred != true }
+        let lines: CGFloat = site.category == "live" || textCovers ? 0 : (site.mediaType == "game" ? 5 : 4)
+        // Site header, surrounding margins and the caption below the image.
+        let height = viewportHeight - 84 - lines * titleLine
+        let minimum: CGFloat = aspect > 1 ? 144 : (textCovers ? 104 : 96)
+        return min(regular, max(minimum, floor(height * aspect)))
+    }
 
     var body: some View {
         let aspect = ParkAspect.batchAspect(for: works, mediaType: site.mediaType, category: site.category)
-        let width: CGFloat = textSize.isAccessibilityCategory ? 192 : (aspect > 1 ? 184 : 112)
+        let width = shelfWidth(aspect: aspect)
         return VStack(alignment: .leading, spacing: ParkGap.s) {
             if loading && works.isEmpty {
                 ParkShelfSkeleton(aspect: aspect, cardWidth: width)
@@ -2475,27 +2517,16 @@ private struct HomeRefresh: ViewModifier {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: ParkGap.m) {
                     ForEach(works) { work in
+                        let compact = (work.mediaKind ?? site.mediaType) == "voice" && (work.cover ?? "").isEmpty
                         Button { selected = work } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ParkCoverImage(session: session, source: site.key, address: work.cover ?? "",
-                                    aspect: aspect,
-                                    placeholder: ParkAspect.placeholderSymbol(mediaType: work.mediaKind ?? site.mediaType, category: site.category),
-                                    coverBlurred: work.coverBlurred == true, duration: work.duration,
-                                    badge: work.badge, badgeColor: work.badgeColor)
-                                VStack(alignment: .leading, spacing: 3) {
-                                    RemoteText(original: work.title, dictionary: nil, session: session, library: library, locale: locale, page: translation)
-                                        .font(.system(.subheadline, design: .serif).weight(.medium))
-                                        .lineLimit(textSize.isAccessibilityCategory ? 4 : 2)
-                                        .multilineTextAlignment(.leading)
-                                        .frame(maxWidth: .infinity, minHeight: titleHeight, alignment: .topLeading)
-                                    let metadata = ParkWorkMetadata.items(for: work, mediaType: work.mediaKind ?? site.mediaType, tr: tr)
-                                    if !metadata.isEmpty {
-                                        Text(metadata.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
-                                            .lineLimit(textSize.isAccessibilityCategory ? 2 : 1)
-                                            .multilineTextAlignment(.leading)
-                                    }
-                                }
-                            }.frame(width: width, alignment: .leading)
+                            ParkTileLabel(session: session, site: site, work: work, aspect: aspect, tr: tr,
+                                          compactAudio: compact) {
+                                RemoteText(original: work.title, dictionary: nil, session: session,
+                                           library: library, locale: locale, page: translation,
+                                           bookTitle: (work.mediaKind ?? site.mediaType) == "novel" && (work.cover ?? "").isEmpty)
+                            }
+                            .frame(width: compact ? (textSize.isAccessibilityCategory ? 300 : 252) : width,
+                                   alignment: .leading)
                         }.buttonStyle(.plain).disabled(!site.detail)
                     }
                     // Keep the continuation trigger at the end of the horizontal
@@ -2612,6 +2643,7 @@ private struct HomePreviewCacheEntry: Codable {
     let cover: String?
     let coverBlurred: Bool
     let coverAspect: Double?
+    let authors: [String]?
     let mediaKind: String?
     let badge: String?
     let badgeColor: String?
@@ -2643,6 +2675,7 @@ private enum HomePreviewCache {
             if let cover = entry.cover { object["cover"] = cover }
             object["coverBlurred"] = entry.coverBlurred
             if let aspect = entry.coverAspect { object["coverAspect"] = aspect }
+            if let authors = entry.authors { object["authors"] = authors }
             if let media = entry.mediaKind { object["mediaKind"] = media }
             if let badge = entry.badge { object["badge"] = badge }
             if let color = entry.badgeColor { object["badgeColor"] = color }
@@ -2657,7 +2690,8 @@ private enum HomePreviewCache {
     static func save(works: [SiteWork], site: String, identity: String) {
         let items = works.prefix(40).map {
             HomePreviewCacheEntry(id: $0.id, title: $0.title, cover: $0.cover,
-                coverBlurred: $0.coverBlurred == true, coverAspect: $0.coverAspect, mediaKind: $0.mediaKind, badge: $0.badge,
+                coverBlurred: $0.coverBlurred == true, coverAspect: $0.coverAspect, authors: $0.authors,
+                mediaKind: $0.mediaKind, badge: $0.badge,
                 badgeColor: $0.badgeColor, uploaded: $0.uploaded)
         }
         guard let data = try? JSONEncoder().encode(HomePreviewCacheRecord(savedAt: Date(), identity: identity, items: items)) else { return }

@@ -3,6 +3,7 @@ use park_ffi::{BrowseMethod, DownloadBook, OfflineChapter};
 use std::{cell::Cell, collections::VecDeque};
 
 mod comments;
+pub(super) mod covers;
 mod community;
 mod filters;
 
@@ -182,9 +183,21 @@ pub(super) fn read_mode(
     interactive: bool,
     done: impl FnOnce(UiResult<Value>) + 'static,
 ) {
+    read_scoped(shell, page.scope, source, method, args, interactive, done);
+}
+
+fn read_scoped(
+    shell: Rc<Shell>,
+    scope: Scope,
+    source: String,
+    method: BrowseMethod,
+    args: Value,
+    interactive: bool,
+    done: impl FnOnce(UiResult<Value>) + 'static,
+) {
     let (service, site) = (shell.app.service.clone(), source.clone());
-    let token = page.scope.token();
-    page.scope.clone().run(
+    let token = scope.token();
+    scope.clone().run(
         move |r| {
             let manifest = parse(
                 &service
@@ -226,7 +239,7 @@ pub(super) fn read_mode(
                 return;
             };
             let intent = manual.clone();
-            page.scope.clone().run(
+            scope.clone().run(
                 move |r| intent.session(r).map_err(source_error),
                 move |result| {
                     let session = match result {
@@ -249,7 +262,7 @@ pub(super) fn read_mode(
                             let Some(callback) = done.borrow_mut().take() else {
                                 return;
                             };
-                            if !page.scope.current(&token) {
+                            if !scope.current(&token) {
                                 return;
                             }
                             if !ok {
@@ -257,7 +270,7 @@ pub(super) fn read_mode(
                                 return;
                             }
                             let intent = manual.clone();
-                            page.scope.run(
+                            scope.run(
                                 move |r| parse(&intent.read_again(r).map_err(source_error)?),
                                 callback,
                             );
@@ -759,7 +772,8 @@ pub(super) fn card_dimensions(m: &Value, items: &[Value]) -> (i32, i32) {
         .collect();
     ratios.sort_by(f64::total_cmp);
     let fallback = match m["type"].as_str() {
-        Some("video" | "voice" | "article") => 16. / 9.,
+        Some("video" | "article") => 16. / 9.,
+        Some("voice" | "game") => 1.,
         _ => 0.7,
     };
     let aspect = if m["type"] == "novel" {
@@ -786,6 +800,20 @@ pub(super) fn build_work_card(
     work_card_with_title(shell, manifest, item, w, h, list, covers).0
 }
 
+pub(super) struct CardFrame {
+    frame: gtk::Widget,
+    title: gtk::Label,
+    meta: gtk::Label,
+}
+
+impl CardFrame {
+    pub(super) fn resize(&self, (width, height): (i32, i32)) {
+        self.frame.set_size_request(width, height);
+        self.title.set_max_width_chars(width / 10);
+        self.meta.set_max_width_chars(width / 10);
+    }
+}
+
 pub(super) fn work_card_with_title(
     shell: &Rc<Shell>,
     manifest: &Rc<Value>,
@@ -794,11 +822,35 @@ pub(super) fn work_card_with_title(
     h: i32,
     list: bool,
     covers: &Covers,
-) -> (gtk::Button, gtk::Label) {
-    let inner = if list { row(10) } else { column(6) };
+) -> (gtk::Button, gtk::Label, Option<CardFrame>) {
     let cover = string(item, "cover");
+    let kind = item["mediaKind"].as_str().filter(|k| !k.is_empty())
+        .or_else(|| manifest["type"].as_str()).unwrap_or_default();
+    let voice = kind == "voice" || manifest["category"] == "asmr";
+    let compact = voice && cover.is_empty() && !list;
+    let book = !list && cover.is_empty() && (kind == "novel" || manifest["category"] == "novel")
+        && item["coverBlurred"] != true && !shell.app.pref_bool("blurCovers");
+    let inner = if list || compact { row(10) } else { column(6) };
+    let title = covers::text(&string(item, "title"), if book { 4 } else if kind == "game" { 3 } else { 2 });
+    let mut author = covers::author(item);
+    if compact {
+        if let Some(duration) = item["duration"].as_str().filter(|s| !s.is_empty()) {
+            if !author.is_empty() {
+                author.push_str(" · ");
+            }
+            author.push_str(duration);
+        }
+    }
+    let meta = covers::text(&author, 2);
+    meta.add_css_class("park-card-meta");
+    title.add_css_class("park-card-title");
+    title.set_max_width_chars(if list { 72 } else if compact { 21 } else { w / 10 });
+    meta.set_max_width_chars(if list { 72 } else if compact { 21 } else { w / 10 });
     if !cover.is_empty() && !shell.app.data_saving() {
         let picture = gtk::Picture::new();
+        if item["coverBlurred"] == true {
+            picture.add_css_class("park-source-blurred");
+        }
         picture.set_content_fit(gtk::ContentFit::Contain);
         picture.set_can_shrink(true);
         // The decoded image's natural size must not change the FlowBox column count.
@@ -809,27 +861,36 @@ pub(super) fn work_card_with_title(
         frame.add_overlay(&picture);
         inner.append(&frame);
         covers.borrow_mut().push_back((picture, cover, None));
+    } else if book {
+        inner.append(&covers::jacket(&string(manifest, "key"), &string(item, "id"), w, h, &title, &meta));
+    } else if compact {
+        inner.append(&make_cover_placeholder(48, 48, "asmr", kind));
+        inner.set_size_request(248, 76);
     } else if !list {
-        inner.append(&make_cover_placeholder(
-            w,
-            h,
-            &string(manifest, "category"),
-            &string(manifest, "type"),
-        ));
+        inner.append(&make_cover_placeholder(w, h, &string(manifest, "category"), kind));
     }
-    let title = label(&string(item, "title"));
-    title.set_lines(2);
-    title.add_css_class("park-card-title");
-    title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-    title.set_max_width_chars(if list { 72 } else { w / 10 });
-    if !list {
-        title.set_valign(gtk::Align::Start);
-        title.set_size_request(-1, 38);
-        title.set_yalign(0.0);
-    }
-    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    if manifest["category"] != "live" {
-        inner.append(&title);
+    // Keep a handle to the frame so resizing a shelf never reloads its images.
+    let frame = if list || compact {
+        None
+    } else {
+        inner.first_child().map(|frame| CardFrame {
+            frame,
+            title: title.clone(),
+            meta: meta.clone(),
+        })
+    };
+    if !book && manifest["category"] != "live" {
+        let copy = column(4);
+        copy.set_valign(if compact || list { gtk::Align::Center } else { gtk::Align::Start });
+        if !list && !compact {
+            title.set_size_request(-1, 38);
+            title.set_yalign(0.0);
+        }
+        copy.append(&title);
+        if !author.is_empty() && (voice || matches!(kind, "game" | "novel")) {
+            copy.append(&meta);
+        }
+        inner.append(&copy);
     }
     let b = gtk::Button::new();
     b.update_property(&[gtk::accessible::Property::Label(&string(item, "title"))]);
@@ -856,7 +917,7 @@ pub(super) fn work_card_with_title(
             }
         })),
     );
-    (b, title)
+    (b, title, frame)
 }
 pub(super) fn cards(
     shell: Rc<Shell>,
@@ -939,13 +1000,14 @@ pub(super) fn next_cover_tracked(
     };
     let loader = images.clone();
     let key = address.clone();
+    let obscure = blur || picture.has_css_class("park-source-blurred");
     scope.clone().run(
         move |r| {
             reader::Pixels::decode_cover(
                 loader.load(address, r).map_err(source_error)?,
                 true,
                 region,
-                blur,
+                obscure,
             )
         },
         move |result| {

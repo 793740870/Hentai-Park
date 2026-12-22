@@ -895,6 +895,8 @@ public struct FavoriteCardInfo: Decodable, Sendable {
     public let added, updated, unread: Int64
     public let downloaded, oneShot: Bool
     public let cover: String?
+    public let author: String?
+    public let coverBlurred: Bool?
 }
 
 // The same actor that changes the privacy epoch performs the final check and synchronous disk write.

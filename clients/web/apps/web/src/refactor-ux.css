@@ -1368,6 +1368,23 @@
     flex: 0 0 272px;
   }
 
+  /* Cap the existing flex basis. Leave room for navigation, the site heading and caption. */
+  @media (orientation: landscape) {
+    .source-shelves .shelf-track {
+      --shelf-caption: 4.5rem;
+      --shelf-min: 6.5rem;
+      --shelf-height: calc(100dvh - 10rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--shelf-caption));
+    }
+    .source-shelves .shelf-landscape { --shelf-min: 9.5rem; }
+    .source-shelves .shelf-square { --shelf-min: 7.5rem; }
+    .source-shelves .shelf-game { --shelf-caption: 6.25rem; }
+    .source-shelves .shelf-novel:not(:has(.browse-cover-card:not(.with-jacket))) { --shelf-caption: 3.25rem; }
+    .source-shelves .home-skeleton-strip.shelf-novel { --shelf-caption: 3.25rem; }
+    .source-shelves .shelf-track .shelf-item:not(:has(> .audio-summary)) {
+      max-inline-size: max(var(--shelf-min), calc(var(--shelf-height) * var(--shelf-aspect)));
+    }
+  }
+
   @media (max-width: 599px) {
     .shelf-track.shelf-portrait .shelf-item {
       flex: 0 0 clamp(104px, 33vw, 144px);
