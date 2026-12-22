@@ -23,6 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) use collections::searchable;
 pub use reader::{offline_novel, offline_reader};
 
 type UiResult<T> = Result<T, &'static str>;

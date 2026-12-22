@@ -2183,5 +2183,11 @@
   "回滚到此处？": "Roll back to here?",
   "保留此条消息，删除后续消息。若要保留原对话，请选择从此处分支。": "Keep this message and delete later messages. To preserve the original conversation, choose Branch from here.",
   "回滚到此处": "Roll back to here",
-  "卸载所选第三方站点？": "Uninstall the selected third-party sites?"
+  "卸载所选第三方站点？": "Uninstall the selected third-party sites?",
+  "选择要安装的站点": "Choose sites to install",
+  "新站点默认全选，安装后启用。": "All new sites are selected by default and enabled after installation.",
+  "仅选当前结果": "Select only these results",
+  "搜索站点": "Search site",
+  "没有找到": "Nothing found",
+  "已安装": "Installed"
 }

@@ -2183,5 +2183,11 @@
   "回滚到此处？": "¿Volver a este punto?",
   "保留此条消息，删除后续消息。若要保留原对话，请选择从此处分支。": "Conservar este mensaje y eliminar los posteriores. Para conservar la conversación original, elige Crear rama desde aquí.",
   "回滚到此处": "Volver a este punto",
-  "卸载所选第三方站点？": "¿Desinstalar los sitios de terceros seleccionados?"
+  "卸载所选第三方站点？": "¿Desinstalar los sitios de terceros seleccionados?",
+  "选择要安装的站点": "Elige los sitios que quieres instalar",
+  "新站点默认全选，安装后启用。": "Todos los sitios nuevos se seleccionan de forma predeterminada y se activan al instalarlos.",
+  "仅选当前结果": "Seleccionar solo estos resultados",
+  "搜索站点": "Sitio de búsqueda",
+  "没有找到": "No se encontró nada",
+  "已安装": "Instalado"
 }

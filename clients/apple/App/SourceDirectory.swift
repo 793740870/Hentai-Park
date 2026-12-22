@@ -386,6 +386,43 @@ enum InstalledSources {
   }
 }
 
+private struct SiteListFilter: Equatable {
+  var query = ""
+  var category = ""
+  var active: Bool { !query.isEmpty || !category.isEmpty }
+
+  func matches(_ id: String, _ name: String, _ summary: String, _ domain: String, tr: (String) -> String) -> Bool {
+    guard category.isEmpty || category == domain else { return false }
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let title = tr(appleCategoryOptions.first { $0.id == domain }?.label ?? domain)
+    return term.isEmpty || [id, name, summary, domain, title].contains { $0.localizedCaseInsensitiveContains(term) }
+  }
+}
+
+private struct SiteFilterBar: View {
+  @Binding var filter: SiteListFilter
+  let categories: [String]
+  let tr: (String) -> String
+  var body: some View {
+    HStack {
+      TextField(tr("搜索站点"), text: $filter.query).textFieldStyle(.roundedBorder)
+      Menu {
+        Button(tr("全部分类")) { filter.category = "" }
+        ForEach(Set(categories).sorted(), id: \.self) { id in
+          Button(tr(appleCategoryOptions.first { $0.id == id }?.label ?? id)) { filter.category = id }
+        }
+      } label: {
+        Text(filter.category.isEmpty ? tr("全部分类") :
+          tr(appleCategoryOptions.first { $0.id == filter.category }?.label ?? filter.category))
+      }
+      if filter.active {
+        Button { filter = SiteListFilter() } label: { Image(systemName: "xmark.circle.fill") }
+          .accessibilityLabel(Text(tr("清除筛选")))
+      }
+    }.buttonStyle(.borderless)
+  }
+}
+
 @MainActor struct SiteOrderView: View {
   @EnvironmentObject private var displayOrder: SiteDisplayOrder
   let session: ProgressSession
@@ -413,7 +450,15 @@ enum InstalledSources {
   @State private var autoCheck = false
   @State private var pendingUpdate: ProgressSession.SiteUpdate?
 
-  private var chosen: [ProgressSession.ManagedSite] { rows.filter { selected.contains($0.id) } }
+  @State private var filter = SiteListFilter()
+  @State private var importFilter = SiteListFilter()
+  @State private var selection = Set<Int>()
+  @State private var queue: [Int] = []
+
+  private var visible: [ProgressSession.ManagedSite] {
+    rows.filter { filter.matches($0.id, $0.name, $0.summary, $0.category, tr: tr) }
+  }
+  private var chosen: [ProgressSession.ManagedSite] { visible.filter { selected.contains($0.id) } }
   private var removable: [ProgressSession.ManagedSite] { chosen.filter(\.thirdParty) }
   private var linkKeys: [String] { repository.filter { $0.linkVersion != nil }.compactMap(\.key) }
 
@@ -441,8 +486,8 @@ enum InstalledSources {
         if selecting {
           Button(tr("取消")) { selecting = false; selected.removeAll() }
             .buttonStyle(ParkGlassPillButtonStyle())
-          Button(tr(selected.count == rows.count ? "取消全选" : "全选")) {
-            selected = selected.count == rows.count ? [] : Set(rows.map(\.id))
+          Button(tr(selected.count == visible.count ? "取消全选" : "全选")) {
+            selected = selected.count == visible.count ? [] : Set(visible.map(\.id))
           }
             .buttonStyle(ParkGlassPillButtonStyle())
           Menu {
@@ -467,7 +512,7 @@ enum InstalledSources {
             Label(tr("批量操作"), systemImage: "checklist")
           }
           .buttonStyle(ParkGlassPillButtonStyle())
-          .disabled(rows.isEmpty)
+          .disabled(visible.isEmpty)
 
           Button { Task { await checkUpdates() } } label: {
             Label(tr("检查更新"), systemImage: "arrow.triangle.2.circlepath")
@@ -515,6 +560,76 @@ enum InstalledSources {
     }
   }
 
+  private func newSites(_ sites: [ProgressSession.RepositorySite]) -> Set<Int> {
+    let installed = Set(rows.map(\.id))
+    return Set(sites.indices.filter { !installed.contains(sites[$0].key ?? "") })
+  }
+
+  private func previewNext() async {
+    guard let index = queue.first, repository.indices.contains(index) else { return }
+    busy = true
+    defer { busy = false }
+    do {
+      review = try await session.previewSite(library, site: repository[index])
+      failed = false
+    } catch { failed = true }
+  }
+
+  private func choice(_ title: String, checked: Bool, change: @escaping () -> Void) -> some View {
+    Button(action: change) {
+      Label(title, systemImage: checked ? "checkmark.square.fill" : "square")
+    }
+    .buttonStyle(.borderless)
+    .accessibilityAddTraits(checked ? .isSelected : [])
+  }
+
+  @ViewBuilder private var siteChoices: some View {
+    let available = newSites(repository)
+    let shown = repository.indices.filter { index in
+      let item = repository[index]
+      return importFilter.matches(item.key ?? "", item.name, item.description ?? "", item.category ?? "other", tr: tr)
+    }
+    let only = available.intersection(shown)
+    let all = available.isEmpty ? !selection.isEmpty : available.isSubset(of: selection)
+    let installed = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.thirdParty) })
+    Text(tr("新站点默认全选，安装后启用。")).font(.caption)
+    SiteFilterBar(filter: $importFilter, categories: repository.map { $0.category ?? "other" }, tr: tr)
+    HStack {
+      choice(tr("全选"), checked: all) {
+        if all { selection.removeAll() } else { selection.formUnion(available) }
+      }.disabled(available.isEmpty && selection.isEmpty)
+      Spacer()
+      Text(tr("已选 {count}").replacingOccurrences(of: "{count}", with: String(selection.count)))
+    }
+    if importFilter.active {
+      Button(tr("仅选当前结果") + " (\(only.count))") { selection = only }.disabled(only.isEmpty)
+    }
+    HStack {
+      Button(tr("取消")) { repository = []; queue = [] }
+      Spacer()
+      Button(tr("安装")) {
+        queue = selection.sorted()
+        Task { await previewNext() }
+      }.disabled(selection.isEmpty)
+    }.buttonStyle(.borderless)
+    if shown.isEmpty { Text(tr("没有找到")).foregroundStyle(.secondary) }
+    ForEach(shown, id: \.self) { index in
+      let site = repository[index]
+      let existing = installed[site.key ?? ""]
+      VStack(alignment: .leading, spacing: 2) {
+        choice(site.name.isEmpty ? site.key ?? site.url : site.name, checked: selection.contains(index)) {
+          if !selection.insert(index).inserted { selection.remove(index) }
+        }.disabled(existing == false)
+        if existing != nil { Text(tr("已安装")).font(.caption) }
+        let meta = repositoryMetadata(category: site.category, type: site.type, version: site.version)
+        if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.secondary) }
+        if let summary = site.description, !summary.isEmpty {
+          Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        }
+      }
+    }
+  }
+
   @ViewBuilder private var updateList: some View {
     ForEach(updates) { item in
       Button { pendingUpdate = item } label: {
@@ -533,9 +648,9 @@ enum InstalledSources {
           Label(tr("添加站点"), systemImage: "plus")
         }
         .buttonStyle(ParkPrimaryPillButtonStyle())
-        .disabled(measuring || selecting)
+        .disabled(measuring || selecting || !repository.isEmpty)
       }
-      actions.disabled(measuring)
+      if repository.isEmpty { actions.disabled(measuring) }
       if failed { Button(tr("重试")) { Task { await update {} } }.buttonStyle(ParkGlassPillButtonStyle()).padding(.horizontal) }
       if busy { ProgressView().padding(.horizontal) }
       List {
@@ -547,11 +662,11 @@ enum InstalledSources {
             } }
           }))
           .disabled(measuring)
-          if !updates.isEmpty { Section(header: Text(tr("确认前请核对插件来源和版本。"))) { updateList } }
+          if repository.isEmpty && !updates.isEmpty { Section(header: Text(tr("确认前请核对插件来源和版本。"))) { updateList } }
           if !repository.isEmpty {
-            Section(header: Text(tr("添加站点"))) {
-              if !linkKeys.isEmpty, let url = repository.first?.repositoryUrl {
-                Text(linkKeys.joined(separator: " · ")).font(.caption)
+            Section(header: Text(tr("选择要安装的站点"))) {
+              if !importFilter.active, !linkKeys.isEmpty, let url = repository.first?.repositoryUrl {
+                Text(linkKeys.joined(separator: " · ")).font(.caption).lineLimit(2)
                 Button(tr("关联已安装站点并检查更新")) {
                   Task {
                     await update {
@@ -562,60 +677,54 @@ enum InstalledSources {
                   }
                 }
               }
-              ForEach(repository) { site in
-                Button {
-                  Task { await update { review = try await session.previewSite(library, site: site) } }
-                } label: {
-                  VStack(alignment: .leading, spacing: 2) {
-                    Text(site.name)
-                    let meta = repositoryMetadata(category: site.category, type: site.type, version: site.version)
-                    if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.secondary) }
-                    if let summary = site.description, !summary.isEmpty {
-                      Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                    }
+              siteChoices
+            }
+          }
+        }
+        if repository.isEmpty {
+          SiteFilterBar(filter: $filter, categories: rows.map(\.category), tr: tr)
+            .onChange(of: filter) { _ in selected.removeAll() }
+          let results = visible
+          if filter.active {
+            Text(results.isEmpty ? tr("没有找到") : "\(results.count) / \(rows.count)").font(.caption)
+          }
+          ForEach(Array(results.enumerated()), id: \.element.id) { index, row in
+            if selecting {
+              Toggle(row.name, isOn: Binding(get: { selected.contains(row.id) }, set: { value in
+                if value { selected.insert(row.id) } else { selected.remove(row.id) }
+              }))
+            } else {
+            HStack(spacing: 10) {
+              ParkSiteBadge(name: row.name, size: 28)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(row.name).font(.body.weight(.medium)).lineLimit(1)
+                HStack(spacing: 6) {
+                  if let elapsed = displayOrder.elapsed[row.id] {
+                    Text("\(Int((elapsed * 1000).rounded())) ms").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                   }
+                  if !row.enabled { Text(tr("未启用")).font(.caption).foregroundStyle(.secondary) }
                 }
               }
-              Button(tr("取消")) { repository = [] }
+              Spacer()
+              Button { editingSite = row } label: { Image(systemName: "gearshape") }
+                .accessibilityLabel(Text(tr("站点设置") + " " + row.name))
+                .accessibilityIdentifier("managed-options:" + row.id)
+              Toggle(tr("启用"), isOn: Binding(get: { row.enabled }, set: { enabled in
+                Task { await update {
+                  try await session.setSiteEnabled(library, key: row.id, enabled: enabled)
+                  displayOrder.clear()
+                  NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
+                } }
+              })).labelsHidden().accessibilityLabel(tr("启用") + " " + row.name)
+                .accessibilityIdentifier("site-enabled:" + row.id)
+              Button { move(index, -1) } label: { Image(systemName: "arrow.up") }
+                .accessibilityLabel(Text(tr("上移") + " " + row.name)).disabled(index == 0)
+              Button { move(index, 1) } label: { Image(systemName: "arrow.down") }
+                .accessibilityLabel(Text(tr("下移") + " " + row.name)).disabled(index + 1 == results.count)
+                .accessibilityIdentifier("site-down:" + row.id)
+            }.buttonStyle(.borderless).disabled(measuring)
             }
-          }
-        }
-        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-        if selecting {
-          Toggle(row.name, isOn: Binding(get: { selected.contains(row.id) }, set: { value in
-            if value { selected.insert(row.id) } else { selected.remove(row.id) }
-          }))
-        } else {
-        HStack(spacing: 10) {
-          ParkSiteBadge(name: row.name, size: 28)
-          VStack(alignment: .leading, spacing: 2) {
-            Text(row.name).font(.body.weight(.medium)).lineLimit(1)
-            HStack(spacing: 6) {
-              if let elapsed = displayOrder.elapsed[row.id] {
-                Text("\(Int((elapsed * 1000).rounded())) ms").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-              }
-              if !row.enabled { Text(tr("未启用")).font(.caption).foregroundStyle(.secondary) }
             }
-          }
-          Spacer()
-          Button { editingSite = row } label: { Image(systemName: "gearshape") }
-            .accessibilityLabel(Text(tr("站点设置") + " " + row.name))
-            .accessibilityIdentifier("managed-options:" + row.id)
-          Toggle(tr("启用"), isOn: Binding(get: { row.enabled }, set: { enabled in
-            Task { await update {
-              try await session.setSiteEnabled(library, key: row.id, enabled: enabled)
-              displayOrder.clear()
-              NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
-            } }
-          })).labelsHidden().accessibilityLabel(tr("启用") + " " + row.name)
-            .accessibilityIdentifier("site-enabled:" + row.id)
-          Button { move(index, -1) } label: { Image(systemName: "arrow.up") }
-            .accessibilityLabel(Text(tr("上移") + " " + row.name)).disabled(index == 0)
-          Button { move(index, 1) } label: { Image(systemName: "arrow.down") }
-            .accessibilityLabel(Text(tr("下移") + " " + row.name)).disabled(index + 1 == rows.count)
-            .accessibilityIdentifier("site-down:" + row.id)
-        }.buttonStyle(.borderless).disabled(measuring)
-        }
         }
       }
       .parkPageSurface()
@@ -644,18 +753,31 @@ enum InstalledSources {
         Task { await update {
           repository = try await session.repositorySites(library, address: url)
           if repository.isEmpty { throw CocoaError(.fileReadCorruptFile) }
-        } }
+        }
+          if failed { repository = []; return }
+          importFilter = SiteListFilter()
+          selection = newSites(repository)
+          queue = []
+        }
       }
     }
     .alert(tr("安装"), isPresented: Binding(get: { review != nil }, set: { if !$0 { review = nil } }),
            presenting: review) { item in
-      Button(tr("取消"), role: .cancel) {}
+      Button(tr("取消"), role: .cancel) { queue = [] }
       Button(tr("安装")) {
-        Task { await update {
-          try await session.installSite(library, review: item)
-          repository = []
-          changed()
-        } }
+        Task {
+          await update {
+            try await session.installSite(library, review: item)
+            if let index = queue.first {
+              selection.remove(index)
+              selection = selection.filter { repository[$0].key != item.id }
+              queue.removeAll { !selection.contains($0) }
+            }
+            if selection.isEmpty { repository = [] }
+            changed()
+          }
+          if !failed { await previewNext() }
+        }
       }
     } message: { item in
       Text(reviewMessage(item))
@@ -730,6 +852,7 @@ enum InstalledSources {
   }
 
   private func move(_ index: Int, _ offset: Int) {
+    let rows = visible
     guard rows.indices.contains(index + offset) else { return }
     let key = rows[index].id, anchor = rows[index + offset].id
     Task { await update {

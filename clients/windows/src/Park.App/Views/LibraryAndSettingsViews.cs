@@ -801,18 +801,19 @@ public static partial class LibraryAndSettingsViews
             Visibility = Visibility.Collapsed,
         };
 
-        var filterBox = new TextBox { PlaceholderText = L.Tr("搜索") };
+        var filters = new SiteFilters();
         var listContainer = new StackPanel { Spacing = 12 };
 
         void RebuildList()
         {
             listContainer.Children.Clear();
-            var q = filterBox.Text?.Trim() ?? string.Empty;
-            var sources = AppHost.Instance.Sources.AllSources
-                .Where(s => string.IsNullOrEmpty(q) ||
-                            s.Manifest.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                            s.Key.Contains(q, StringComparison.OrdinalIgnoreCase))
-                .ToList();
+            var all = AppHost.Instance.Sources.AllSources;
+            filters.Categories(all.Select(site => site.Manifest.Category));
+            var sources = all.Where(filters.Matches).ToList();
+            if (sources.Count == 0) {
+                listContainer.Children.Add(new TextBlock { Text = L.Tr("没有找到") });
+                return;
+            }
 
             var rows = sources.Select(s =>
             {
@@ -881,7 +882,7 @@ public static partial class LibraryAndSettingsViews
                 return (UIElement)g;
             });
 
-            listContainer.Children.Add(ParkKit.RowGroupCard($"{sources.Count}", rows));
+            listContainer.Children.Add(ParkKit.RowGroupCard($"{sources.Count} / {all.Count}", rows));
         }
 
         CancellationTokenSource? probe = null;
@@ -915,7 +916,7 @@ public static partial class LibraryAndSettingsViews
         });
         probeTools.Children.Add(resetOrderBtn);
 
-        filterBox.TextChanged += (_, _) => RebuildList();
+        filters.Changed += RebuildList;
         stack.Unloaded += (_, _) => probe?.Cancel();
 
         var orderTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -1005,10 +1006,10 @@ public static partial class LibraryAndSettingsViews
         stack.SizeChanged += (_, _) => ArrangeTools();
         stack.Children.Add(header);
         stack.Children.Add(orderTools);
-        stack.Children.Add(RepositoryActions(statusBanner, RebuildList));
+        stack.Children.Add(RepositoryActions(statusBanner, RebuildList, filters));
         stack.Children.Add(domainTools);
         stack.Children.Add(statusBanner);
-        stack.Children.Add(filterBox);
+        stack.Children.Add(filters.Bar);
         stack.Children.Add(listContainer);
         RebuildList();
         return new ScrollViewer

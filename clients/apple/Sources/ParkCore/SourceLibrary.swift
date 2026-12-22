@@ -697,6 +697,7 @@ extension ProgressSession {
     public let name: String
     public let enabled: Bool
     public let thirdParty: Bool
+    public let category, summary: String
     fileprivate let record: String
   }
 
@@ -707,19 +708,17 @@ extension ProgressSession {
       let json = try service.pluginRegistry(request: request)
       guard let registry = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
             let rows = registry["sources"] as? [[String: Any]] else { throw SiteReadError.malformed }
-      var names = Dictionary(uniqueKeysWithValues: try library.bundledSites())
-      let available = try service.discoverySources(request: request)
-      if let items = try JSONSerialization.jsonObject(with: Data(available.utf8)) as? [[String: Any]] {
-        for item in items {
-          if let key = item["key"] as? String, let name = item["name"] as? String { names[key] = name }
-        }
-      }
+      let names = Dictionary(uniqueKeysWithValues: try library.bundledSites())
+      struct Details: Decodable { let name, category, description: String? }
       return try rows.sorted { ($0["order"] as? Int ?? 0) < ($1["order"] as? Int ?? 0) }.map { row in
         guard let key = row["key"] as? String else { throw SiteReadError.malformed }
         let origin = row["origin"] as? String ?? "builtin"
         let data = try JSONSerialization.data(withJSONObject: row)
-        return ManagedSite(id: key, name: names[key] ?? key, enabled: row["enabled"] as? Bool ?? true,
+        let details = try? JSONDecoder().decode(Details.self, from: Data(service.pluginDescription(key: key, request: request).utf8))
+        return ManagedSite(id: key, name: details?.name ?? names[key] ?? key, enabled: row["enabled"] as? Bool ?? true,
                            thirdParty: origin != "official" && origin != "builtin",
+                           category: details?.category ?? row["categoryOverride"] as? String ?? "other",
+                           summary: details?.description ?? "",
                            record: String(decoding: data, as: UTF8.self))
       }
     }
