@@ -330,19 +330,17 @@ Park.register({
       if (String(s.id) !== id) throw Park.error('PARSE', 'AI短剧详情解析失败');
       const title = String(s.name || s.nameZh || '').trim();
       const cover = this.absolute(s.coverImageUrl || s.cover || '');
-      const rawEps = Array.isArray(loader.episodes) ? loader.episodes : [];
+      if (!Array.isArray(loader.episodes)) throw Park.error('PARSE', 'AI短剧详情解析失败');
       const chapters = [], seen = new Set();
-      rawEps.forEach((ep, idx) => {
-        if (!ep || typeof ep !== 'object') return;
-        const epId = String(ep.id || '');
-        if (!/^[a-z0-9]{10,40}$/.test(epId) || seen.has(epId)) return;
+      for (const ep of loader.episodes) {
+        const epId = String(ep?.id || ''), order = Number(ep?.episode);
+        if (!/^[a-z0-9]{10,40}$/.test(epId) || !Number.isSafeInteger(order) || order < 1 || seen.has(epId)) throw Park.error('PARSE', 'AI短剧详情解析失败');
         seen.add(epId);
-        const order = Number.isFinite(Number(ep.episode)) && Number(ep.episode) > 0 ? Number(ep.episode) : idx + 1;
-        const epTitle = Number.isFinite(Number(ep.episode)) && Number(ep.episode) > 0 ? `第${Number(ep.episode)}集` : String(ep.name || `第${order}集`).trim();
-        chapters.push({id: epId, title: epTitle, order});
-      });
+        chapters.push({id: epId, title: '第' + order + '集', order});
+      }
       chapters.sort((a, b) => a.order - b.order);
-      if (title && cover && chapters.length) {
+      if (!chapters.length || chapters.some((c, i) => c.order !== i + 1)) throw Park.error('PARSE', 'AI短剧详情解析失败');
+      if (title && cover) {
         const tags = [...new Set((Array.isArray(s.tags) ? s.tags : []).map(t => String(t || '').trim()).filter(Boolean))].map(name => ({name, keyword: name}));
         return {id, title, url: this.BASE + '/s/' + id, cover, coverAspect: 3 / 4, description: String(s.description || ''), tags: tags.length ? [{namespace: 'tag', label: '标签', tags}] : [], chapters: chapters.map(({id, title}) => ({id, title}))};
       }
