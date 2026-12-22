@@ -2289,5 +2289,7 @@
   "长按 {speed} 倍速，双击跳转 {seconds} 秒": "長按 {speed} 倍速，雙擊跳轉 {seconds} 秒",
   "快进 {seconds} 秒": "快轉 {seconds} 秒",
   "快退 {seconds} 秒": "倒轉 {seconds} 秒",
-  "{speed} 倍速播放中": "{speed} 倍速播放中"
+  "{speed} 倍速播放中": "{speed} 倍速播放中",
+  "展开全部标签": "展開全部標籤",
+  "收起标签": "收起標籤"
 }

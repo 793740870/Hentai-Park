@@ -712,7 +712,7 @@ node tools/publish_sources.mjs --commit '<SHA>' --channel metadata --output '<�
 
 `comments` を実装すると `capabilities.comments` が自動的に公開されます。`resolveContentLink` と `searchLink` も同名の能力を公開します。検証済みの読み取りだけを宣言してください。コメントや返信の投稿、評価、通報操作は含みません。
 
-公式コメント実装には Reddit、myfans、Fansly、GalgameX、XVideos、Pornhub Shorties、PicACG、SpankBang、X / Twitter、Telegram が含まれます。閲覧範囲は元サイトの権限に従います。X / Twitter と Telegram はログインが必要で、Telegram はディスカッションが有効な投稿に対応します。直接表示できない添付には正確な元コメントへのリンクを残します。
+公式コメント実装には Reddit、MRDS、myfans、Fansly、GalgameX、XVideos、Pornhub Shorties、PicACG、SpankBang、X / Twitter、Telegram が含まれます。閲覧範囲は元サイトの権限に従います。X / Twitter と Telegram はログインが必要で、Telegram はディスカッションが有効な投稿に対応します。直接表示できない添付には正確な元コメントへのリンクを残します。
 
 ```js
 // WorkItem / WorkDetail / SubscriptionPost: { ..., commentsAvailable?: boolean }
