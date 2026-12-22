@@ -370,16 +370,21 @@ private fun ComicChapterContent(
 
     // Direction-aware concurrent preloader (keeps in-flight jobs still inside window!)
     val activePreloads = remember(pages, prefs.crop) { mutableMapOf<Int, Pair<Request, Job>>() }
+    // 预加载窗口持有请求。移出窗口时先取消，等任务不再使用原生句柄后再释放。
+    fun removePreload(index: Int) {
+        val (req, job) = activePreloads.remove(index) ?: return
+        req.cancel()
+        job.cancel()
+        job.invokeOnCompletion { req.close() }
+    }
     DisposableEffect(pages, prefs.crop) {
         onDispose {
-            activePreloads.values.forEach { (r, j) -> r.cancel(); j.cancel(); j.invokeOnCompletion { r.close() } }
-            activePreloads.clear()
+            activePreloads.keys.toList().forEach(::removePreload)
         }
     }
     LaunchedEffect(pages, page, lastDirection, prefs.preloadPages, prefs.crop, count) {
         val current = pages ?: return@LaunchedEffect
         val window = prefs.preloadPages
-        if (count <= 0 || window <= 0) return@LaunchedEffect
         val dir = if (lastDirection >= 0) 1 else -1
         val wanted = buildSet {
             for (step in 1..window) {
@@ -387,10 +392,7 @@ private fun ComicChapterContent(
                 if (idx in 0 until count) add(idx)
             }
         }
-        val toRemove = activePreloads.keys - wanted
-        for (old in toRemove) {
-            activePreloads.remove(old)?.let { (r, j) -> r.cancel(); j.cancel(); j.invokeOnCompletion { r.close() } }
-        }
+        (activePreloads.keys - wanted).forEach(::removePreload)
         val cropped = prefs.crop
         for (idx in wanted) {
             if (idx in activePreloads || pageCache.get(idx, cropped) != null) continue
@@ -406,8 +408,6 @@ private fun ComicChapterContent(
                     }
                 } catch (_: Exception) {
                     // 单个预加载失败不影响其他页面
-                } finally {
-                    req.close()
                 }
             }
             activePreloads[idx] = req to job

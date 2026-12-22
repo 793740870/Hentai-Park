@@ -20,6 +20,7 @@
 
 ### 修复
 
+- 修复 Android 漫画预加载完成后翻页或退出阅读时可能闪退的问题。
 - 修复 Android 音声开始播放后进度可能不更新的问题。
 - 修复 Windows 在收到较早的阅读进度时可能无法继续写入书库的问题，并改进收藏和历史的媒体类型识别。
 - 修复 Windows 切换分区后筛选范围和选中状态不一致的问题。
@@ -51,6 +52,7 @@
 
 ### Fixes
 
+- Fixed a crash on Android when turning pages or leaving the comic reader after pages finished preloading.
 - Fixed an issue on Android where audio progress could stop updating after playback started.
 - Fixed a Windows issue where an older progress update could block subsequent library writes. Favorites and history now identify media types more reliably.
 - Fixed inconsistent filters and selection when switching sections in Windows.
