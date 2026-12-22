@@ -293,9 +293,11 @@ export function registerDataRoutes(router: FastifyInstance, options: { db: Datab
           .header('content-disposition', attachmentName(baseName + '.' + ext))
           .send(createReadStream(single.path));
       }
-      // Multiple raw files (e.g. HLS or image folder) -> archive as .zip
+      // Multiple raw files (e.g. HLS, article bundle, or image folder) -> archive as .zip
       const manifest = verifiedPaths.find(file => file.meta.kind === 'manifest');
+      const hlsKinds = new Set(['manifest', 'child-manifest', 'segment', 'key']);
       const names = new Set<string>();
+      const extraBuffers: Array<{ name: string; buf: Buffer }> = [];
       checkRawZipBudget(verifiedPaths.map(f => f.bytesCount));
       async function openVerified(f: typeof verifiedPaths[number]) {
         const fd = await open(f.path, 'r');
@@ -308,17 +310,40 @@ export function registerDataRoutes(router: FastifyInstance, options: { db: Datab
       }
       const entries = [];
       for (const [idx, f] of verifiedPaths.entries()) {
+        const kind = String(f.meta.kind ?? '');
         let name: string;
-        if (manifest) name = relative(dirname(manifest.path), f.path).split(sep).join('/');
-        else {
+        if (manifest && hlsKinds.has(kind)) {
+          name = relative(dirname(manifest.path), f.path).split(sep).join('/');
+        } else {
           let ext = 'bin';
-          if (f.meta.kind === 'image') {
+          if (kind === 'image') {
             const fd = await openVerified(f);
             try {
               const head = Buffer.alloc(12);
               const { bytesRead } = await fd.read(head, 0, head.length, 0);
               ext = imageExtension(head.subarray(0, bytesRead));
             } finally { await fd.close(); }
+          } else if (kind === 'video') {
+            ext = typeof f.meta.format === 'string' && /^[a-z0-9]{1,8}$/i.test(f.meta.format) ? f.meta.format.toLowerCase() : 'mp4';
+          } else if (kind === 'audio') {
+            ext = typeof f.meta.format === 'string' && /^[a-z0-9]{1,8}$/i.test(f.meta.format) ? f.meta.format.toLowerCase() : 'mp3';
+          } else if (kind === 'subtitle') {
+            ext = typeof f.meta.format === 'string' && /^[a-z0-9]{1,8}$/i.test(f.meta.format) ? f.meta.format.toLowerCase() : 'vtt';
+          } else if (kind === 'script' || kind === 'text') {
+            ext = 'txt';
+          } else if (kind === 'article') {
+            try {
+              const rawArticle = JSON.parse(readFileSync(f.path, 'utf8')) as { title?: string; blocks?: Array<{ type?: string; text?: string }> };
+              const paragraphs = (rawArticle.blocks ?? [])
+                .filter((b) => b.type === 'text' && typeof b.text === 'string' && b.text.trim())
+                .map((b) => b.text!.trim());
+              if (paragraphs.length) {
+                const body = [rawArticle.title?.trim() || comicMeta.title || '', ...paragraphs].filter(Boolean).join('\n\n');
+                extraBuffers.push({ name: 'article.txt', buf: Buffer.from(body, 'utf8') });
+                continue;
+              }
+            } catch { /* fall through to json */ }
+            ext = 'json';
           }
           name = String(idx + 1).padStart(6, '0') + '.' + ext;
         }
@@ -329,6 +354,16 @@ export function registerDataRoutes(router: FastifyInstance, options: { db: Datab
           const fd = await openVerified(f);
           try { yield* fd.createReadStream({ autoClose:false }); } finally { await fd.close(); }
         } });
+      }
+      for (const extra of extraBuffers) {
+        if (!names.has(extra.name.toLowerCase())) {
+          names.add(extra.name.toLowerCase());
+          entries.push({
+            name: extra.name,
+            size: extra.buf.length,
+            chunks: async function* () { yield extra.buf; },
+          });
+        }
       }
       const archive = streamRawZip(entries);
       return reply.type('application/zip').header('content-length', archive.length)

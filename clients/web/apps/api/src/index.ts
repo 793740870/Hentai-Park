@@ -461,8 +461,83 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
           const rows=db.db.prepare(`SELECT * FROM works ${where.length?'WHERE '+where.join(' AND '):''} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...values,limit,offset) as Row[];
           return {items:presentWorks(request,visible(rows.map(mapWork))),page:{limit,nextCursor:nextCursor(offset,rows.length,limit)},requestId:request.id};
         });
-        router.get('/works/:source/:workId', async (request) => { const params = request.params as Query; const source = sourceKey(params.source); const workId = stringValue(params.workId, 'workId',512); if(catalog){const work=await catalog.detail(source,workId,signal(request),sessions.id(request),visible);return {...present(request,work),blocked:isBlocked(work),requestId:request.id};} const work=mapWork(ensureWork(db,source,workId));return {...present(request,work),blocked:isBlocked(work),requestId:request.id}; });
-        router.get('/works/:source/:workId/chapters',async(request)=>{const params=request.params as Query;const source=sourceKey(params.source);const workId=stringValue(params.workId,'workId',512);if(catalog&&!db.db.prepare('SELECT 1 FROM works WHERE source=? AND work_id=?').get(source,workId))await catalog.detail(source,workId,signal(request));const work=ensureWork(db,source,workId);if(catalog){const value=catalog.work(source,workId);if(value.voiceRoot&&typeof value.voiceRoot==='object'&&(value.voiceRoot as Row).type==='directory'){const query=queryObject(request);const limit=query.limit===undefined?50:integer(query.limit,'limit',1,200);return {...await catalog.voiceDirectory(source,workId,query.directoryId===undefined?undefined:stringValue(query.directoryId,'directoryId',512),query.cursor===undefined?undefined:stringValue(query.cursor,'cursor',256),limit,signal(request)),requestId:request.id};}if(!db.db.prepare('SELECT 1 FROM chapters WHERE source=? AND work_id=?').get(source,workId))await catalog.detail(source,workId,signal(request));}const {limit,offset}=pageArgs(request);const chapterFilter=JSON.parse(String(work.metadata_json??'{}')).presentation==='work'?" AND json_extract(node_metadata_json,'$.postMediaId') IS NULL AND COALESCE(json_extract(node_metadata_json,'$.postText'),0)<>1":'';const rows=db.db.prepare(`SELECT * FROM chapters WHERE source=? AND work_id=? AND ${listedChapter}`+chapterFilter+' ORDER BY sort,chapter_id LIMIT ? OFFSET ?').all(source,workId,limit,offset) as Row[];return {items:rows.map(row=>({source:row.source,workId:row.work_id,chapterId:row.chapter_id,title:row.title,sort:row.sort,readState:row.read_state,pageProgress:row.page_progress??null,videoPosition:row.video_position??null,duration:row.duration??null,progressUpdatedAt:row.progress_updated_at??null,version:row.version,...(row.node_type?{nodeType:row.node_type}:{})})),page:{limit,nextCursor:nextCursor(offset,rows.length,limit)},requestId:request.id};});
+        router.get('/works/:source/:workId', async (request) => {
+          const params = request.params as Query;
+          const source = sourceKey(params.source);
+          const workId = stringValue(params.workId, 'workId', 512);
+          if (catalog) {
+            try {
+              const work = await catalog.detail(source, workId, signal(request), sessions.id(request), visible);
+              return { ...present(request, work), blocked: isBlocked(work), requestId: request.id };
+            } catch (error) {
+              if (signal(request)?.aborted || (error instanceof HttpError && [401, 403, 404, 423].includes(error.statusCode))) throw error;
+              const stored = db.db.prepare('SELECT 1 FROM works WHERE source=? AND work_id=?').get(source, workId);
+              if (!stored) throw error;
+              const fallback = catalog.work(source, workId);
+              return { ...present(request, fallback), blocked: isBlocked(fallback), offline: true, requestId: request.id };
+            }
+          }
+          const work = mapWork(ensureWork(db, source, workId));
+          return { ...present(request, work), blocked: isBlocked(work), requestId: request.id };
+        });
+        router.get('/works/:source/:workId/chapters', async (request) => {
+          const params = request.params as Query;
+          const source = sourceKey(params.source);
+          const workId = stringValue(params.workId, 'workId', 512);
+          if (catalog && !db.db.prepare('SELECT 1 FROM works WHERE source=? AND work_id=?').get(source, workId)) {
+            await catalog.detail(source, workId, signal(request));
+          }
+          const work = ensureWork(db, source, workId);
+          if (catalog) {
+            const value = catalog.work(source, workId);
+            if (value.voiceRoot && typeof value.voiceRoot === 'object' && (value.voiceRoot as Row).type === 'directory') {
+              const query = queryObject(request);
+              const limit = query.limit === undefined ? 50 : integer(query.limit, 'limit', 1, 200);
+              try {
+                return {
+                  ...await catalog.voiceDirectory(
+                    source,
+                    workId,
+                    query.directoryId === undefined ? undefined : stringValue(query.directoryId, 'directoryId', 512),
+                    query.cursor === undefined ? undefined : stringValue(query.cursor, 'cursor', 256),
+                    limit,
+                    signal(request),
+                  ),
+                  requestId: request.id,
+                };
+              } catch (error) {
+                if (signal(request)?.aborted || !db.db.prepare('SELECT 1 FROM chapters WHERE source=? AND work_id=?').get(source, workId)) {
+                  throw error;
+                }
+              }
+            } else if (!db.db.prepare('SELECT 1 FROM chapters WHERE source=? AND work_id=?').get(source, workId)) {
+              await catalog.detail(source, workId, signal(request));
+            }
+          }
+          const { limit, offset } = pageArgs(request);
+          const chapterFilter = JSON.parse(String(work.metadata_json ?? '{}')).presentation === 'work'
+            ? " AND json_extract(node_metadata_json,'$.postMediaId') IS NULL AND COALESCE(json_extract(node_metadata_json,'$.postText'),0)<>1"
+            : '';
+          const rows = db.db.prepare(`SELECT * FROM chapters WHERE source=? AND work_id=? AND ${listedChapter}` + chapterFilter + ' ORDER BY sort,chapter_id LIMIT ? OFFSET ?').all(source, workId, limit, offset) as Row[];
+          return {
+            items: rows.map(row => ({
+              source: row.source,
+              workId: row.work_id,
+              chapterId: row.chapter_id,
+              title: row.title,
+              sort: row.sort,
+              readState: row.read_state,
+              pageProgress: row.page_progress ?? null,
+              videoPosition: row.video_position ?? null,
+              duration: row.duration ?? null,
+              progressUpdatedAt: row.progress_updated_at ?? null,
+              version: row.version,
+              ...(row.node_type ? { nodeType: row.node_type } : {}),
+            })),
+            page: { limit, nextCursor: nextCursor(offset, rows.length, limit) },
+            requestId: request.id,
+          };
+        });
         router.post('/works/:source/:workId/chapters/read-state',(request,reply)=>{
           const params=request.params as Query,source=sourceKey(params.source),workId=stringValue(params.workId,'workId',512),body=bodyObject(request.body);
           if(body.readState!=='read'&&body.readState!=='unread')throw bad('readState is invalid');

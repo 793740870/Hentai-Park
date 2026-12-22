@@ -258,6 +258,11 @@ export function OfflinePage({ taskId }: { taskId: string }) {
               {t('刷新已下载页')}
             </button>
           ) : null}
+          {state.data && !state.data.incomplete ? (
+            <a className="secondary-link" href={api.downloadExportUrl(taskId, 'raw')} download>
+              {t('保存文件')}
+            </a>
+          ) : null}
           <a className="secondary-link navigation-link" href="/downloads">
             {t('下载')}
           </a>
