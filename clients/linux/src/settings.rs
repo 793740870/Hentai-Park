@@ -400,6 +400,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     ));
     note.set_wrap(true);
     network.append(&note);
+    let translation_note = gtk::Label::new(Some(&app.tr("内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。")));
+    translation_note.set_wrap(true);
+    network.append(&translation_note);
     // Save button handler (live in-place save, NO app force-quit!)
     {
         let (app, win, status, parent_weak) = (

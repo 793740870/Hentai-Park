@@ -267,7 +267,7 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                     SettingChoice(
                         prefs.tr("翻译服务"),
                         prefs.translateEngine,
-                        mapOf("google" to prefs.tr("谷歌翻译"), "custom" to prefs.tr("自定义 API")),
+                        mapOf("google" to prefs.tr("Google 翻译（微软备用）"), "custom" to prefs.tr("自定义 API")),
                         !saving,
                     ) { engine ->
                         save {

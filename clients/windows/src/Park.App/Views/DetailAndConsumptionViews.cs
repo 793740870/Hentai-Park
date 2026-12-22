@@ -1788,7 +1788,7 @@ public static class WorkDetailAndReadersViews
             {
                 if (!AppSettings.Instance.AutoTranslateContent &&
                     await new ContentDialog { XamlRoot = outer.XamlRoot, Title = L.Tr("双语对照"),
-                        Content = L.Tr("翻译时，所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词会发送给 Google 翻译。已命中当前语言词包的内容不发送；账号凭据、Cookie 和阅读记录不作为翻译数据发送。"),
+                        Content = L.Tr("内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。"),
                         PrimaryButtonText = L.Tr("确定"), CloseButtonText = L.Tr("取消") }.ShowAsync() != ContentDialogResult.Primary)
                 { bilingualItem.IsChecked = false; return; }
                 var translated = new List<string>();
