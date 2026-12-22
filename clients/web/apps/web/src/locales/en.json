@@ -2158,5 +2158,11 @@
   "这一章没有图片": "This chapter has no images",
   "选择漫画所在的父文件夹，每个子文件夹为一本漫画。": "Choose a parent folder with one comic per subfolder.",
   "重置": "Reset",
-  "隐藏预览内容": "Hide preview-only content"
+  "隐藏预览内容": "Hide preview-only content",
+  "跳转指定页": "Go to page",
+  "页码": "Page number",
+  "跳转": "Go",
+  "批量操作": "Bulk actions",
+  "置底": "Move to bottom",
+  "卸载所选第三方站点？": "Uninstall the selected third-party sites?"
 }

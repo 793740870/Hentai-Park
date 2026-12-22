@@ -34,6 +34,8 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
             common: RefCell::new(json!({})),
             query: RefCell::new(String::new()),
             options: RefCell::new(json!({})),
+            jump: Cell::new(None),
+            jump_cursors: RefCell::default(),
             cursors: RefCell::new(vec![Value::Null]),
             out: column(6),
         });
@@ -287,6 +289,8 @@ struct Catalog {
     options: RefCell<Value>,
     preset: RefCell<Value>,
     common: RefCell<Value>,
+    jump: Cell<Option<usize>>,
+    jump_cursors: RefCell<Vec<Value>>,
     cursors: RefCell<Vec<Value>>,
     out: gtk::Box,
 }
@@ -367,6 +371,31 @@ impl Catalog {
     }
     fn add_filters(self: &Rc<Self>) {
         let bar = row(6);
+        let number = gtk::Entry::builder()
+            .width_chars(5)
+            .max_length(9)
+            .input_purpose(gtk::InputPurpose::Digits)
+            .placeholder_text(self.shell.tr("页码"))
+            .build();
+        let weak = Rc::downgrade(self);
+        let input = number.clone();
+        let go = button(&self.shell.tr("跳转指定页"), move || {
+            let Some(c) = weak.upgrade() else {
+                return;
+            };
+            let Some(target) = input.text().trim().parse::<usize>().ok().filter(|v| *v > 0) else {
+                input.grab_focus();
+                return;
+            };
+            if c.displayed.borrow().is_null() || c.loading_page.get().is_some() {
+                return;
+            }
+            c.jump.set(Some(target));
+            *c.jump_cursors.borrow_mut() = vec![Value::Null];
+            c.load(0);
+        });
+        bar.append(&number);
+        bar.append(&go);
         for (preview, title) in [(false, "显示已屏蔽内容"), (true, "隐藏预览内容")] {
             if preview && self.manifest["capabilities"]["previewContent"] != true {
                 continue;
@@ -432,6 +461,8 @@ impl Catalog {
     }
 
     fn enter_feed(self: &Rc<Self>) {
+        self.jump.set(None);
+        *self.displayed.borrow_mut() = Value::Null;
         self.page.scope.cancel();
         self.loaded.borrow_mut().clear();
         self.next.set(None);
@@ -467,6 +498,7 @@ impl Catalog {
         if self.shell.app.data_saving()
             || !self.shell.window.is_active()
             || !self.page.scroll.is_mapped()
+            || self.jump.get().is_some()
             || self.loading_page.get().is_some()
             || self.empty.get() >= 4
         {
@@ -482,20 +514,54 @@ impl Catalog {
         }
     }
     fn reload(self: &Rc<Self>) {
+        self.jump.set(None);
         *self.cursors.borrow_mut() = vec![Value::Null];
         self.load(0);
     }
+    fn add_cancel_jump(self: &Rc<Self>) {
+        if self.jump.get().is_none() {
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        self.footer.append(&button(&self.shell.tr("取消"), move || {
+            if let Some(c) = weak.upgrade() {
+                c.page.scope.cancel();
+                c.loading_page.set(None);
+                c.jump.set(None);
+                c.jump_cursors.borrow_mut().clear();
+                clear(&c.footer);
+                if let Some(index) = c.next.get() {
+                    c.add_next(index);
+                }
+            }
+        }));
+    }
+    fn add_next(self: &Rc<Self>, index: usize) {
+        let next = self.clone();
+        self.footer
+            .append(&button(&self.shell.tr("加载更多"), move || {
+                next.empty.set(0);
+                next.load(index);
+            }));
+    }
     fn load(self: &Rc<Self>, index: usize) {
         self.loading_page.set(Some(index));
-        self.next.set(None);
+        if self.jump.get().is_none() {
+            self.next.set(None);
+        }
         if index == 0 {
             self.page.scope.cancel();
         }
         loading(&self.footer, &self.shell.app);
+        self.add_cancel_jump();
         let query = self.query.borrow().clone();
         let key = string(&self.manifest, "key");
         let c = self.clone();
-        let cursor = self.cursors.borrow()[index].clone();
+        let cursor = if self.jump.get().is_some() {
+            self.jump_cursors.borrow()[index].clone()
+        } else {
+            self.cursors.borrow()[index].clone()
+        };
         let (method, args) = if query.is_empty() && !self.explicit_search {
             (
                 BrowseMethod::Feed,
@@ -508,7 +574,7 @@ impl Catalog {
             )
         };
         let same = self.displayed.borrow().eq(&args);
-        if index == 0 && !same {
+        if index == 0 && !same && self.jump.get().is_none() {
             clear(&self.out);
         }
         let next_args = args.clone();
@@ -536,13 +602,43 @@ impl Catalog {
                             c.grid.take();
                             c.seen.borrow_mut().clear();
                             c.loaded.borrow_mut().clear();
+                            c.next.set(None);
                         }
                         let retry = c.clone();
                         failure(&c.footer, &c.shell.app, e, move || retry.load(index));
+                        c.add_cancel_jump();
                         return;
                     }
                 };
-                if index == 0 {
+                if let Some(target) = c.jump.get().filter(|_| data["hasNext"] == true) {
+                    let cursor = data["cursor"].clone();
+                    if !cursor.is_null() && c.jump_cursors.borrow()[..=index].contains(&cursor) {
+                        let retry = c.clone();
+                        failure(
+                            &c.footer,
+                            &c.shell.app,
+                            "分页链接重复，请重试重新加载。",
+                            move || {
+                                *retry.jump_cursors.borrow_mut() = vec![Value::Null];
+                                retry.load(0);
+                            },
+                        );
+                        c.add_cancel_jump();
+                        return;
+                    }
+                    if index + 1 < target {
+                        c.jump_cursors.borrow_mut().truncate(index + 1);
+                        c.jump_cursors.borrow_mut().push(cursor);
+                        c.load(index + 1);
+                        return;
+                    }
+                }
+                let jumped = c.jump.take().is_some();
+                if jumped {
+                    *c.cursors.borrow_mut() = c.jump_cursors.take();
+                    c.next.set(None);
+                }
+                if index == 0 || jumped {
                     c.loaded.borrow_mut().clear();
                     *c.displayed.borrow_mut() = next_args.clone();
                     c.seen.borrow_mut().clear();
@@ -550,7 +646,7 @@ impl Catalog {
                     c.size.set(None);
                     c.grid.take();
                     clear(&c.out);
-                    if !same {
+                    if !same || jumped {
                         c.page.scroll.vadjustment().set_value(0.);
                     }
                 }
@@ -572,11 +668,7 @@ impl Catalog {
                     c.cursors.borrow_mut().truncate(index + 1);
                     c.cursors.borrow_mut().push(next_cursor);
                     c.next.set(Some(index + 1));
-                    let next = c.clone();
-                    c.footer.append(&button(&c.shell.tr("加载更多"), move || {
-                        next.empty.set(0);
-                        next.load(index + 1);
-                    }));
+                    c.add_next(index + 1);
                 }
                 let mut items = rows(&data["items"]).to_vec();
                 items.extend(
@@ -687,6 +779,18 @@ pub(super) fn build_work_card(
     list: bool,
     covers: &Covers,
 ) -> gtk::Button {
+    work_card_with_title(shell, manifest, item, w, h, list, covers).0
+}
+
+pub(super) fn work_card_with_title(
+    shell: &Rc<Shell>,
+    manifest: &Rc<Value>,
+    item: &Value,
+    w: i32,
+    h: i32,
+    list: bool,
+    covers: &Covers,
+) -> (gtk::Button, gtk::Label) {
     let inner = if list { row(10) } else { column(6) };
     let cover = string(item, "cover");
     if !cover.is_empty() && !shell.app.data_saving() {
@@ -748,7 +852,7 @@ pub(super) fn build_work_card(
             }
         })),
     );
-    b
+    (b, title)
 }
 pub(super) fn cards(
     shell: Rc<Shell>,
@@ -1384,6 +1488,8 @@ pub(super) fn term(
             common: RefCell::new(json!({})),
             query: RefCell::new(keyword.clone()),
             options: RefCell::new(options.clone()),
+            jump: Cell::new(None),
+            jump_cursors: RefCell::default(),
             cursors: RefCell::new(vec![Value::Null]),
             out,
         });

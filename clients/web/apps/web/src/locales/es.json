@@ -2158,5 +2158,11 @@
   "这一章没有图片": "Este capítulo no tiene imágenes",
   "选择漫画所在的父文件夹，每个子文件夹为一本漫画。": "Elige la carpeta principal con un cómic por subcarpeta.",
   "重置": "Restablecer",
-  "隐藏预览内容": "Ocultar solo vistas previas"
+  "隐藏预览内容": "Ocultar solo vistas previas",
+  "跳转指定页": "Ir a la página",
+  "页码": "Número de página",
+  "跳转": "Ir",
+  "批量操作": "Acciones en grupo",
+  "置底": "Mover al final",
+  "卸载所选第三方站点？": "¿Desinstalar los sitios de terceros seleccionados?"
 }

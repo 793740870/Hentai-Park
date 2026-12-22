@@ -889,6 +889,9 @@ enum SourceResultsMerge {
     referenceDomain == nil && site.browseLayout != "list" && site.mediaType != "novel" && site.mediaType != "article"
   }
   @State private var scrollToTopToken = 0
+  @State private var showPageJump = false
+  @State private var pageInput = ""
+  @State private var jumpTarget: Int?
   @State private var hidePreviewItems = false
   @State private var revealBlocked = false
   @State private var problem: String?
@@ -954,6 +957,10 @@ enum SourceResultsMerge {
 
       Menu {
         if referenceDomain == nil && !awaitingSearch {
+          Button(tr("跳转指定页")) {
+            pageInput = String(page)
+            showPageJump = true
+          }.disabled(loading)
           Button(tr(hidePreviewItems ? "显示预览内容" : "隐藏预览内容")) { hidePreviewItems.toggle() }
           Button {
             if revealBlocked {
@@ -1144,11 +1151,13 @@ enum SourceResultsMerge {
                 Button(tr("去登录")) { showLogin = true }.buttonStyle(ParkPrimaryPillButtonStyle())
               }
               Button(tr("重试")) { attempt += 1 }.buttonStyle(ParkGlassPillButtonStyle())
+              if jumpTarget != nil { Button(tr("取消")) { cancelJump() } }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
           } else if loading {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 24)
+            if jumpTarget != nil { Button(tr("取消")) { cancelJump() } }
           } else if awaitingSearch {
             ParkEmptyStateView(icon: "magnifyingglass", title: tr(site.search == true ? "请先输入搜索关键词" : "此站点不支持搜索"))
           } else if next {
@@ -1202,6 +1211,23 @@ enum SourceResultsMerge {
         }
         .parkPageSurface()
       }
+    }
+    .sheet(isPresented: $showPageJump) {
+      VStack(spacing: ParkGap.page) {
+        Text(tr("跳转指定页")).font(.headline)
+        TextField(tr("页码"), text: $pageInput).textFieldStyle(.roundedBorder)
+        HStack {
+          Button(tr("取消")) { showPageJump = false }
+          Spacer()
+          Button(tr("跳转")) {
+            guard let target = Int(pageInput), target > 0 else { return }
+            showPageJump = false
+            jumpTarget = target
+            loading = true
+            attempt += 1
+          }.buttonStyle(ParkPrimaryPillButtonStyle()).disabled((Int(pageInput) ?? 0) < 1)
+        }
+      }.padding(ParkGap.page)
     }
     .onChange(of:scope){_ in voiceForm="all";voiceLanguage="all"}
     .task(id: attempt) { [attempt] in
@@ -1263,34 +1289,57 @@ enum SourceResultsMerge {
           delivered = attempt
           return
         }
-        let result = try await prompt.perform { ticket in
-          try await session.sitePage(
-            library, site: site, keyword: requestKeyword, page: page, cursor: cursor, feedKey: feed,
-            values: requestValues, filterSearch: requestFilterSearch, link: startingLink, referenceDomain: referenceDomain,
-            common: try SiteCommonRule.validated(limits[scope] ?? [:], rules: commonRules),
-            confirmation: ticket, revealBlocked: revealBlocked)
+        // Stage pagination locally. Cancellation must leave the last successful cursor usable.
+        let target = jumpTarget
+        var requestedPage = target == nil ? page : 1
+        var requestedCursor = target == nil ? cursor : nil
+        var jumpCursors = Set<String>()
+        var result: SiteWorkPage
+        while true {
+          result = try await prompt.perform { ticket in
+            try await session.sitePage(
+              library, site: site, keyword: requestKeyword, page: requestedPage, cursor: requestedCursor, feedKey: feed,
+              values: requestValues, filterSearch: requestFilterSearch, link: startingLink, referenceDomain: referenceDomain,
+              common: try SiteCommonRule.validated(limits[scope] ?? [:], rules: commonRules),
+              confirmation: ticket, revealBlocked: revealBlocked)
+          }
+          try Task.checkCancellation()
+          guard self.attempt == attempt, scope == requestedScope else { return }
+          guard let target, result.hasNext else { break }
+          if let token = result.cursor, !token.isEmpty, !jumpCursors.insert(token).inserted {
+            problem = "分页链接重复，请重试重新加载。"
+            loading = false
+            return
+          }
+          guard requestedPage < target else { break }
+          requestedCursor = result.cursor
+          requestedPage += 1
         }
-        try Task.checkCancellation()
-        guard self.attempt == attempt, scope == requestedScope else { return }
         let matching = SiteWork.withinDays(result.items, dateRanges[requestedScope])
-        let before = works.count
-        // Keep the previous successful page visible when a manual refresh returns
-        // an empty page. A later non-empty response replaces it atomically.
-        if !(replacingResults && matching.isEmpty) {
-          works = SourceResultsMerge.page(works, matching, replace: replacingResults, id: \.id)
-        }
-        if works.count == before {
-          emptyPages = replacingResults ? 1 : emptyPages + 1
-        } else {
-          emptyPages = 0
-          paused = false
-        }
+        let replace = target != nil || replacingResults
+        let updated = target == nil && replacingResults && matching.isEmpty ? works :
+          SourceResultsMerge.page(works, matching, replace: replace, id: \.id)
         if !incognito {
-          let fresh = try? await session.workCardStatuses(source: site.key, works: works.map(\.id), includeHistory: true)
+          let fresh = try? await session.workCardStatuses(source: site.key, works: updated.map(\.id), includeHistory: true)
           try Task.checkCancellation()
           guard self.attempt == attempt, scope == requestedScope else { return }
           statuses = fresh ?? [:]
         } else { statuses = [:] }
+        if replace {
+          emptyPages = updated.isEmpty ? 1 : 0
+          paused = false
+        } else if updated.count == works.count {
+          emptyPages += 1
+        } else {
+          emptyPages = 0
+          paused = false
+        }
+        works = updated
+        if target != nil {
+          page = requestedPage
+          jumpTarget = nil
+          scrollToTopToken += 1
+        }
         replacingResults = false
         cursor = result.cursor
         next = result.hasNext
@@ -1406,7 +1455,16 @@ enum SourceResultsMerge {
     requestFirstPage()
   }
 
+  private func cancelJump() {
+    jumpTarget = nil
+    loading = false
+    problem = nil
+    attempt += 1
+    delivered = attempt
+  }
+
   private func requestFirstPage() {
+    jumpTarget = nil
     preparingFilters = false
     cursor = nil
     next = false

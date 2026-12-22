@@ -549,6 +549,9 @@ public static class DiscoverAndSearchViews
         string? displayed = null;
         string Identity() => new JsonArray(currentFeed, currentKeyword, searching, link, preset.DeepClone(), settings.Incognito).ToJsonString();
         bool retryFirst = false;
+        int? failedJump = null;
+        var jump = ParkKit.TonalButton(L.Tr("跳转指定页"));
+        int? activeJump = null;
         int Anchor() => currentGrid?.ItemsPanelRoot switch
         {
             ItemsWrapGrid panel => panel.FirstVisibleIndex,
@@ -585,12 +588,16 @@ public static class DiscoverAndSearchViews
             var (aspect, empty, saved) = (lockedAspect, emptyPages, DateTimeOffset.UtcNow);
             var error = nextPageError;
             var first = retryFirst;
+            var savedJump = failedJump;
             recentFeeds.Remove(key);
             recentFeeds.AddLast(key);
             if (recentFeeds.Count > 8) { snapshots.Remove(recentFeeds.First!.Value); recentFeeds.RemoveFirst(); }
             snapshots[key] = () => {
                 ++requestGeneration;
                 pageRequest?.Cancel();
+                activeJump = null;
+                failedJump = savedJump;
+                ParkKit.SetTonalButtonLabel(jump, L.Tr("跳转指定页"));
                 pageLoading = false;
                 ResetPage();
                 currentKeyword = searchBox.Text = term;
@@ -644,8 +651,8 @@ public static class DiscoverAndSearchViews
             }
             if (nextPageError is not null)
                 footerPanel.Children.Add(new TextBlock { Text = nextPageError, TextWrapping = TextWrapping.Wrap });
-            var moreBtn = VerificationView.Action(nextVerification, verified => LoadPageAsync(!retryFirst, verified))
-                ?? ParkKit.TonalButton(L.Tr(nextPageError is null ? "加载更多" : "重试"), "\uE74B", onClick: () => { emptyPages = 0; _ = LoadPageAsync(append: !retryFirst); });
+            var moreBtn = VerificationView.Action(nextVerification, verified => LoadPageAsync(!retryFirst, verified, target: failedJump))
+                ?? ParkKit.TonalButton(L.Tr(nextPageError is null ? "加载更多" : "重试"), "\uE74B", onClick: () => { emptyPages = 0; _ = LoadPageAsync(append: !retryFirst, target: failedJump); });
             moreBtn.HorizontalAlignment = HorizontalAlignment.Center;
             footerPanel.Children.Add(moreBtn);
         }
@@ -750,7 +757,7 @@ public static class DiscoverAndSearchViews
         }
 
         async Task LoadPageAsync(bool append, SiteVerification? resume = null,
-            (int Page, string? Cursor)? retryPage = null)
+            (int Page, string? Cursor)? retryPage = null, int? target = null)
         {
             if (append && pageLoading) return;
             pageRequest?.Cancel();
@@ -758,6 +765,9 @@ public static class DiscoverAndSearchViews
             pageRequest = request;
             pageLoading = true;
             var generation = ++requestGeneration;
+            failedJump = null;
+            activeJump = target;
+            ParkKit.SetTonalButtonLabel(jump, L.Tr(target.HasValue ? "取消" : "跳转指定页"));
             var identity = Identity();
             var requestedPage = retryPage?.Page ?? (append ? currentPage + 1 : 1);
             var requestedCursor = retryPage?.Cursor ?? (append ? currentCursor : null);
@@ -789,12 +799,30 @@ public static class DiscoverAndSearchViews
                     completedFirstPage = true;
                     return;
                 }
-                var page = link is not null ? await AppHost.Instance.Sources.SearchLinkAsync(sourceKey, link, requestedPage, requestedCursor, request.Token, resume: resume) : searching
-                    ? await AppHost.Instance.Sources.SearchSourceAsync(sourceKey, currentKeyword, requestedPage, requestedCursor, preset["filters"] as JsonObject, request.Token, Review, category, resume, manualVerification: true)
-                    : await AppHost.Instance.Sources.FetchFeedAsync(sourceKey, currentFeed, requestedPage, requestedCursor, preset["filters"] as JsonObject, request.Token, resume);
-                if (generation != requestGeneration || request.IsCancellationRequested) return;
+                var crossed = new HashSet<string>(StringComparer.Ordinal);
+                if (target.HasValue && !string.IsNullOrEmpty(requestedCursor)) crossed.Add(requestedCursor);
+                WorkPage page;
+                while (true)
+                {
+                    page = link is not null ? await AppHost.Instance.Sources.SearchLinkAsync(sourceKey, link, requestedPage, requestedCursor, request.Token, resume: resume) : searching
+                        ? await AppHost.Instance.Sources.SearchSourceAsync(sourceKey, currentKeyword, requestedPage, requestedCursor, preset["filters"] as JsonObject, request.Token, Review, category, resume, manualVerification: true)
+                        : await AppHost.Instance.Sources.FetchFeedAsync(sourceKey, currentFeed, requestedPage, requestedCursor, preset["filters"] as JsonObject, request.Token, resume);
+                    if (generation != requestGeneration || request.IsCancellationRequested) return;
+                    if (!target.HasValue || !page.HasNext) break;
+                    if (!string.IsNullOrEmpty(page.Cursor) && crossed.Contains(page.Cursor))
+                    {
+                        ShowFailure(L.Tr("分页链接重复，请重试重新加载。"), rec.Manifest.Name);
+                        return;
+                    }
+                    if (requestedPage >= target.Value) break;
+                    if (!string.IsNullOrEmpty(page.Cursor)) crossed.Add(page.Cursor);
+                    requestedCursor = page.Cursor;
+                    requestedPage++;
+                    resume = null;
+                }
 
                 if (!append) ResetPage();
+                cursors.UnionWith(crossed);
                 if (retryPage.HasValue && !string.IsNullOrEmpty(requestedCursor)) cursors.Add(requestedCursor);
                 ShowPage(page, requestedPage, append);
             }
@@ -817,12 +845,19 @@ public static class DiscoverAndSearchViews
             finally
             {
                 if (pageRequest == request) pageRequest = null;
-                if (generation == requestGeneration) { pageLoading = false; UpdateFooter(); }
+                if (generation == requestGeneration)
+                {
+                    activeJump = null;
+                    ParkKit.SetTonalButtonLabel(jump, L.Tr("跳转指定页"));
+                    pageLoading = false;
+                    UpdateFooter();
+                }
             }
 
             void ShowFailure(string message, string detail, SourceError? failure = null)
             {
                 if (generation != requestGeneration) return;
+                failedJump = target;
                 var denied = failure?.Status is 401 or 403 or 404 or 423 ||
                     failure?.Code is "LOGIN_REQUIRED" or "AUTH" or "ACCESS_DENIED" or "FORBIDDEN" or "CONFIRM_REQUIRED" or "CLOUDFLARE";
                 if (denied)
@@ -843,9 +878,9 @@ public static class DiscoverAndSearchViews
                 // 访问受限时清空旧结果，但验证完成后只能恢复原页，不能拿翻页凭据请求首页。
                 var retry = VerificationView.Action(failure, verified =>
                     generation == requestGeneration && identity == Identity()
-                        ? LoadPageAsync(false, verified, (requestedPage, requestedCursor))
+                        ? LoadPageAsync(false, verified, (requestedPage, requestedCursor), target)
                         : Task.CompletedTask)
-                    ?? ParkKit.PrimaryButton(L.Tr("重试"), "\uE72C", () => _ = LoadPageAsync(false));
+                    ?? ParkKit.PrimaryButton(L.Tr("重试"), "\uE72C", () => _ = LoadPageAsync(false, target: target));
                 resultsScroll.Content = ParkKit.EmptyState("\uE783", message, detail, retry);
             }
         }
@@ -1123,6 +1158,19 @@ public static class DiscoverAndSearchViews
             await LoadPageAsync(false);
         }
 
+        jump.Click += async (_, _) =>
+        {
+            if (activeJump.HasValue) { pageRequest?.Cancel(); return; }
+            var number = new NumberBox { Minimum = 1, Maximum = int.MaxValue, Value = Math.Max(1, currentPage), Header = L.Tr("页码") };
+            var dialog = new ContentDialog { Title = L.Tr("跳转指定页"), XamlRoot = pageGrid.XamlRoot, Content = number,
+                PrimaryButtonText = L.Tr("跳转"), CloseButtonText = L.Tr("取消") };
+            number.ValueChanged += (_, _) => dialog.IsPrimaryButtonEnabled = double.IsFinite(number.Value) && number.Value == Math.Truncate(number.Value);
+            var before = Identity();
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && pageGrid.IsLoaded && before == Identity() &&
+                number.Value >= 1 && number.Value <= int.MaxValue && number.Value == Math.Truncate(number.Value))
+                await LoadPageAsync(false, target: (int)number.Value);
+        };
+
         void RebuildFeedTabs()
         {
             feedStrip.Children.Clear();
@@ -1131,6 +1179,7 @@ public static class DiscoverAndSearchViews
             feedLine.Visibility = hasList && link is null ? Visibility.Visible : Visibility.Collapsed;
             if (!hasList || link is not null) return;
             feedStrip.Children.Add(ParkKit.TonalButton(L.Tr("筛选"), "\uE71C", onClick: () => _ = EditFiltersAsync()));
+            feedStrip.Children.Add(jump);
             void Toggle(string label, bool initial, Action<bool> set)
             {
                 var check = new CheckBox { Content = L.Tr(label), IsChecked = initial };
