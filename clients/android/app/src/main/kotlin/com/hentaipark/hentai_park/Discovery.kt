@@ -218,7 +218,7 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
             problem?.let { SourceReadFailure(selected,it,prefs){retry++} } ?: CircularProgressIndicator()
             return@Column
         }
-        if(reverse){ReverseSearch(store,prefs,catalog);return@Column}
+        if(reverse){ReverseSearch(store,prefs,catalog,manageSites);return@Column}
         if(aggregate){
             AggregateSearch(store, prefs, catalog.filter { it.optBoolean("search") && !it.optBoolean("metadata") },
                 initialDomain = domain, referenceSites = catalog,

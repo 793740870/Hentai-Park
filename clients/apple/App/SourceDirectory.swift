@@ -1628,7 +1628,10 @@ private enum DetailDestination: Hashable, Identifiable {
   @State private var destination: DetailDestination?
   @State private var dictionary: SearchDictionary?
   @State private var dictionaryRevision = 0
-  @State private var tagsExpanded = false
+  @State private var selectingTags = false
+  @State private var chosenTags: [DetailSearchTag] = []
+  @State private var tagWidth: CGFloat = 0
+  @State private var labelWidth: CGFloat = 48
   @State private var playingGame = false
   @State private var browsingGameResources = false
   @State private var browsingVoice = false
@@ -1730,10 +1733,110 @@ private enum DetailDestination: Hashable, Identifiable {
       }
   }
 
+  private struct TagLabelWidth: PreferenceKey {
+    static let defaultValue: CGFloat = 48
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+  }
+
+  private struct TagGroup {
+    let name: String
+    let author: Bool
+    var tags: [DetailSearchTag]
+  }
+
+  private func groups(_ detail: SiteWork) -> [TagGroup] {
+    var result: [TagGroup] = []
+    let entries = detail.searchTags
+    if !selectingTags, let authors = detail.authors, !authors.isEmpty,
+       !entries.contains(where: { authors.contains($0.name) }) {
+      result.append(TagGroup(name: tr("作者"), author: true, tags: authors.map {
+        DetailSearchTag(name: $0, keyword: detail.authorSearch?.keyword, filters: detail.authorSearch?.filters ?? [:])
+      }))
+    }
+    for tag in entries where !selectingTags || tag.searchTerm != nil {
+      let name = tag.groupLabel ?? tag.namespace
+      let title = tr(name.isEmpty ? "标签" : name)
+      if let index = result.firstIndex(where: { !$0.author && $0.name == title }) {
+        result[index].tags.append(tag)
+      } else {
+        result.append(TagGroup(name: title, author: false, tags: [tag]))
+      }
+    }
+    return result
+  }
+
+  @ViewBuilder private func tagValues(_ group: TagGroup, detail: SiteWork) -> some View {
+    ParkFlowLayout(spacing: 4, lineSpacing: 4) {
+      ForEach(Array(group.tags.enumerated()), id: \.offset) { _, tag in
+        if selectingTags, let term = tag.searchTerm {
+          let active = chosenTags.contains { $0.searchTerm == term }
+          let next = active ? chosenTags.filter { $0.searchTerm != term } : chosenTags + [tag]
+          let length = next.compactMap(\.searchTerm).joined(separator: " ").utf16.count
+          Button { chosenTags = next } label: {
+            HStack(spacing: 4) {
+              if active { Image(systemName: "checkmark") }
+              Text(dictionary?.translation(name: tag.name, namespace: tag.namespace) ?? tag.name)
+            }
+            .font(.caption.weight(.medium)).padding(.horizontal, 8).frame(minHeight: 28)
+            .background(active ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12), in: Capsule())
+          }
+          .buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+          .disabled(!active && (next.count > (detail.tagSearchMaxTerms ?? Int.max) || length > (detail.tagSearchMaxLength ?? Int.max)))
+        } else {
+          tagRow(tag, link: group.author ? detail.authorSearch?.url : nil, isAuthor: group.author)
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private func detailTags(_ detail: SiteWork) -> some View {
+    let rows = groups(detail)
+    let stacked = labelWidth > tagWidth / 3
+    if !rows.isEmpty {
+      VStack(alignment: .leading, spacing: 4) {
+        if site.search == true && Set(detail.searchTags.compactMap(\.searchTerm)).count >= 2 {
+          ParkFlowLayout(spacing: 8) {
+            if selectingTags {
+              Button(tr("搜索（{count}）").replacingOccurrences(of: "{count}", with: String(chosenTags.count))) {
+                guard let first = chosenTags.first else { return }
+                let keyword = chosenTags.compactMap(\.searchTerm).joined(separator: " ")
+                searchDetail(DetailSearchTag(name: keyword, filters: first.filters))
+                selectingTags = false
+                chosenTags = []
+              }.disabled(chosenTags.count < 2)
+            }
+            Button(tr(selectingTags ? "取消" : "多选标签")) { chosenTags = []; selectingTags.toggle() }
+          }
+        }
+        ForEach(Array(rows.enumerated()), id: \.offset) { _, group in
+          let heading = Text(group.name).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            .background(Text(group.name).font(.caption.weight(.medium)).fixedSize().hidden()
+              .background(GeometryReader { geo in
+                Color.clear.preference(key: TagLabelWidth.self, value: geo.size.width + 12)
+              }))
+          if stacked {
+            heading
+            tagValues(group, detail: detail)
+          } else {
+            HStack(alignment: .top, spacing: 0) {
+              heading.frame(width: labelWidth, alignment: .leading).padding(.top, 4)
+              tagValues(group, detail: detail)
+            }
+          }
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background(GeometryReader { geo in
+        Color.clear.onAppear { tagWidth = geo.size.width }.onChange(of: geo.size.width) { tagWidth = $0 }
+      })
+      .onPreferenceChange(TagLabelWidth.self) { labelWidth = $0 }
+    }
+  }
+
   private func detailHeading(_ detail: SiteWork, stacked: Bool) -> some View {
     VStack(alignment: .leading, spacing: ParkGap.s) {
       remote(detail.title)
-        .font(stacked ? Font.title2.bold() : Font.title3.bold())
+        .font(.system(stacked ? .title2 : .title3, design: .serif).weight(.semibold))
         .fixedSize(horizontal: false, vertical: true)
       if let subtitle = detail.subtitle, subtitle != detail.title {
         remote(subtitle).font(.subheadline).foregroundStyle(.secondary)
@@ -1813,31 +1916,11 @@ private enum DetailDestination: Hashable, Identifiable {
                 }
               }
             }
-            if let authors = detail.authors, !authors.isEmpty, !detail.searchTags.contains(where: { authors.contains($0.name) }) {
-              Text(tr("作者")).font(.headline)
-              ForEach(Array(authors.enumerated()), id: \.offset) { _, name in
-                let tag = DetailSearchTag(name: name, keyword: detail.authorSearch?.keyword,
-                  filters: detail.authorSearch?.filters ?? [:])
-                tagRow(tag, link: detail.authorSearch?.url, isAuthor: true)
-              }
+            if !detail.searchTags.isEmpty && (translationPage.override ?? automaticTranslation) && !translationObscured {
+              TagPackGuide(session: session, library: library, key: TagPackKey(source: site.key, locale: locale),
+                           name: site.name ?? site.key, tr: tr)
             }
-            if !detail.searchTags.isEmpty {
-              VStack(alignment: .leading, spacing: 8) {
-                Text(tr("标签")).font(.headline)
-                if (translationPage.override ?? automaticTranslation) && !translationObscured {
-                  TagPackGuide(session: session, library: library, key: TagPackKey(source: site.key, locale: locale),
-                               name: site.name ?? site.key, tr: tr)
-                }
-                ParkFlowLayout(spacing: 8, lineSpacing: 8) {
-                  ForEach(Array(detail.searchTags.enumerated()), id: \.offset) { _, tag in
-                    tagRow(tag)
-                      .padding(.horizontal, 10)
-                      .padding(.vertical, 6)
-                      .parkSurfaceCard(cornerRadius: 14)
-                  }
-                }
-              }
-            }
+            detailTags(detail)
             if !article.isEmpty {
               ArticleBody(session: session, library: library, site: site.key, title: detail.title,
                 blocks: article, tr: tr, select: { selectedBlock = $0 })
@@ -2159,18 +2242,23 @@ private enum DetailDestination: Hashable, Identifiable {
 
   var body: some View {
     VStack(alignment: .leading) {
-      HStack {
+      HStack(spacing: 4) {
         let label = Group {
           if isAuthor { Text(tag.name) }
           else { RemoteText(original: tag.name, dictionary: localText, session: session, library: library, locale: locale, page: translationPage) }
         }
         if canOpen { Button(action: open) { label } }
         else { label }
+        if let count = tag.count { Text(count.formatted()).font(.caption2).foregroundStyle(.secondary) }
         Menu { actions } label: {
-          Image(systemName: "ellipsis.circle")
+          Image(systemName: "ellipsis").frame(minWidth: 18, minHeight: 24)
             .accessibilityLabel(tr("更多") + " · " + tag.name)
         }.fixedSize()
-      }.contextMenu { actions }.disabled(saving)
+      }
+      .font(.caption.weight(.medium)).buttonStyle(.plain)
+      .padding(.horizontal, 8).frame(minHeight: 28)
+      .background(Color.secondary.opacity(0.12), in: Capsule())
+      .contextMenu { actions }.disabled(saving)
       if saving { ProgressView() }
       if let status { Text(status).font(.caption) }
       if checkFailed {
