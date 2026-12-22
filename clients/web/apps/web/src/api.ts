@@ -135,6 +135,7 @@ export type ApiWork = {
   workCode?: string;
   actors?: string[];
   authors?: Array<string | { name?: string; label?: string }>;
+  authorSearch?: { keyword: string; filters?: WorkTag['filters'] } | { url: string } | null;
   capabilities: CapabilitySnapshot & CapabilitySet;
   voiceRoot?: { id: string; name: string; type: VoiceNodeType };
   voiceSubtitles?: Record<string, string[]>;
