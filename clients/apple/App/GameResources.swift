@@ -106,8 +106,8 @@ import UIKit
               choose(current)
             } else { attempt += 1 }
           }
-        }.parkPageLoading(list == nil && failure == nil)
-      }
+        }
+      }.parkPageLoading(list == nil && failure == nil)
     }
     .task(id: attempt) {
       failure = nil
