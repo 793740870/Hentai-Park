@@ -363,6 +363,23 @@ public sealed class LibraryStore
         CollectionChanged?.Invoke(LibraryCollection.Categories);
     }
 
+    // 时钟回拨或还原备份后，队首可能一直重放同一个过期时间。仅冲突时读取对应进度并重试一次。
+    private async Task SaveProgressAsync(ChapterKey key, long now, Func<ChapterProgress, long?> timestamp,
+        Func<long, Task> save, CancellationToken ct)
+    {
+        try
+        {
+            await save(now).ConfigureAwait(false);
+        }
+        catch (StorageException.Conflict)
+        {
+            var saved = await _db.Progress.ReadAsync(key, ct).ConfigureAwait(false);
+            if (saved is null || timestamp(saved) is not long previous || previous < now || previous == long.MaxValue)
+                throw;
+            await save(previous + 1).ConfigureAwait(false);
+        }
+    }
+
     public async Task RecordReadingProgressAsync(
         WorkItem item,
         string chapterId,
@@ -378,7 +395,10 @@ public sealed class LibraryStore
         await EnqueueWriteAsync(async token =>
         {
             await _db.WriteTransactionAsync((conn, tx) => UpsertWorkSnapshotAsync(conn,tx,item,token),token).ConfigureAwait(false);
-            await _db.Progress.TurnPageAsync(new PageTurn(new ChapterKey(item.Source,item.Id,chapterId),chapterId,chapterTitle,lastPage,pageCount,now),token).ConfigureAwait(false);
+            var key = new ChapterKey(item.Source, item.Id, chapterId);
+            await SaveProgressAsync(key, now, p => p.PageUpdatedMs,
+                time => _db.Progress.TurnPageAsync(
+                    new PageTurn(key, chapterId, chapterTitle, lastPage, pageCount, time), token), token).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         WorkChanged?.Invoke(item.Uid);
@@ -405,7 +425,13 @@ public sealed class LibraryStore
         {
             if (!settings.MaySavePlayback(scope)) return;
             await _db.WriteTransactionAsync((conn, tx) => UpsertWorkSnapshotAsync(conn,tx,item,token),token).ConfigureAwait(false);
-            await _db.Progress.SavePositionAsync(new MediaPosition(new ChapterKey(item.Source,item.Id,chapterId),chapterTitle,Math.Max(0,positionSeconds),durationSeconds>0 ? durationSeconds : null,now),token).ConfigureAwait(false);
+            var key = new ChapterKey(item.Source, item.Id, chapterId);
+            var position = new MediaPosition(key, chapterTitle, Math.Max(0, positionSeconds),
+                durationSeconds > 0 ? durationSeconds : null, now);
+            await SaveProgressAsync(key, now, p => p.PositionUpdatedMs,
+                time => settings.MaySavePlayback(scope)
+                    ? _db.Progress.SavePositionAsync(position with { UpdatedMs = time }, token)
+                    : Task.CompletedTask, token).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         WorkChanged?.Invoke(item.Uid);
