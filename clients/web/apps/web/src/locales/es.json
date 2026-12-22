@@ -1,4 +1,6 @@
 {
+  "每行 {count} 个": "{count} por fila",
+  "每行预览数": "Vistas previas por fila",
   "寻找图片出处": "Encuentra el origen de la imagen",
   "从截图或插画查找出处，再用作品名或番号搜索资源": "Encuentra el origen de una captura o ilustración y busca recursos por título o código",
   "支持截图、插画和照片": "Usa una captura, ilustración o foto",

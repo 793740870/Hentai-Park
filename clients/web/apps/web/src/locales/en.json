@@ -1,4 +1,6 @@
 {
+  "每行 {count} 个": "{count} per row",
+  "每行预览数": "Previews per row",
   "寻找图片出处": "Find the image source",
   "从截图或插画查找出处，再用作品名或番号搜索资源": "Find the source of a screenshot or illustration, then search resources by title or catalog number",
   "支持截图、插画和照片": "Use a screenshot, illustration or photo",
