@@ -1190,8 +1190,17 @@ internal fun VerticalMovies(
     val desired = buildList {
         if (current != null) add(current)
         for (id in prior) feed.find { it.identity == id }?.let { add(it) }
-        if (current != null && (!drama || prior.isEmpty()) && active?.ready == true && foreground) {
-            addAll(feed.drop(settledPage + 1).take(ahead))
+        if (current != null && foreground && ahead > 0) {
+            if (drama) {
+                if (prior.isEmpty() && active?.ready == true) feed.getOrNull(settledPage + 1)?.let { add(it) }
+            } else {
+                // 当前条加载或自动重试时只保留已就绪的后续视频，确认失败后继续预加载。
+                val open = active?.ready == true || (active?.failed == true && !failedPreload)
+                for (offset in 1..ahead) {
+                    val next = feed.getOrNull(settledPage + offset) ?: break
+                    if (open || slots[next.identity]?.ready == true) add(next)
+                }
+            }
         }
     }.distinctBy { it.identity }
     for (clip in desired) key(clip.identity) {
