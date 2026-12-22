@@ -2191,5 +2191,16 @@
   "仅选当前结果": "Seleccionar solo estos resultados",
   "搜索站点": "Sitio de búsqueda",
   "没有找到": "No se encontró nada",
-  "已安装": "Instalado"
+  "已安装": "Instalado",
+  "下载全部内容": "Descargar todo",
+  "已加入后台下载队列": "Añadido a la cola de descargas",
+  "已恢复后台下载": "Descarga reanudada",
+  "已离线": "Sin conexión",
+  "继续下载": "Reanudar descarga",
+  "离线资源已就绪": "Copia sin conexión lista",
+  "保存文件到本地": "Guardar archivo en el dispositivo",
+  "选择下载清晰度": "Elegir calidad de descarga",
+  "当前播放": "Reproduciendo",
+  "已保存媒体文件": "Archivo multimedia guardado",
+  "保存失败，请重试": "Error al guardar, inténtalo de nuevo"
 }

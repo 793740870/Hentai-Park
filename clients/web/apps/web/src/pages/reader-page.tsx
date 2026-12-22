@@ -22,6 +22,8 @@ import { StateView, errorMessage, useAsync } from '../page-ui.js';
 import { usePreferences } from '../preferences.js';
 import { ReadingChrome } from '../reading-chrome.js';
 import { RecordingControls } from '../recording-controls.js';
+import { FavoriteButton } from '../shared/favorite-button.js';
+import { MediaDownloadButton } from '../shared/media-download-button.js';
 import { MediaLightboxModal, type LightboxMediaItem } from '../shared/media-lightbox.js';
 import { ControlledWebPlayer } from '../web-player.js';
 
@@ -530,6 +532,8 @@ export function ReaderContent({
   playbackOptions,
   episodes,
   navigate,
+  chapterId,
+  embedded = false,
   token,
   mediaError,
   initialPage,
@@ -546,6 +550,8 @@ export function ReaderContent({
   playbackOptions?: ReactNode;
   episodes?: ReactNode;
   navigate?:(to:string)=>void;
+  chapterId?: string;
+  embedded?: boolean;
   token?: string;
   mediaError?: string;
   initialPage: number;
@@ -849,6 +855,24 @@ export function ReaderContent({
           <h1>{reader.workTitle || (audio ? t('音声播放器') : t('视频播放器'))}</h1>
           {reader.title && reader.title.trim() !== reader.workTitle?.trim() ? <p>{reader.title}</p> : null}
         </div>
+        {!embedded && navigate && reader.category !== 'live' ? (
+          <div className="action-row media-action-bar">
+            <FavoriteButton
+              work={{ source: reader.source, workId: reader.workId, title: reader.workTitle || reader.title || reader.workId }}
+              navigate={navigate}
+              className="chip"
+            />
+            <MediaDownloadButton
+              source={reader.source}
+              workId={reader.workId}
+              chapterId={chapterId || reader.chapterId || '_'}
+              mediaKind={audio ? 'voice' : 'video'}
+              mediaChoices={reader.mediaChoices}
+              offlineTaskId={reader.offlineTaskId}
+              navigate={navigate}
+            />
+          </div>
+        ) : null}
 
         {subtitleErrors.length ? (
           <StatusMessage tone="warning" title={t('部分字幕不可用')}>
@@ -1229,6 +1253,23 @@ export function ReaderPage({
             {t('作品详情')}
           </a>
           <div className="action-row" style={{ margin: 0 }}>
+            {reader && (reader.mediaKind === 'article' || reader.blocks || reader.offlineContent?.blocks) ? (
+              <>
+                <FavoriteButton
+                  work={{ source, workId, title: reader.workTitle || reader.title || workId }}
+                  navigate={navigate}
+                  className="chip"
+                />
+                <MediaDownloadButton
+                  source={source}
+                  workId={workId}
+                  chapterId={chapterId}
+                  mediaKind="article"
+                  offlineTaskId={reader.offlineTaskId}
+                  navigate={navigate}
+                />
+              </>
+            ) : null}
             {reader?.offlineContent ? (
               <span className="chip">{t('本地离线')}</span>
             ) : offlineHref ? (
@@ -1310,6 +1351,8 @@ export function ReaderPage({
           ) : reader ? (
             <ReaderContent
               navigate={navigate}
+              chapterId={chapterId}
+              embedded={embedded}
               key={chapterIdentityKey({ source, workId, chapterId })}
               reader={reader}
               mediaKind={reader.mediaKind}

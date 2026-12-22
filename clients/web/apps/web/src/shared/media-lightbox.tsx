@@ -1,6 +1,7 @@
 import { MediaSurface } from '../media-surface.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mediaUrl, type MediaTokenRequest } from '../api.js';
+import { showToast } from '@hentai-park/design-system';
+import { api, directImageUrl, mediaUrl, type MediaTokenRequest } from '../api.js';
 import { CoverImage } from '../cover-image.js';
 import { t } from '../i18n.js';
 import { loadHls } from '../load-hls.js';
@@ -83,6 +84,7 @@ export function MediaLightboxModal({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [saving, setSaving] = useState(false);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const pinchRef = useRef<{ dist: number; zoom: number } | null>(null);
   const swipeRef = useRef<{ x: number; y: number } | null>(null);
@@ -123,6 +125,61 @@ export function MediaLightboxModal({
 
   if (!open || !items.length) return null;
   const current = items[Math.max(0, Math.min(items.length - 1, index))]!;
+
+  const canSaveDirect = current.type === 'image' || current.format !== 'hls';
+  const saveCurrentMedia = async () => {
+    if (saving || !canSaveDirect) return;
+    setSaving(true);
+    try {
+      let fetchUrl: string | undefined;
+      if ('url' in current) {
+        fetchUrl = current.url;
+      } else {
+        const direct = current.type === 'image' ? directImageUrl(current.authorization) : undefined;
+        if (direct) {
+          fetchUrl = direct;
+        } else {
+          const granted = await api.mediaToken(current.authorization);
+          fetchUrl = mediaUrl(granted.token);
+        }
+      }
+      if (!fetchUrl) throw new Error(t('保存失败，请重试'));
+      const response = await fetch(fetchUrl, { credentials: 'include' });
+      if (!response.ok) throw new Error(t('保存失败，请重试'));
+      const blob = await response.blob();
+      const mime = (blob.type || response.headers.get('content-type') || '').toLowerCase();
+      const ext = mime.includes('png')
+        ? 'png'
+        : mime.includes('webp')
+          ? 'webp'
+          : mime.includes('gif')
+            ? 'gif'
+            : mime.includes('avif')
+              ? 'avif'
+              : mime.includes('webm')
+                ? 'webm'
+                : mime.includes('mp4')
+                  ? 'mp4'
+                  : current.type === 'video'
+                    ? 'mp4'
+                    : 'jpg';
+      const stem = (title || 'media').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60);
+      const filename = `${stem}-${index + 1}.${ext}`;
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
+      showToast(t('已保存媒体文件'), 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t('保存失败，请重试'), 'danger');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <dialog
@@ -166,6 +223,11 @@ export function MediaLightboxModal({
                 +
               </button>
             </>
+          ) : null}
+          {canSaveDirect ? (
+            <button type="button" className="chip" disabled={saving} onClick={() => void saveCurrentMedia()}>
+              {saving ? t('正在保存…') : t('保存')}
+            </button>
           ) : null}
           <button type="button" className="chip" onClick={onClose}>
             {t('关闭')}

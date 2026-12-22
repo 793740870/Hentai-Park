@@ -2191,5 +2191,16 @@
   "仅选当前结果": "Select only these results",
   "搜索站点": "Search site",
   "没有找到": "Nothing found",
-  "已安装": "Installed"
+  "已安装": "Installed",
+  "下载全部内容": "Download All",
+  "已加入后台下载队列": "Added to download queue",
+  "已恢复后台下载": "Download resumed",
+  "已离线": "Offline",
+  "继续下载": "Resume download",
+  "离线资源已就绪": "Offline copy ready",
+  "保存文件到本地": "Save file to device",
+  "选择下载清晰度": "Choose download quality",
+  "当前播放": "Playing",
+  "已保存媒体文件": "Media saved",
+  "保存失败，请重试": "Save failed, please retry"
 }

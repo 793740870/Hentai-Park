@@ -19,6 +19,7 @@ import { TranslateText } from '../language-tools.js';
 import { useBackDismissable } from '../native.js';
 import { StateView, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 import { FavoriteButton } from '../shared/favorite-button.js';
+import { MediaDownloadButton } from '../shared/media-download-button.js';
 import { TagPackReminder } from '../tag-pack-reminder.js';
 import { useOpenedSubscription } from '../subscription-navigation.js';
 import {
@@ -272,17 +273,14 @@ export function WorkPage({
           </a>
           <FavoriteButton key={workIdentityKey({ source, id })} work={work} className="chip" navigate={navigate} disabled={busy} />
           {canDownload ? (
-            <button
-              className="chip"
+            <MediaDownloadButton
+              source={source}
+              workId={id}
+              chapterId={firstReadable.chapterId}
+              mediaKind="article"
+              navigate={navigate}
               disabled={busy}
-              onClick={() =>
-                void operate(() =>
-                  api.createDownload({ source, workId: id, chapterId: firstReadable.chapterId, variant: 'original' }),
-                )
-              }
-            >
-              {t('下载')}
-            </button>
+            />
           ) : null}
         </div>
         {message ? <p role="status">{message}</p> : null}
