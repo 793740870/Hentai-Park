@@ -851,9 +851,9 @@ export class SourceCatalog {
       if(typeof current.parent==='string' && current.parent.length){scope+=" AND json_extract(node_metadata_json,'$.directoryId')=?";args.push(current.parent);}
       else {scope+=" AND chapter_id=?";args.push(chapterId);}
     }
-    const fields='SELECT chapter_id,title,node_type FROM chapters WHERE '+scope;
+    const fields='SELECT chapter_id,title,node_type,duration FROM chapters WHERE '+scope;
     const rows=this.db.db.prepare(fields+' ORDER BY sort,chapter_id LIMIT 201 OFFSET ?').all(...args,offset);
-    const publicRow=(row:Row|undefined)=>row?{chapterId:row.chapter_id,title:row.title,nodeType:row.node_type}:null;
+    const publicRow=(row:Row|undefined)=>row?{chapterId:row.chapter_id,title:row.title,nodeType:row.node_type,...(current.media_kind==='voice'?{duration:row.duration}:{})}:null;
     const prior=this.db.db.prepare(fields+' AND (sort<? OR sort=? AND chapter_id<?) ORDER BY sort DESC,chapter_id DESC LIMIT 1').get(...args,current.sort,current.sort,chapterId);
     const following=this.db.db.prepare(fields+' AND (sort>? OR sort=? AND chapter_id>?) ORDER BY sort,chapter_id LIMIT 1').get(...args,current.sort,current.sort,chapterId);
     return {previous:publicRow(prior),next:publicRow(following),items:rows.slice(0,200).map(publicRow),page:{nextCursor:rows.length>200?String(offset+200):null}};

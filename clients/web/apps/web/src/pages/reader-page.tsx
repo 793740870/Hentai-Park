@@ -1348,7 +1348,7 @@ export function ReaderPage({
           ) : null}
         </section>
         {reader && !reader.webPlayer && (['video', 'voice'].includes(reader.mediaKind) || (reader.offlineContent && reader.mediaKind === 'comic')) && !embedded ? (
-          <ReaderNavigation source={source} workId={workId} chapterId={chapterId} />
+          <ReaderNavigation source={source} workId={workId} chapterId={chapterId} voice={reader.mediaKind === 'voice'} />
         ) : null}
         {reader?.category === 'live' ? (
           <div className="live-tools">
