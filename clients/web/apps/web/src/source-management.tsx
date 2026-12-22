@@ -17,7 +17,17 @@ type Setting = {
 
 const failure = (error: unknown) => (error instanceof Error ? error.message : t('操作未能完成。'));
 
-export function SourceManagement({ source, manifest, enabled }: { source: string; manifest: Row; enabled: boolean }) {
+export function SourceManagement({
+  source,
+  manifest,
+  enabled,
+  onOpenAccount,
+}: {
+  source: string;
+  manifest: Row;
+  enabled: boolean;
+  onOpenAccount?: () => void;
+}) {
   const path = '/api/v1/sources/' + encodeURIComponent(source);
   const declarations = (Array.isArray(manifest.settings) ? (manifest.settings as Setting[]) : []).filter(
     (item) => !((manifest.account as Row | undefined)?.managedAccount === true && item.key === 'managedAccount'),
@@ -50,10 +60,17 @@ export function SourceManagement({ source, manifest, enabled }: { source: string
 
   useEffect(() => {
     const abort = new AbortController();
-    void reload(abort.signal).catch((error) => {
-      if (!abort.signal.aborted) setNotice(failure(error));
-    });
-    return () => abort.abort();
+    const runLoad = () => {
+      void reload(abort.signal).catch((error) => {
+        if (!abort.signal.aborted) setNotice(failure(error));
+      });
+    };
+    runLoad();
+    window.addEventListener('hp:invalidate', runLoad);
+    return () => {
+      abort.abort();
+      window.removeEventListener('hp:invalidate', runLoad);
+    };
   }, [source, enabled]);
 
   const save = async () => {
@@ -102,7 +119,30 @@ export function SourceManagement({ source, manifest, enabled }: { source: string
         verification
         onCompleted={() => setNotice(t('站点验证已完成，请返回内容页面重试。'))}
       /> : null}
-      {enabled && manifest.account ? (
+      {enabled && manifest.account && onOpenAccount ? (
+        <section className="settings-panel source-account-summary-row" aria-label={t('站点账号状态')}>
+          <div>
+            <h2 style={{ margin: 0 }}>{t('账号状态')}</h2>
+            <p role="status" style={{ margin: '4px 0 0' }}>
+              {account?.loggedIn === true
+                ? t('已登录')
+                : account?.configured === true && account.verified === false
+                  ? t('Cookie已保存，账号状态尚未验证')
+                  : account
+                    ? t('未登录')
+                    : t('正在读取账号状态')}
+              {typeof account?.name === 'string' ? ' · ' + account.name : ''}
+            </p>
+          </div>
+          <button
+            type="button"
+            className={account?.loggedIn === true ? 'secondary-link' : 'primary-link'}
+            onClick={onOpenAccount}
+          >
+            {account?.loggedIn === true ? t('管理账号') : t('站点登录')}
+          </button>
+        </section>
+      ) : enabled && manifest.account ? (
         <section className="settings-panel" aria-label={t('站点账号状态')}>
           <h2>{t('账号状态')}</h2>
           <p role="status">

@@ -25,53 +25,10 @@ import { SourceManagement } from '../source-management.js';
 import { ReadVerification } from '../source-login-controls.js';
 import { categoryTitle, useSiteFilters } from '../site-filters.js';
 import { SourcePackageControls } from '../source-packages-controls.js';
+import { SourceAccountSheet, parsePastedCredentials } from '../shared/source-account-sheet.js';
 import { WorkCard, WorkGrid } from '../shared/work-card.js';
 
-/** Parses pasted Cookie strings (`k=v; k2=v2`), `Cookie:` HTTP headers, Netscape cookies, or JSON into a clean Record. */
-export function parsePastedCredentials(raw: string): Record<string, string> | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (Array.isArray(parsed)) {
-      const out: Record<string, string> = {};
-      for (const item of parsed) {
-        if (item && typeof item === 'object' && typeof item.name === 'string' && typeof item.value === 'string') {
-          out[item.name] = item.value;
-        }
-      }
-      if (Object.keys(out).length) return out;
-    } else if (parsed && typeof parsed === 'object') {
-      const out: Record<string, string> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (typeof v === 'string' || typeof v === 'number') out[k] = String(v);
-      }
-      if (Object.keys(out).length) return out;
-    }
-  } catch {
-    /* Not JSON — try Netscape or header format */
-  }
-  const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  if (lines.some((l) => l.split('\t').length >= 7)) {
-    const out: Record<string, string> = {};
-    for (const line of lines) {
-      if (line.startsWith('#')) continue;
-      const cols = line.split('\t');
-      if (cols.length >= 7 && cols[5]) out[cols[5]] = cols[6] ?? '';
-    }
-    if (Object.keys(out).length) return out;
-  }
-  const cleaned = trimmed.replace(/^cookie\s*:\s*/i, '');
-  const out: Record<string, string> = {};
-  for (const part of cleaned.split(';')) {
-    const eq = part.indexOf('=');
-    if (eq <= 0) continue;
-    const k = part.slice(0, eq).trim();
-    const v = part.slice(eq + 1).trim();
-    if (k) out[k] = v;
-  }
-  return Object.keys(out).length ? out : null;
-}
+export { parsePastedCredentials };
 
 export type ReviewSource = Source & {
   candidate?: {
@@ -1151,8 +1108,7 @@ export function SourcePage({
 
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const [credentials, setCredentials] = useState<Record<string, string>>({});
-  const [cookieDraft, setCookieDraft] = useState('');
+  const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [review, setReview] = useState<ReviewSource>();
 
   const sourceSnapshot = useRef<Source | undefined>(undefined);
@@ -1177,11 +1133,6 @@ export function SourcePage({
       const value = await api.sourceAction(source, operation, body);
       if (value.status !== 'completed') throw new Error(t('服务端未确认操作完成'));
       setMessage(t('服务端状态：') + String(value.status));
-      if (operation === 'login') {
-        setCredentials({});
-        setCookieDraft('');
-        showToast(t('登录凭据已保存'), 'success');
-      }
     } catch (error) {
       setMessage(errorMessage(error));
     } finally {
@@ -1223,46 +1174,6 @@ export function SourcePage({
       setMessage(errorMessage(error));
     } finally {
       setBusy(false);
-    }
-  };
-
-  const login = () => {
-    if (account?.type !== 'cookies') {
-      void run('login', { credentials });
-      return;
-    }
-    try {
-      const parsed = parsePastedCredentials(cookieDraft);
-      if (
-        !parsed ||
-        Object.keys(parsed).length < 1 ||
-        Object.keys(parsed).length > 100 ||
-        Object.values(parsed).some((value) => typeof value !== 'string')
-      ) {
-        throw new Error(t('未识别到有效 Cookie，支持粘贴 JSON、Cookie 请求头或 Netscape 格式。'));
-      }
-      void run('login', { credentials: parsed });
-    } catch (error) {
-      setMessage(errorMessage(error));
-    }
-  };
-
-  const pasteFromClipboard = async () => {
-    try {
-      const clip = await navigator.clipboard.readText();
-      const parsed = parsePastedCredentials(clip);
-      if (!parsed) {
-        setMessage(t('剪贴板中未识别到 Cookie 或键值凭据。'));
-        return;
-      }
-      if (account?.type === 'cookies') {
-        setCookieDraft(JSON.stringify(parsed, null, 2));
-      } else {
-        setCredentials((prev) => ({ ...prev, ...parsed }));
-      }
-      showToast(t('已从剪贴板解析凭据'), 'success');
-    } catch {
-      setMessage(t('浏览器拒绝读取剪贴板，请直接在输入框内粘贴。'));
     }
   };
 
@@ -1341,6 +1252,15 @@ export function SourcePage({
             >
               <span className="mobile-browse-only"><NavigationIcon name="/search" /></span><span className="browse-action-label">{t('站内搜索')}</span>
             </a>
+          ) : null}
+          {account ? (
+            <button
+              type="button"
+              className="chip"
+              onClick={() => setAccountSheetOpen(true)}
+            >
+              {t('站点登录')}
+            </button>
           ) : null}
           <button
             type="button"
@@ -1572,7 +1492,7 @@ export function SourcePage({
 
       {result ? (
         <details id="source-management" className="browse-tools source-management-tools">
-          <summary>{t('账号与站点设置')}</summary>
+          <summary>{t('站点设置')}</summary>
           <SourceStatus source={result[0]} manifest={manifest} />
           <div className="action-row">
             <button
@@ -1633,62 +1553,24 @@ export function SourcePage({
             />
           ) : null}
 
-          {details?.enabled === true && account ? (
-            <form
-              className="settings-panel"
-              onSubmit={(event) => {
-                event.preventDefault();
-                login();
-              }}
-            >
-              <div className="section-header" style={{ marginBottom: 12 }}>
-                <h2 style={{ margin: 0 }}>{t('站点登录')}</h2>
-                <button type="button" className="chip" onClick={() => void pasteFromClipboard()}>
-                  {t('从剪贴板解析')}
-                </button>
-              </div>
-              <p>{t('登录信息会经本实例发送给原站，登录会话会保存在本实例。')}</p>
-              {account.type === 'cookies' ? (
-                <>
-                  <p>{t('支持直接粘贴浏览器 Cookie 字符串、JSON 或 Netscape 格式。登录成功后自动清空输入。')}</p>
-                  <label>
-                    {t('Cookie 凭据')}
-                    <textarea
-                      aria-label={t('站点Cookie JSON')}
-                      value={cookieDraft}
-                      onChange={(event) => setCookieDraft(event.target.value)}
-                      autoComplete="off"
-                      spellCheck={false}
-                      rows={5}
-                      required
-                      placeholder={'session_id=...; cf_clearance=...'}
-                    />
-                  </label>
-                </>
-              ) : (
-                account.fields?.map((field) => (
-                  <label key={field.key}>
-                    {pluginText(manifest, field.label)}
-                    <input
-                      type={field.secret ? 'password' : 'text'}
-                      value={credentials[field.key] ?? ''}
-                      onChange={(event) => setCredentials({ ...credentials, [field.key]: event.target.value })}
-                      autoComplete="off"
-                      required={!field.optional}
-                      placeholder={field.hint ? pluginText(manifest, field.hint) : undefined}
-                    />
-                  </label>
-                ))
-              )}
-              <button className="secondary-link" disabled={busy} type="submit">
-                {t('登录站点')}
-              </button>
-            </form>
+          {details?.installed !== false ? (
+            <SourceManagement
+              key={source}
+              source={source}
+              manifest={manifest}
+              enabled={details?.enabled === true}
+              onOpenAccount={account ? () => setAccountSheetOpen(true) : undefined}
+            />
           ) : null}
-
-          {details?.installed !== false ? <SourceManagement key={source} source={source} manifest={manifest} enabled={details?.enabled === true} /> : null}
         </details>
       ) : null}
+
+      <SourceAccountSheet
+        source={accountSheetOpen ? source : null}
+        initialRecord={details}
+        onClose={() => setAccountSheetOpen(false)}
+        onUpdated={() => feed.retry()}
+      />
     </>
   );
 }
