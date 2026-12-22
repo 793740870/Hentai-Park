@@ -1,7 +1,7 @@
 /* 由 tools/build_feed_sources.mjs 生成；请修改模板与站点配置。 */
 (function () {
   'use strict';
-  const SITE = {"key":"feedmrds","name":"每日大赛","names":{"zh-Hant":"每日大賽","en":"MRDS","ja":"毎日大賽","ko":"매일대회","es":"MRDS","ru":"MRDS","ar":"MRDS"},"homepage":"https://mrdsk.com","home":"https://www.mrds66.com","domain":"mrds66.com","release":"https://mrdsk.com/","encodedRelease":true,"releaseSelector":"a[href]","hostPattern":"^(?:www\\.)?mrds[0-9]+\\.com$","linkPattern":"(?:www\\.)?mrds[0-9]+\\.com"};
+  const SITE = {"key":"feedmrds","name":"每日大赛","names":{"zh-Hant":"每日大賽","en":"MRDS","ja":"毎日大賽","ko":"매일대회","es":"MRDS","ru":"MRDS","ar":"MRDS"},"homepage":"https://mrdsk.com","home":"https://www.mrds66.com","domain":"mrds66.com","release":"https://mrdsk.com/","encodedRelease":true,"releaseSelector":"a[href]","hostPattern":"^(?:www\\.)?mrds[0-9]+\\.com$","linkPattern":"(?:www\\.)?mrds[0-9]+\\.com","articleTags":true,"comments":true,"pagedTags":true};
   const catalogCache = new Map();
   const option = (key, label) => ({key, label, type: 'multi', default: [], dynamic: true, values: []});
   const text = node => Park.html.text(node);
@@ -58,6 +58,25 @@
     const id = String(value || '');
     if (!/^[1-9]\d{0,14}$/.test(id)) throw Park.error('NOT_FOUND', '内容不存在');
     return id;
+  }
+  function stableHash(value) {
+    let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    const input = String(value || '');
+    for (let i = 0; i < input.length; i++) {
+      const ch = input.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+  }
+  function validTagPath(pathname) {
+    if (typeof pathname !== 'string' || !/^\/tag\/[^/]+\/$/.test(pathname)) return false;
+    try {
+      const name = decodeURIComponent(pathname.slice(5, -1));
+      return !!name && name.length <= 200 && !/[\/\\\x00-\x1f\x7f]/.test(name);
+    } catch (_) { return false; }
   }
   const articlePath = id => '/archives/' + id + '/';
   function pageValue(value) {
@@ -173,7 +192,7 @@
     return {root, blocks, videos};
   }
   Park.register({
-    key: SITE.key, name: SITE.name, version: '0.0.13', minAppVersion: '0.13.6',
+    key: SITE.key, name: SITE.name, version: '0.0.14', minAppVersion: '0.13.6',
     type: 'article', category: 'feed', color: '#488A7B', language: 'zh',
     description: '吃瓜图文，支持分类、标签、搜索与视频',
     i18n: {
@@ -194,15 +213,20 @@
     feeds: [
       {key: 'recommend', label: '推荐'},
       {key: 'category', label: '分类', options: [option('category', '分类')]},
-      {key: 'tag', label: '标签', options: [
+      {key: 'tag', label: '标签', options: SITE.pagedTags ? [
+        {key: 'tagPage', label: '标签页', type: 'number', default: 1, min: 1, max: 100000, hidden: true},
+        {...option('tag', '标签'), dependsOn: ['tagPage'], paged: true, pageOption: 'tagPage',
+          directSearch: {url: SITE.home + '/tag/{tag}/'}},
+      ] : [
         {key: 'tagPage', label: '标签页', type: 'number', default: 1},
         {...option('tag', '标签'), dependsOn: ['tagPage']},
       ]},
     ],
-    async document(path) {
+    async document(path, allowMissing = false) {
       const {response: res, origin} = resolver
         ? await resolver.request(this, path, {method: 'GET', timeout: 20000})
         : {response: await this.http.get(new URL(path, SITE.home).href, {timeout: 20000}), origin: SITE.home};
+      if (allowMissing && [404, 410].includes(Number(res.status))) return null;
       this.http.ensureOk(res);
       const doc = Park.html.parse(res.body);
       doc.__feedOrigin = origin;
@@ -213,7 +237,11 @@
       const cached = catalogCache.get(cacheKey);
       if (cached && Date.now() - cached.at < 120000) return cached.values;
       const tagsPath = SITE.archive ? (page === 1 ? '/tags/' : '/tags/page/' + page + '/') : (page === 1 ? '/tags.html' : '/tags/' + page + '/');
-      const doc = await this.document(kind === 'category' ? '/' : tagsPath);
+      const doc = await this.document(kind === 'category' ? '/' : tagsPath, SITE.pagedTags && kind === 'tag' && page > 1);
+      if (!doc) {
+        catalogCache.set(cacheKey, {at: Date.now(), values: []});
+        return [];
+      }
       const base = doc.__feedOrigin;
       const selector = kind === 'category' ? (SITE.archive ? 'a.category-nav__link' : 'nav a[href*="/category/"]') : 'a[href*="/tag/"]';
       const found = new Map();
@@ -224,9 +252,14 @@
         const pattern = kind === 'category' ? (SITE.archive ? /^\/[a-z0-9_-]+\/$/i : /^\/category\/[a-z0-9_-]+\/$/i) : /^\/tag\/[^/]+\/$/i;
         if (!pattern.test(url.pathname)) continue;
         const label = text(node) || node.getAttribute('title') || '';
-        if (label && label.length <= 256 && !/[\x00-\x1f\x7f]/.test(label)) found.set(url.pathname, label);
+        if (label && label.length <= 256 && !/[\x00-\x1f\x7f]/.test(label) &&
+            (!SITE.pagedTags || !found.has(url.pathname))) found.set(url.pathname, label);
       }
       const values = [...found].map(([value, label]) => ({value, label}));
+      if (!values.length && SITE.pagedTags && kind === 'tag' && page > 1) {
+        catalogCache.set(cacheKey, {at: Date.now(), values: []});
+        return [];
+      }
       if (!values.length || values.length > 500) throw Park.error('PARSE', '加载失败');
       catalogCache.set(cacheKey, {at: Date.now(), values});
       return values;
@@ -282,9 +315,22 @@
         const values = options[key] || [];
         if (!Array.isArray(values) || values.some(value => typeof value !== 'string')) throw Park.error('CONFIG', '访问受限');
         if (values.length) {
-          const choices = await this.catalog(key, key === 'tag' ? pageValue(options.tagPage) : 1);
-          if (values.some(value => !choices.some(choice => choice.value === value))) throw Park.error('CONFIG', '访问受限');
-          const paths = [...new Set(values)];
+          let paths;
+          if (SITE.pagedTags && key === 'tag') {
+            if (values.some(value => !validTagPath(value))) throw Park.error('CONFIG', '访问受限');
+            const maxPage = pageValue(options.tagPage ?? 1), remaining = new Set(values);
+            for (let current = 1; current <= maxPage && remaining.size; current++) {
+              const choices = await this.catalog('tag', current);
+              for (const choice of choices) remaining.delete(choice.value);
+              if (!choices.length) break;
+            }
+            if (remaining.size) throw Park.error('CONFIG', '访问受限');
+            paths = [...new Set(values)];
+          } else {
+            const choices = await this.catalog(key, key === 'tag' ? pageValue(options.tagPage) : 1);
+            if (values.some(value => !choices.some(choice => choice.value === value))) throw Park.error('CONFIG', '访问受限');
+            paths = [...new Set(values)];
+          }
           let state = {paths, pages: paths.map(() => 1), seen: []};
           if (cursor) {
             try { state = JSON.parse(cursor); } catch (_) { throw Park.error('CONFIG', '访问受限'); }
@@ -330,14 +376,36 @@
       const {root, blocks: content} = articleBody(doc);
       if (!title || !content.length) throw Park.error('PARSE', '加载失败');
       const tagLinks = [];
-      for (const node of root.querySelectorAll('.tags a[href*="/tag/"]')) {
-        try {
-          const tag = new URL(node.getAttribute('href'), base), name = text(node);
-          if (tag.origin === base && /^\/tag\/[^/]+\/$/.test(tag.pathname) && name &&
-              !tagLinks.some(item => item.url.endsWith(tag.pathname))) {
+      if (SITE.articleTags) {
+        const seenPaths = new Set(), seenNames = new Set();
+        const nodes = [
+          ...root.querySelectorAll('.tags a[href*="/tag/"]'),
+          ...doc.querySelectorAll('.tags a[href*="/tag/"], .article-tag-list a[href], .keywords a[href], article a[rel=tag][href]'),
+        ];
+        for (const node of nodes) {
+          const href = node.getAttribute('href'), name = text(node);
+          if (!href || !name || name.length > 256 || /[\x00-\x1f\x7f]/.test(name)) continue;
+          try {
+            const tag = new URL(href, base);
+            if (tag.protocol !== 'https:' || tag.origin !== base || tag.username || tag.password ||
+                tag.port || tag.search || tag.hash || !validTagPath(tag.pathname)) continue;
+            const nameKey = name.toLowerCase();
+            if (seenPaths.has(tag.pathname) || seenNames.has(nameKey)) continue;
+            seenPaths.add(tag.pathname);
+            seenNames.add(nameKey);
             tagLinks.push({name, url: SITE.home + tag.pathname});
-          }
-        } catch (_) { /* Ignore malformed tag links. */ }
+          } catch (_) { /* Ignore malformed tag links. */ }
+        }
+      } else {
+        for (const node of root.querySelectorAll('.tags a[href*="/tag/"]')) {
+          try {
+            const tag = new URL(node.getAttribute('href'), base), name = text(node);
+            if (tag.origin === base && /^\/tag\/[^/]+\/$/.test(tag.pathname) && name &&
+                !tagLinks.some(item => item.url.endsWith(tag.pathname))) {
+              tagLinks.push({name, url: SITE.home + tag.pathname});
+            }
+          } catch (_) { /* Ignore malformed tag links. */ }
+        }
       }
       const standardCover = imageUrl(doc.querySelector('meta[itemprop="image"]')?.getAttribute('content'), base);
       const bodyCover = content.find(block => block.type === 'image')?.url || '';
@@ -349,10 +417,87 @@
     async searchLink(value, {page = 1} = {}) {
       page = pageValue(page);
       const parsed = Park.url.parse(value, SITE.home, [SITE.domain]);
-      if (!parsed || parsed.search || !/^\/tag\/[^/]+\/$/.test(parsed.pathname)) throw Park.error('CONFIG', '访问受限');
+      if (!parsed || parsed.search || !/^\/tag\/[^/]+\/$/.test(parsed.pathname) ||
+          (SITE.pagedTags && (String(value || '').includes('#') || parsed.hash || !validTagPath(parsed.pathname)))) {
+        throw Park.error('CONFIG', '访问受限');
+      }
       const path = parsed.pathname + (page === 1 ? '' : (SITE.archive ? 'page/' : '') + page + '/');
       return this.cards(await this.document(path), page);
     },
+    ...(SITE.comments ? {
+      async comments(value, request = {}) {
+        const id = idValue(value), page = pageValue(request.page ?? 1);
+        if (request.sort != null && request.sort !== 'default') throw Park.error('UNSUPPORTED', '该媒体暂不支持，请在原站打开');
+        if (page > 1) return {items: [], page, hasNext: false};
+        const requestedParent = request.parentId == null ? '' : String(request.parentId);
+        if (requestedParent.length > 256) throw Park.error('CONFIG', '访问受限');
+        const doc = await this.document(articlePath(id)), base = doc.__feedOrigin;
+        let apiPath = '/comment/' + id + '.json';
+        const apiAttr = doc.querySelector('script[data-api*="/comment/"]')?.getAttribute('data-api') || '';
+        if (apiAttr) {
+          try {
+            const candidate = new URL(apiAttr, base);
+            const match = /^\/comment\/([1-9]\d{0,14})\.json$/.exec(candidate.pathname);
+            if (candidate.protocol === 'https:' && candidate.origin === base && !candidate.username &&
+                !candidate.password && !candidate.port && !candidate.hash && match && match[1] === id) {
+              apiPath = candidate.pathname + candidate.search;
+            }
+          } catch (_) { /* Use the canonical same-origin comments endpoint. */ }
+        }
+        const {response: res} = resolver
+          ? await resolver.request(this, apiPath, {method: 'GET', timeout: 20000})
+          : {response: await this.http.get(new URL(apiPath, SITE.home).href, {timeout: 20000})};
+        if (res.status < 200 || res.status > 299) this.http.ensureOk(res);
+        if (typeof res.body !== 'string' || res.body.length > 4 * 1024 * 1024) throw Park.error('PARSE', '加载失败');
+        let raw;
+        try { raw = JSON.parse(res.body); } catch (_) { throw Park.error('PARSE', '加载失败'); }
+        if (!Array.isArray(raw)) throw Park.error('PARSE', '加载失败');
+        const pageUrl = base + articlePath(id), seenIds = new Set();
+        function parseComments(list, parentId, depth) {
+          const result = [];
+          if (!Array.isArray(list) || depth > 5) return result;
+          for (const row of list) {
+            if (result.length >= 500) break;
+            if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+            const author = Park.html.strip(typeof row.author === 'string' ? row.author : '').slice(0, 200);
+            const date = typeof row.date === 'string' ? row.date.trim().slice(0, 100) : '';
+            const rawText = typeof row.text === 'string' ? row.text : '';
+            const body = Park.comments.html(rawText, pageUrl).filter(part => part.type !== 'text' || (part.text || '').trim());
+            if (!body.length) continue;
+            const supplied = row.id ?? row.cid ?? row.comment_id ?? row.commentId;
+            let local = '';
+            if ((typeof supplied === 'string' || typeof supplied === 'number') &&
+                /^[A-Za-z0-9_-]{1,64}$/.test(String(supplied))) local = String(supplied);
+            else local = 'h' + stableHash(JSON.stringify([author, date, rawText]));
+            const baseId = parentId ? parentId + '.' + local : local;
+            let commentId = baseId, suffix = 1;
+            while (seenIds.has(commentId)) commentId = baseId + '-' + (++suffix);
+            seenIds.add(commentId);
+            const replies = depth < 5 ? parseComments(row.children, commentId, depth + 1) : [];
+            result.push({id: commentId, author: {name: author}, body, date,
+              ...(parentId ? {parentId} : {}),
+              replyCount: replies.length,
+              ...(replies.length ? {replies} : {})});
+          }
+          return result;
+        }
+        const items = parseComments(raw, '', 0);
+        if (requestedParent) {
+          const find = (list) => {
+            for (const item of list) {
+              if (item.id === requestedParent) return item;
+              const nested = item.replies ? find(item.replies) : null;
+              if (nested) return nested;
+            }
+            return null;
+          };
+          const target = find(items);
+          if (!target) throw Park.error('NOT_FOUND', '内容不存在');
+          return {items: (target.replies || []).map(item => ({...item, parentId: requestedParent})), page: 1, hasNext: false};
+        }
+        return {items, page: 1, hasNext: false};
+      },
+    } : {}),
     async videos(value, episodeId) {
       const id = idValue(value), episode = String(episodeId || '');
       if (!/^[1-9]\d{0,20}(?:_\d{1,8})?$/.test(episode)) throw Park.error('NOT_FOUND', '内容不存在');

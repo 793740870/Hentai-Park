@@ -179,6 +179,8 @@ Android 瀏覽器請求會套用支援的站點自訂請求標頭，並拒絕自
 
 `feeds` 的每一項是站點頁的一個標籤：`{ key, label, options?: [...] }`。
 
+`feeds[].options` 另支援介面控制欄位：`hidden: true` 在篩選面板隱藏該控制項且不計入已選篩選數；`paged: true` 搭配 `pageOption` 分頁載入動態多選候選，用戶端以 `pageOption` 對應的頁碼值呼叫 `filterOptions`，將已載入頁的頁碼同步提交給 `feed`，並透過「載入更多」逐頁追加，已選值即使不在目前頁也保留；`directSearch: {url}` 為篩選項和欄目頁提供直達搜尋輸入，URL 必須是已宣告站點的 HTTPS 位址並包含 `{tag}` 佔位符，輸入內容經 URL 編碼替換後作為 `searchLink` 位址提交。
+
 ### 通用篩選與排序
 
 外掛可為每個 Feed 宣告 `commonFilters`，並以 `searchCommonFilters` 宣告搜尋能力。應用程式只顯示已宣告的操作，不會根據已載入作品欄位近似篩選；外掛必須映射至站點實際查詢並在分頁時保留條件。維度為 `pages` / `likes` / `duration` / `score` / `favorites`，`range: true` 或陣列宣告 `min`／`max` 邊界，`sort: true` 或陣列宣告 `asc`／`desc` 方向。頁數與按讚數是非負整數，時長單位為秒。`feed` 與 `search` 請求帶有獨立的 `common` 對象，任一邊界可留空，每次最多排序一個維度，未宣告的維度必須拒絕。

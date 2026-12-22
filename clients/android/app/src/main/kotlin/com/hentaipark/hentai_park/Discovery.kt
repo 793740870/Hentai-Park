@@ -634,6 +634,12 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     val feedScope = rememberCoroutineScope()
     fun restartFeed(target: Int = 1) = pages.restart(target)
     val article = site.optString("type") == "article"
+    val directTagTemplate = remember(spec) {
+        spec?.optJSONArray("options").objects().firstNotNullOfOrNull { option ->
+            option.optJSONObject("directSearch")?.optString("url")
+                ?.takeIf { it.startsWith("https://") && it.contains("{tag}") }
+        }
+    }
     var translation by rememberSaveable(source) { mutableStateOf(PageTranslation.Default) }
     var showTranslation by remember(source) { mutableStateOf(false) }
     var workMenu by remember(source,query,feed) { mutableStateOf<JSONObject?>(null) }
@@ -641,6 +647,13 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     similarArticle?.let { target ->
         BackHandler { similarArticle=null }
         DetailDestination(store,prefs,source,site,catalog,JSONObject(target)) { similarArticle=null }
+        return
+    }
+    var linkPage by rememberSaveable(source) { mutableStateOf<String?>(null) }
+    linkPage?.let { url ->
+        BackHandler { linkPage=null }
+        DetailDestination(store,prefs,source,site,catalog,
+            JSONObject().put("type","searchLink").put("source",source).put("url",url)) { linkPage=null }
         return
     }
     val defaultList = site.optString("browseLayout") == "list" ||
@@ -925,7 +938,8 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
             submit(listOf(keyword))
         }
     }
-    if (filtering) DiscoveryFilters(source,feed,query,options,common,filterText,copy,prefs,{filtering=false},presetKey,searching) {
+    if (filtering) DiscoveryFilters(source,feed,query,options,common,filterText,copy,prefs,{filtering=false},presetKey,searching,
+        onSearchLink = { linkPage = it }) {
         submittedFilter=true;localFilter=it;filtering=false
     }
     val postScope = !ranking && !metadata && searchLink == null && site.optString("category") == "other" &&
@@ -979,6 +993,19 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                 if (channels) ParkTool(prefs.tr("已加入频道"), R.drawable.subscription_alert) { joined = true }
             }
         }
+    }
+    if (!searching && feedPage && directTagTemplate != null) {
+        var directTag by rememberSaveable(source, feed) { mutableStateOf("") }
+        fun submitDirectTag() {
+            val value = directTag.trim()
+            if (value.isNotEmpty()) {
+                linkPage = directTagTemplate.replace("{tag}", android.net.Uri.encode(value))
+                directTag = ""
+            }
+        }
+        ParkSearchInput(directTag, { directTag = it.take(200) }, prefs.tr("直接搜索任意 Tag"),
+            Modifier.fillMaxWidth().padding(horizontal = ParkGap.page, vertical = 4.dp),
+            onSearch = { submitDirectTag() })
     }
     if (postScope && postMode) PostVideoSequence(
         store = store,

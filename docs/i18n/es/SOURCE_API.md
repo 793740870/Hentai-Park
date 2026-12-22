@@ -179,6 +179,8 @@ En Android, las solicitudes del navegador aplican las cabeceras personalizadas c
 
 Cada entrada de `feeds` es una pestaña de la página del sitio: `{ key, label, options?: [...] }`.
 
+`feeds[].options` también admite campos de control de interfaz: `hidden: true` oculta el control en la hoja de filtros y lo excluye del contador de filtros activos; `paged: true` con `pageOption` carga las opciones dinámicas de selección múltiple por páginas, llama a `filterOptions` con el valor de página de `pageOption`, envía ese valor de página cargada con `feed` y añade páginas mediante «Cargar más» conservando los valores seleccionados que no estén en la página actual; `directSearch: {url}` añade una entrada de búsqueda directa al filtro y a la página del feed, donde la URL debe ser una dirección HTTPS de un sitio declarado y contener el marcador `{tag}`, y el texto se codifica en URL, se sustituye y se abre mediante `searchLink`.
+
 ### Filtros y orden comunes
 
 Los plugins declaran `commonFilters` por feed y `searchCommonFilters` para las búsquedas. La aplicación solo muestra las operaciones declaradas y no aproxima filtros a partir de las obras ya cargadas. El plugin debe traducir las condiciones a consultas reales del sitio y conservarlas al cambiar de página.

@@ -10,11 +10,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -54,11 +58,15 @@ private fun sameChoice(a:Any?,b:Any?):Boolean =
 
 internal fun activeFilterCount(options: List<JSONObject>, selection: JSONObject): Int {
     val values = selection.optJSONObject("options") ?: JSONObject()
+    val definitions = options.associateBy { it.optString("key") }
     val nonDefault = values.keys().asSequence().count { key ->
-        val value = values.opt(key)
-        val default = options.find { it.optString("key") == key }?.opt("default")
-        (present(value) || present(default)) && !sameChoice(value, default) &&
-            !(value is JSONArray && default is JSONArray && value.toString() == default.toString())
+        val definition = definitions[key]
+        if (definition?.optBoolean("hidden") == true) false else {
+            val value = values.opt(key)
+            val default = definition?.opt("default")
+            (present(value) || present(default)) && !sameChoice(value, default) &&
+                !(value is JSONArray && default is JSONArray && value.toString() == default.toString())
+        }
     }
     val common = selection.optJSONObject("common")
     val bounds = common?.keys()?.asSequence()?.count { (common.optJSONObject(it)?.length() ?: 0) > 0 } ?: 0
@@ -83,7 +91,8 @@ internal suspend fun restoreFilterValues(definitions:List<JSONObject>, saved:JSO
         if (!saved.has(key)) continue
         val value=saved.opt(key)
         if (value==JSONObject.NULL) { result.remove(key);continue }
-        val choices=if (option.optBoolean("dynamic")) {
+        val paged=option.optBoolean("paged")
+        val choices=if (option.optBoolean("dynamic") && !paged) {
             val dependencies=JSONObject().apply { parents.forEach { put(it,result.opt(it)) } }
             try { load(key,dependencies) }
             catch(e:CancellationException) { throw e }
@@ -94,7 +103,8 @@ internal suspend fun restoreFilterValues(definitions:List<JSONObject>, saved:JSO
             "number" -> value.toString().toDoubleOrNull()?.let(option::acceptsNumber)==true
             "switch" -> value is Boolean
             "text","password" -> value is String
-            "multi" -> value is JSONArray && (0 until value.length()).all { offered(value.opt(it)) }
+            "multi" -> value is JSONArray && if (paged) (0 until value.length()).all { value.opt(it) is String }
+                else (0 until value.length()).all { offered(value.opt(it)) }
             else -> offered(value)
         }
         if(valid) result.put(key,value)
@@ -151,7 +161,9 @@ private fun FilterChoiceChip(name: String, checked: Boolean, multi: Boolean, ena
 @Composable
 private fun FilterChoiceGroup(
     option: JSONObject, label: String, active: Any?, enabled: Boolean, copy: CopyCatalog, prefs: ReaderPreferences,
-    load: suspend () -> List<JSONObject>, put: (Any?) -> Unit,
+    load: suspend (Int?) -> List<JSONObject>, put: (Any?) -> Unit,
+    paged: Boolean = false, onPageLoaded: (Int) -> Unit = {},
+    directSearchUrl: String? = null, onDirectSearch: (String) -> Unit = {},
 ) {
     val dynamic = option.optBoolean("dynamic")
     val multi = option.optString("type") == "multi"
@@ -161,25 +173,60 @@ private fun FilterChoiceGroup(
     var reload by remember { mutableIntStateOf(0) }
     var expanded by remember { mutableStateOf(false) }
     var search by remember { mutableStateOf("") }
+    var directInput by rememberSaveable { mutableStateOf("") }
+    var loadedPage by remember { mutableIntStateOf(0) }
+    var loadingMore by remember { mutableStateOf(false) }
+    var moreFailure by remember { mutableStateOf(false) }
+    var noMore by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(active)
     val update by rememberUpdatedState(put)
+    val pageLoaded by rememberUpdatedState(onPageLoaded)
+    val loadPage by rememberUpdatedState(load)
+    val scope = rememberCoroutineScope()
     LaunchedEffect(enabled, reload) {
         if (!enabled || !dynamic) return@LaunchedEffect
         loading = true
         failure = false
+        moreFailure = false
+        noMore = false
+        loadedPage = 0
+        choices = emptyList()
         try {
-            val loaded = load()
+            val loaded = loadPage(if (paged) 1 else null)
             choices = loaded
-            val value = current
-            fun offered(candidate: Any?) = loaded.any { sameChoice(it.opt("value"), candidate) }
-            if (value is JSONArray) {
-                val kept = JSONArray()
-                for (i in 0 until value.length()) if (offered(value.opt(i))) kept.put(value.opt(i))
-                if (kept.length() != value.length()) update(kept)
-            } else if (present(value) && !offered(value)) update(null)
+            if (paged) {
+                loadedPage = 1
+                if (loaded.isEmpty()) noMore = true else pageLoaded(1)
+            } else {
+                val value = current
+                fun offered(candidate: Any?) = loaded.any { sameChoice(it.opt("value"), candidate) }
+                if (value is JSONArray) {
+                    val kept = JSONArray()
+                    for (i in 0 until value.length()) if (offered(value.opt(i))) kept.put(value.opt(i))
+                    if (kept.length() != value.length()) update(kept)
+                } else if (present(value) && !offered(value)) update(null)
+            }
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { failure = true }
         finally { loading = false }
+    }
+    fun loadMore() {
+        if (loading || loadingMore || noMore) return
+        loadingMore = true
+        moreFailure = false
+        scope.launch {
+            try {
+                val nextPage = loadedPage + 1
+                val loaded = loadPage(nextPage)
+                val merged = choices.toMutableList()
+                for (row in loaded) if (merged.none { sameChoice(it.opt("value"), row.opt("value")) }) merged.add(row)
+                choices = merged
+                loadedPage = nextPage
+                if (loaded.isEmpty()) noMore = true else pageLoaded(nextPage)
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (_: Exception) { moreFailure = true }
+            finally { loadingMore = false }
+        }
     }
     val longList = choices.size > 10
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -190,14 +237,47 @@ private fun FilterChoiceGroup(
         }
     }
     if (!enabled) return
+    if (directSearchUrl != null) {
+        val submit = {
+            val term = directInput.trim()
+            if (term.isNotEmpty()) onDirectSearch(directSearchUrl.replace("{tag}", android.net.Uri.encode(term)))
+        }
+        OutlinedTextField(directInput, { directInput = it.take(200) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text(prefs.tr("直接搜索任意 Tag")) }, singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submit() }),
+            trailingIcon = {
+                IconButton(enabled = directInput.isNotBlank(), onClick = submit) {
+                    Icon(painterResource(R.drawable.search_action), prefs.tr("搜索"))
+                }
+            })
+        Spacer(Modifier.height(ParkGap.s))
+    }
     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (failure) Failure("站点加载失败，请重试", prefs::tr) { reload++ }
+    if (failure) {
+        if (paged) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(prefs.tr("站点加载失败，请重试"), Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+            TextButton(onClick = { reload++ }) { Text(prefs.tr("重试")) }
+        } else Failure("站点加载失败，请重试", prefs::tr) { reload++ }
+    }
     if (expanded && longList) ParkSearchInput(search, { search = it }, prefs.tr("搜索"))
-    val labels = remember(choices, copy) {
-        choices.map { choice ->
+    val labels = remember(choices, copy, active, paged) {
+        val loaded = choices.map { choice ->
             val name = choice.optString("label", choice.optString("value"))
             choice.get("value") to if (dynamic) name else copy.text(name, emptyMap())
         }
+        val activeArray = active as? JSONArray
+        if (paged && activeArray != null) {
+            val extras = (0 until activeArray.length()).mapNotNull { activeArray.opt(it) }.filter { candidate ->
+                loaded.none { sameChoice(it.first, candidate) }
+            }.map { value ->
+                val raw = value.toString()
+                val segment = raw.trimEnd('/').substringAfterLast('/')
+                val name = runCatching { java.net.URLDecoder.decode(segment, "UTF-8") }.getOrNull() ?: segment
+                value to name.ifBlank { raw }
+            }
+            loaded + extras
+        } else loaded
     }
     fun selected(value: Any) = if (active is JSONArray) {
         (0 until active.length()).any { sameChoice(value, active.opt(it)) }
@@ -222,13 +302,26 @@ private fun FilterChoiceGroup(
             }
         }
     }
+    if (paged && !failure) {
+        when {
+            loadingMore -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            moreFailure -> Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(prefs.tr("加载失败，点击重试"), Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { loadMore() }) { Text(prefs.tr("重试")) }
+            }
+            noMore -> Text(prefs.tr("没有更多了"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            loadedPage > 0 -> TextButton(onClick = { loadMore() }) { Text(prefs.tr("加载更多")) }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun DiscoveryFilters(source:String,feed:String,keyword:String,options:List<JSONObject>,common:JSONObject,
                               initial:String,copy:CopyCatalog,prefs:ReaderPreferences,close:()->Unit,
-                              presetKey:String?=null,searchScope:Boolean=false,apply:(String)->Unit) {
+                              presetKey:String?=null,searchScope:Boolean=false,onSearchLink:(String)->Unit={},apply:(String)->Unit) {
     val context=LocalContext.current
     val siteReader = rememberSiteReader(prefs)
     val prior=remember(initial){JSONObject(initial)}
@@ -276,7 +369,7 @@ internal fun DiscoveryFilters(source:String,feed:String,keyword:String,options:L
         Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
             .padding(horizontal = ParkGap.page, vertical = ParkGap.m), verticalArrangement = Arrangement.spacedBy(ParkGap.m)) {
             key(reset) {
-                options.forEach{option->key(option.getString("key")){
+                options.forEach{option->if(!option.optBoolean("hidden"))key(option.getString("key")){
                     val k=option.getString("key");val label=copy.text(option.optString("label",k),emptyMap())
                     val parents=option.optJSONArray("dependsOn").strings()
                     val effective={name:String->values.opt(name) ?: options.find{it.optString("key")==name}?.opt("default")}
@@ -284,6 +377,11 @@ internal fun DiscoveryFilters(source:String,feed:String,keyword:String,options:L
                     parents.forEach{p->effective(p)?.let{dependencies.put(p,it)}}
                     val enabled=parents.all{present(dependencies.opt(it))}
                     val active=effective(k)
+                    val paged=option.optBoolean("paged")
+                    val pageKey=option.optString("pageOption").takeIf(String::isNotEmpty)
+                        ?: parents.firstOrNull{p->options.find{it.optString("key")==p}?.optString("type")=="number"}
+                    val directSearch=option.optJSONObject("directSearch")?.optString("url")
+                        ?.takeIf{it.startsWith("https://") && it.contains("{tag}")}
                     when(option.optString("type","select")){
                         "number","text","password"->{
                             var text by remember(dependencies.toString()){mutableStateOf(active?.toString().orEmpty())}
@@ -303,11 +401,32 @@ internal fun DiscoveryFilters(source:String,feed:String,keyword:String,options:L
                             Text(label, Modifier.weight(1f))
                             Switch(checked = active == true, onCheckedChange = { put(k, it) }, enabled = enabled)
                         }
-                        else -> key(source, feed, keyword, searchScope, dependencies.toString()) {
-                            Column(Modifier.fillMaxWidth()) {
-                                FilterChoiceGroup(option, label, active, enabled, copy, prefs, load = {
-                                    readFilterChoices(context, siteReader, prefs, source, feed, keyword, searchScope, k, dependencies)
-                                }) { put(k, it) }
+                        else -> {
+                            val keyText = if (paged) parents.filter{p->p!=pageKey}.joinToString("|"){p->p+"="+dependencies.optString(p)}
+                                else dependencies.toString()
+                            key(source, feed, keyword, searchScope, keyText) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    FilterChoiceGroup(option, label, active, enabled, copy, prefs, load = { page ->
+                                        val deps = JSONObject()
+                                        parents.forEach{p->
+                                            val value = if (paged && p==pageKey && page!=null) page else effective(p)
+                                            if (present(value)) deps.put(p, value)
+                                        }
+                                        readFilterChoices(context, siteReader, prefs, source, feed, keyword, searchScope, k, deps)
+                                    }, put = { put(k, it) }, paged = paged, onPageLoaded = { loaded ->
+                                        if (paged && pageKey != null) {
+                                            val currentPage = (effective(pageKey) as? Number)?.toInt() ?: 1
+                                            if (loaded > currentPage) {
+                                                val next = values.cloneJson()
+                                                next.put(pageKey, loaded)
+                                                values = next
+                                            }
+                                        }
+                                    }, directSearchUrl = directSearch, onDirectSearch = { url ->
+                                        close()
+                                        onSearchLink(url)
+                                    })
+                                }
                             }
                         }
                     }

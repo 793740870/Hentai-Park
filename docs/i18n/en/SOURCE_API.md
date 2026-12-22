@@ -179,6 +179,8 @@ Android browser requests apply supported custom site headers and reject automati
 
 Each `feeds` entry is a tab on the site page: `{ key, label, options?: [...] }`.
 
+`feeds[].options` also supports UI control fields: `hidden: true` hides the control in the filter sheet and excludes it from the active filter count; `paged: true` with `pageOption` loads dynamic multi-select choices page by page, calling `filterOptions` with the page value stored in `pageOption`, submitting that loaded page value with `feed`, and appending pages through “Load more” while keeping selected values that are not on the current page; `directSearch: {url}` adds a direct search input to the filter and feed page, where the URL must be an HTTPS address on a declared site and contain the `{tag}` placeholder, and the input is URL-encoded, substituted, and opened through `searchLink`.
+
 ### Common filters and sorting
 
 Plugins declare `commonFilters` per feed and `searchCommonFilters` for search. The app only shows declared operations and never approximates filtering from already loaded work fields. Plugins must map these values to real site queries and preserve them across pages.

@@ -179,6 +179,8 @@ Android 브라우저 요청은 지원되는 사이트 사용자 지정 헤더를
 
 `feeds`의 각 항목은 사이트 페이지의 탭입니다: `{ key, label, options?: [...] }`.
 
+`feeds[].options`는 화면 제어 필드도 지원합니다: `hidden: true`는 필터 시트에서 항목을 숨기고 활성 필터 수에서 제외합니다; `paged: true`는 `pageOption`과 함께 동적 다중 선택 후보를 페이지 단위로 불러오며 `pageOption`의 페이지 값으로 `filterOptions`를 호출하고 불러온 페이지 값을 `feed`에도 전달하며 “더 불러오기”로 페이지를 추가하고 현재 페이지에 없는 선택 값도 유지합니다; `directSearch: {url}`은 필터와 피드 화면에 직접 검색 입력을 제공합니다. URL은 선언된 사이트의 HTTPS 주소여야 하고 `{tag}` 자리표시자를 포함해야 하며, 입력값은 URL 인코딩해 치환한 뒤 `searchLink`로 엽니다.
+
 ### 공통 필터 및 정렬
 
 플러그인은 Feed별로 `commonFilters`, 검색용으로 `searchCommonFilters`를 선언합니다. 앱은 선언된 기능만 표시하며 이미 불러온 작품 정보로 필터를 근사하지 않습니다. 조건은 실제 사이트 검색에 매핑하고 페이지를 넘겨도 유지해야 합니다. 차원은 `pages` / `likes` / `duration` / `score` / `favorites`이며, `range: true` 또는 배열로 지원하는 `min`/`max` 경계를 선언하고 `sort: true` 또는 배열로 지원하는 `asc`/`desc` 방향을 선언합니다. 페이지 수와 좋아요 수는 0 이상의 정수, 길이는 초 단위입니다. `feed`와 `search` 요청에는 별도의 `common` 맵을 전달하며, 빈 경계는 생략할 수 있고 한 번에 하나의 차원만 정렬할 수 있습니다. 선언하지 않은 차원은 거부해야 합니다.

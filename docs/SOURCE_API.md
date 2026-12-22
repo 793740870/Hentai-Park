@@ -214,6 +214,8 @@ Android 浏览器请求会应用支持的站点自定义请求头，并拒绝自
 
 `feeds` 的每一项是站点页的一个标签：`{ key, label, options?: [...] }`。
 
+`feeds[].options` 还支持界面控制字段：`hidden: true` 在筛选面板隐藏该控件且不计入已选筛选数；`paged: true` 配合 `pageOption` 分页加载动态多选候选，客户端以 `pageOption` 对应的页码值调用 `filterOptions`，把已加载页的页码同步提交给 `feed`，并通过“加载更多”按页追加，已选值即使不在当前页也保留；`directSearch: {url}` 为筛选项和栏目页提供直达搜索输入，URL 必须是已声明站点的 HTTPS 地址并包含 `{tag}` 占位符，输入内容经 URL 编码替换后作为 `searchLink` 地址提交。
+
 ### 通用筛选与排序
 
 插件可按 Feed 和搜索分别声明 `commonFilters`、`searchCommonFilters`。应用只显示已声明的操作，不会按已加载作品字段做本地近似筛选；插件须把条件映射到原站真实查询，并在分页时保留条件。
