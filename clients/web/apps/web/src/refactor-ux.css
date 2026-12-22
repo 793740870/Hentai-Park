@@ -1494,9 +1494,10 @@
   .app-shell .detail-tag.action-tag .action-tag-link {
     display: inline-flex;
     align-items: center;
-    min-height: 30px !important;
+    min-height: 28px !important;
     min-width: 0 !important;
-    padding: 4px 10px !important;
+    gap: 4px;
+    padding: 4px 8px !important;
     border: 0 !important;
     border-radius: 0 !important;
     background: transparent !important;
@@ -1510,11 +1511,10 @@
   .app-shell .detail-tag.action-tag .action-tag-more {
     display: inline-grid;
     place-items: center;
-    min-height: 30px !important;
+    min-height: 28px !important;
     min-width: 26px !important;
     padding: 0 8px 0 4px !important;
     border: 0 !important;
-    border-inline-start: 1px solid var(--browse-border) !important;
     border-radius: 0 !important;
     background: transparent !important;
     color: var(--browse-muted);
