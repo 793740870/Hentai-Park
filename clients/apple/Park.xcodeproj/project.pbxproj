@@ -57,7 +57,7 @@
         100000000000000000000021 = { isa = XCSwiftPackageProductDependency; package = 100000000000000000000020; productName = ParkCore; };
         100000000000000000000022 = { isa = PBXFileReference; lastKnownFileType = folder; path = Generated/ParkSources; sourceTree = "<group>"; };
         100000000000000000000023 = { isa = PBXBuildFile; fileRef = 100000000000000000000022; };
-        A13F10EC1EB746239FB40001 = { isa = PBXFileReference; lastKnownFileType = folder; path = "../../assets/book-art/drawable-nodpi"; sourceTree = "<group>"; };
+        A13F10EC1EB746239FB40001 = { isa = PBXFileReference; lastKnownFileType = folder; path = "Generated/drawable-nodpi"; sourceTree = "<group>"; };
         A13F10EC1EB746239FB40002 = { isa = PBXBuildFile; fileRef = A13F10EC1EB746239FB40001; };
         100000000000000000000024 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (A13F10EC1EB746239FB40002, 100000000000000000000023, 100000000000000000000072, 100000000000000000000074, 100000000000000000000076); runOnlyForDeploymentPostprocessing = 0; };
         100000000000000000000071 = { isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = App/Assets.xcassets; sourceTree = "<group>"; };
