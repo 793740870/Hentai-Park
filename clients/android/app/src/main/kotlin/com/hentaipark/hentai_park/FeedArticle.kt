@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -90,6 +91,8 @@ internal fun FeedArticle(
     var destination by rememberSaveable(source, id) { mutableStateOf<String?>(null) }
     var commentsPage by rememberSaveable(source, id) { mutableStateOf(false) }
     var tagsExpanded by rememberSaveable(source, id) { mutableStateOf(false) }
+    var tagMenu by remember { mutableStateOf<DetailTag?>(null) }
+    var tagTranslation by remember { mutableStateOf<DetailTag?>(null) }
     val commentPages = remember(source, id) {
         mutableStateListOf(CommentPage(null, detail?.optJSONArray("comments").objects().orEmpty()))
     }
@@ -218,7 +221,13 @@ internal fun FeedArticle(
                                 val shown = if (tagsExpanded || links.size <= ARTICLE_TAG_LIMIT) links else links.take(ARTICLE_TAG_LIMIT)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     for ((label, url) in shown) {
-                                        Surface(onClick = { navigate(JSONObject().put("type", "searchLink").put("source", source).put("url", url)) },
+                                        Surface(modifier = Modifier.clip(CircleShape).combinedClickable(
+                                            role = Role.Button,
+                                            onClick = { navigate(JSONObject().put("type", "searchLink").put("source", source).put("url", url)) },
+                                            onLongClick = {
+                                                tagMenu = DetailTag(label, label, JSONObject().put("tag", url), "", url)
+                                            },
+                                        ),
                                             shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                             contentColor = MaterialTheme.colorScheme.onSurface) {
                                             Box(Modifier.heightIn(min = 32.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
@@ -315,5 +324,13 @@ internal fun FeedArticle(
                 }
             }
         }
+    }
+    tagMenu?.let { tag ->
+        TagActionMenu(store, source, site, prefs, tag,
+            onDismiss = { tagMenu = null },
+            onTranslate = { tagMenu = null; tagTranslation = tag })
+    }
+    tagTranslation?.let { tag ->
+        TagTranslationDialog(source, prefs, tag) { tagTranslation = null }
     }
 }
