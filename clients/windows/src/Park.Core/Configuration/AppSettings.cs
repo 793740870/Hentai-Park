@@ -296,6 +296,19 @@ public sealed class AppSettings
         set => Set("libraryDisplay", value ? "grid" : "list");
     }
 
+    public bool VoiceBackgroundPlayback
+    {
+        get => GetBool("voiceBackgroundPlayback", false);
+        set => Set("voiceBackgroundPlayback", value);
+    }
+
+    public int LibraryUpdateHours
+    {
+        get => Math.Max(0, GetInt32("libraryUpdateHours", 0));
+        set => Set("libraryUpdateHours", Math.Max(0, value));
+    }
+    public long LastLibraryUpdate => GetInt64("lastLibraryUpdate", 0);
+
     public void MarkLibraryChecked() => Set("lastLibraryUpdate", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
     public bool HistoryGrid
@@ -516,6 +529,13 @@ public sealed class AppSettings
     {
         get => GetBool("incognito", false);
         set => Set("incognito", value);
+    }
+
+    public IReadOnlyList<string> AggregateExcluded
+    {
+        get => GetStringList("aggregateExcluded");
+        set => SetNode("aggregateExcluded", new JsonArray(value.Distinct(StringComparer.Ordinal)
+            .Select(key => JsonValue.Create(key)).ToArray()));
     }
 
     public bool OnlineSearchSuggestions
