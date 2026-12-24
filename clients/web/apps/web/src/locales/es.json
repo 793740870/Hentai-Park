@@ -86,7 +86,6 @@
   "AI剧集": "Drama de IA",
   "AI连接设置": "Configuración de conexión AI",
   "API密钥": "Clave API",
-  "CBZ文件不能超过128MiB。": "Los archivos CBZ no pueden exceder los 128MiB.",
   "Cookie JSON必须是1至100个名称到字符串值的对象。": "La cookie JSON debe ser un objeto de 1 a 100 nombres para valores de cadena.",
   "Cookie JSON键值": "Clave JSON de cookies",
   "Cookie属于敏感凭据。未提交内容仅保留在当前标签页内，登录成功后清空输入。": "Las cookies son credenciales confidenciales. El contenido no enviado solo permanecerá en la pestaña actual y la entrada se borrará después de iniciar sesión correctamente.",
@@ -2191,5 +2190,15 @@
   "仅选当前结果": "Seleccionar solo estos resultados",
   "搜索站点": "Sitio de búsqueda",
   "没有找到": "No se encontró nada",
-  "已安装": "Instalado"
+  "已安装": "Instalado",
+  "已下载 {count} 页。每卷最多 {limit} 页，原图合计不超过 {size} MiB。": "{count} páginas descargadas. Cada volumen admite hasta {limit} páginas y {size} MiB de imágenes originales.",
+  "超过单卷上限，请分卷导出。": "Se supera el límite de un PDF. Divide la exportación en volúmenes.",
+  "每卷 {count} 页": "{count} páginas por volumen",
+  "此图片格式无法直接导出为 PDF，请改用 CBZ。": "Este formato de imagen no se puede exportar directamente a PDF. Usa CBZ.",
+  "查看更早消息": "Mostrar mensajes anteriores",
+  "查看较新消息": "Mostrar mensajes más recientes",
+  "录制中": "Grabando",
+  "已录 {value0} · 上限 {value1}": "Grabado {value0} · Límite {value1}",
+  "筛选与管理": "Filtros y gestión",
+  "共 {value0} 项": "{value0} resultados"
 }
