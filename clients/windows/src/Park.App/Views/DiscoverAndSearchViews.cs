@@ -1468,34 +1468,7 @@ public static class DiscoverAndSearchViews
     public static FrameworkElement CreateReverseSearchView(MainWindow host) => new ReverseImageSearchView(host);
 
     public static FrameworkElement CreateRankingsView(WorkNavigationCallbacks callbacks, MainWindow window, string? domain)
-    {
-        var stack = new StackPanel { Spacing = 16, Padding = new Thickness(24, 18, 24, 36) };
-        stack.Children.Add(ParkKit.SerifHeader(L.Tr("排行榜"), 26));
-
-        var boards = AppHost.Instance.Sources.RankingBoards(domain).ToList();
-        if (boards.Count == 0)
-            stack.Children.Add(ParkKit.EmptyState("\uE8CB", L.Tr("暂无可用排行榜")));
-
-        foreach (var section in new[] { "market", "site" })
-        {
-            var groups = boards.Where(b => b.Section == section).GroupBy(b => b.Category)
-                .OrderBy(g => Array.IndexOf(AppSettings.Instance.DomainOrder.ToArray(), g.Key)).ToList();
-            if (groups.Count == 0) continue;
-            stack.Children.Add(ParkKit.SerifHeader(L.Tr(section == "market" ? "市场排行榜" : "站点排行榜"), 20));
-            foreach (var group in groups)
-            {
-                var rows = group.Select(board =>
-                {
-                    var label = board.Source.Name + " · " + L.TranslatePlugin(board.Source.I18n, board.Label);
-                    if (board.Metric.Length > 0) label += " · " + L.TranslatePlugin(board.Source.I18n, board.Metric);
-                    return (UIElement)ParkKit.TonalButton(label,
-                        onClick: () => window.NavigatePrimary(() => new RankingsView(window, board)));
-                });
-                stack.Children.Add(ParkKit.RowGroupCard(L.DomainDisplayName(group.Key), rows));
-            }
-        }
-        return new ScrollViewer { Content = stack };
-    }
+        => new RankingsView(window, domain);
 
     private static async Task PopulateContinueShelfAsync(StackPanel host, WorkNavigationCallbacks callbacks, HistoryDomainScope? scope, Action openHistory, DiscoveryTitles titles, int? restoreFocus = null)
     {

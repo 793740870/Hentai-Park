@@ -371,11 +371,14 @@ export type RankingItem = {
   source: string;
   rank: number;
   title: string;
-  kind: 'work' | 'actress' | 'seller';
+  kind: 'work' | 'actress' | 'genre' | 'seller';
   workId?: string;
   url?: string;
   keyword?: string;
   subtitle?: string;
+  workCount?: number;
+  coverBlurred?: boolean;
+  blocked?: boolean;
   metricText?: string;
   coverAuthorization?: MediaTokenRequest;
 };
@@ -828,7 +831,8 @@ export const api = {
       items: Array<{
         key: string;
         label: string;
-        default?: string | number;
+        type?: 'select' | 'multi';
+        default?: string | number | Array<string | number>;
         values: Array<{ value: string | number | boolean; label: string }>;
       }>;
     }>('/api/v1/sources/' + enc(source) + '/rankings/' + enc(board) + '/options', { signal }),

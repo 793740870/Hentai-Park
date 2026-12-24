@@ -805,6 +805,34 @@ public sealed class AppSettings
         }
     }
 
+    public JsonObject GetRankingSelection()
+    {
+        lock (_lock)
+            return _values["rankingSelection"] is JsonObject selection
+                ? (JsonObject)selection.DeepClone()
+                : new JsonObject();
+    }
+
+    public void UpdateRankingSelection(Action<JsonObject> mutate)
+    {
+        JsonObject next;
+        lock (_lock)
+        {
+            next = _values["rankingSelection"] is JsonObject selection
+                ? (JsonObject)selection.DeepClone()
+                : new JsonObject();
+        }
+        mutate(next);
+        SetNode("rankingSelection", next);
+    }
+
+    public string RankingDetailDestination(string category)
+    {
+        lock (_lock)
+            return _values["rankingSelection"] is JsonObject selection && selection["detailSources"] is JsonObject byCategory &&
+                byCategory[category] is JsonValue value && value.TryGetValue<string>(out var source) ? source : "";
+    }
+
     public string MetadataSearchDestination(string category)
     {
         lock (_lock)
