@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 import uniffi.park_ffi.DownloadBook
 import uniffi.park_ffi.ProgressStore
@@ -76,6 +77,8 @@ internal fun FeedArticle(
     val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val siteReader = rememberSiteReader(prefs)
     val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val canScrollDown by remember(list) { derivedStateOf { list.canScrollForward } }
     val title = detail?.optString("title") ?: preview?.optString("title").orEmpty()
     val blocks = remember(detail) { detail?.optJSONArray("blocks").objects() }
     val media = remember(blocks) { blocks.filter { it.optString("type") in setOf("image", "video") } }
@@ -312,6 +315,27 @@ internal fun FeedArticle(
                             Spacer(Modifier.height(ParkGap.m))
                         }
                     }
+                }
+            }
+            if (canScrollDown) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        scope.launch {
+                            val last = (list.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                            list.scrollToItem(last, scrollOffset = 100_000)
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 16.dp, bottom = 20.dp),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Icon(
+                        painterResource(R.drawable.expand_more),
+                        contentDescription = "一键到底",
+                    )
                 }
             }
         }

@@ -1,11 +1,16 @@
 package com.hentaipark.hentai_park
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
@@ -17,7 +22,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +44,43 @@ import uniffi.park_ffi.StorageException
 
 internal val dimensionLabels = mapOf("all" to "全部", "twoD" to "二次元", "threeD" to "三次元")
 internal val mediaLabels = mapOf("all" to "全部", "image" to "图片", "video" to "视频", "voice" to "音声", "other" to "其他")
+
+private const val CUSTOM_TAB_PREFS = "park_custom_discovery_tabs"
+private const val KEY_ALL_TAB_INDEX = "all_tab_index"
+
+internal object DiscoveryTabOrderState {
+    private var loaded = false
+    var allIndex by mutableIntStateOf(0)
+        private set
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        loaded = true
+        allIndex = context.getSharedPreferences(CUSTOM_TAB_PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_ALL_TAB_INDEX, 0)
+            .coerceAtLeast(0)
+    }
+
+    fun updateAllIndex(context: Context, index: Int) {
+        val clamped = index.coerceAtLeast(0)
+        allIndex = clamped
+        loaded = true
+        context.getSharedPreferences(CUSTOM_TAB_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_ALL_TAB_INDEX, clamped)
+            .apply()
+    }
+}
+
+internal fun orderedDiscoveryTabs(prefs: ReaderPreferences, allIndex: Int = DiscoveryTabOrderState.allIndex): List<String> {
+    val domains = prefs.homeDomains
+    val pos = allIndex.coerceIn(0, domains.size)
+    return buildList(domains.size + 1) {
+        addAll(domains.subList(0, pos))
+        add("")
+        addAll(domains.subList(pos, domains.size))
+    }
+}
 
 internal fun homeScopeSummary(prefs: ReaderPreferences): String =
     prefs.tr(
@@ -236,10 +284,27 @@ internal fun DomainLinks(
     inline: Boolean = false,
     select: (String) -> Unit,
 ) {
+    val context = LocalContext.current
+    LaunchedEffect(context) { DiscoveryTabOrderState.ensureLoaded(context) }
+    var orderSheet by remember { mutableStateOf(false) }
+    if (orderSheet) {
+        DomainOrderSheet(prefs = prefs, dismiss = { orderSheet = false })
+    }
     BoxWithConstraints(if (inline) Modifier.fillMaxWidth().padding(horizontal = ParkGap.s) else Modifier.fillMaxWidth().pageGutter()) {
         val maxLinkWidth = maxWidth * 0.4f
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             DomainTabs(prefs, current, openScope, select, Modifier.weight(1f))
+            IconButton(
+                onClick = { orderSheet = true },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    painterResource(R.drawable.tune),
+                    contentDescription = "自定义标签顺序",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (current.isEmpty()) {
                 VerticalDivider(Modifier.height(20.dp))
                 TextButton(
@@ -266,12 +331,14 @@ private fun DomainTabs(
     select: (String) -> Unit,
     modifier: Modifier,
 ) {
-    val domains = prefs.homeDomains
+    val tabs = remember(prefs.homeDomains, DiscoveryTabOrderState.allIndex) {
+        orderedDiscoveryTabs(prefs, DiscoveryTabOrderState.allIndex)
+    }
     val row = rememberLazyListState()
     val viewport by remember(row) { derivedStateOf { row.layoutInfo.viewportSize.width } }
-    LaunchedEffect(current, domains, viewport) {
+    LaunchedEffect(current, tabs, viewport) {
         if (viewport == 0) return@LaunchedEffect
-        val index = if (current.isEmpty()) 0 else domains.indexOf(current) + 1
+        val index = tabs.indexOf(current).coerceAtLeast(0)
         val layout = row.layoutInfo
         val selected = layout.visibleItemsInfo.firstOrNull { it.index == index }
         if (selected == null || selected.offset < layout.viewportStartOffset ||
@@ -285,21 +352,283 @@ private fun DomainTabs(
         horizontalArrangement = Arrangement.spacedBy(ParkGap.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        item(key = "overview-all") {
+        items(tabs, key = { it.ifEmpty { "overview-all" } }) { id ->
             ParkTab(
-                label = prefs.tr("全部"),
-                selected = current.isEmpty(),
-                onClick = { select("") },
-                onLongClick = openScope,
-            )
-        }
-        items(domains, key = { it }) { id ->
-            ParkTab(
-                label = prefs.tr(domainNames[id] ?: id),
+                label = if (id.isEmpty()) prefs.tr("全部") else prefs.tr(domainNames[id] ?: id),
                 selected = current == id,
                 onClick = { select(id) },
                 onLongClick = openScope,
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DomainOrderSheet(
+    prefs: ReaderPreferences,
+    dismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val defaults = remember { uniffi.park_ffi.discoveryDomains(emptyList(), "all", "all") }
+    val list = rememberLazyListState()
+    var saving by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val allDomains = remember(prefs.domainOrder) {
+        uniffi.park_ffi.discoveryDomains(prefs.domainOrder, "all", "all")
+    }
+    val sourceTabs = remember(prefs.homeDomains, DiscoveryTabOrderState.allIndex) {
+        orderedDiscoveryTabs(prefs, DiscoveryTabOrderState.allIndex)
+    }
+    val draft = remember { mutableStateListOf<String>() }
+    LaunchedEffect(sourceTabs, draggingKey) {
+        if (draggingKey == null && draft.toList() != sourceTabs) {
+            draft.clear()
+            draft.addAll(sourceTabs)
+        }
+    }
+    val density = LocalDensity.current
+    fun swapNeighbors(key: String, notifyHaptic: Boolean) {
+        val visible = list.layoutInfo.visibleItemsInfo
+        val currentInfo = visible.firstOrNull { it.key == key } ?: return
+        val fromIdx = draft.indexOfFirst { it.ifEmpty { "overview-all" } == key }
+        if (fromIdx !in draft.indices) return
+        val draggedTop = currentInfo.offset + dragOffsetY
+        val draggedBottom = draggedTop + currentInfo.size
+        // 只与紧邻的前后项按中点阈值交换，彻底避免边界抖动与连跳
+        if (dragOffsetY > 0f && fromIdx < draft.lastIndex) {
+            val nextKey = draft[fromIdx + 1].ifEmpty { "overview-all" }
+            val nextInfo = visible.firstOrNull { it.key == nextKey }
+            if (nextInfo != null && draggedBottom > nextInfo.offset + nextInfo.size * 0.5f) {
+                draft.add(fromIdx + 1, draft.removeAt(fromIdx))
+                dragOffsetY -= (nextInfo.offset - currentInfo.offset)
+                if (notifyHaptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        } else if (dragOffsetY < 0f && fromIdx > 0) {
+            val prevKey = draft[fromIdx - 1].ifEmpty { "overview-all" }
+            val prevInfo = visible.firstOrNull { it.key == prevKey }
+            if (prevInfo != null && draggedTop < prevInfo.offset + prevInfo.size * 0.5f) {
+                draft.add(fromIdx - 1, draft.removeAt(fromIdx))
+                dragOffsetY -= (prevInfo.offset - currentInfo.offset)
+                if (notifyHaptic) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+    }
+    fun clampDragOffset(key: String) {
+        val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: return
+        val viewStart = list.layoutInfo.viewportStartOffset.toFloat()
+        val viewEnd = list.layoutInfo.viewportEndOffset.toFloat()
+        val minOffset = viewStart - info.offset
+        val maxOffset = (viewEnd - info.size - info.offset).coerceAtLeast(minOffset)
+        dragOffsetY = dragOffsetY.coerceIn(minOffset, maxOffset)
+    }
+    // 拖拽到列表顶部或底部边缘时按真实帧间隔平滑自动滚动（兼容 60Hz/120Hz），到顶/到底即停止不顿挫
+    LaunchedEffect(draggingKey) {
+        if (draggingKey == null) return@LaunchedEffect
+        var lastNanos = 0L
+        val maxSpeedPxPerSec = with(density) { 420.dp.toPx() }
+        while (draggingKey != null) {
+            val frameNanos = withFrameNanos { it }
+            val dt = if (lastNanos == 0L) 0f else ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            lastNanos = frameNanos
+            if (dt <= 0f) continue
+            val key = draggingKey ?: break
+            val info = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key } ?: continue
+            val viewStart = list.layoutInfo.viewportStartOffset.toFloat()
+            val viewEnd = list.layoutInfo.viewportEndOffset.toFloat()
+            val edge = ((viewEnd - viewStart) * 0.18f).coerceAtLeast(1f)
+            val draggedTop = info.offset + dragOffsetY
+            val draggedBottom = draggedTop + info.size
+            val ratio = when {
+                draggedTop < viewStart + edge && list.canScrollBackward ->
+                    -((viewStart + edge - draggedTop) / edge).coerceIn(0f, 1f)
+                draggedBottom > viewEnd - edge && list.canScrollForward ->
+                    ((draggedBottom - (viewEnd - edge)) / edge).coerceIn(0f, 1f)
+                else -> 0f
+            }
+            if (ratio != 0f) {
+                val scrolled = list.scrollBy(ratio * maxSpeedPxPerSec * dt)
+                if (scrolled != 0f) {
+                    dragOffsetY += scrolled
+                    clampDragOffset(key)
+                    swapNeighbors(key, notifyHaptic = false)
+                }
+            }
+        }
+    }
+    fun persist(nextTabs: List<String>) {
+        if (saving) return
+        saving = true
+        val newAllIndex = nextTabs.indexOf("").coerceAtLeast(0)
+        val movedDomains = nextTabs.filter { it.isNotEmpty() }
+        val hiddenDomains = allDomains.filterNot { it in movedDomains }
+        val mergedDomains = movedDomains + hiddenDomains
+        scope.launch {
+            try {
+                DiscoveryTabOrderState.updateAllIndex(context, newAllIndex)
+                prefs.saveDomainOrder(mergedDomains)
+                failed = false
+            } catch (_: StorageException) {
+                failed = true
+            } finally {
+                saving = false
+            }
+        }
+    }
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = { if (!saving && draggingKey == null) dismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetGesturesEnabled = draggingKey == null,
+        containerColor = colors.surfaceContainerHigh,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ParkGap.page)
+                .navigationBarsPadding(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "自定义标签顺序（从左到右）",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "按住右侧图标上下拖拽，卡片会随手指实时移动",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    enabled = !saving && draggingKey == null,
+                    onClick = {
+                        saving = true
+                        scope.launch {
+                            try {
+                                DiscoveryTabOrderState.updateAllIndex(context, 0)
+                                prefs.saveDomainOrder(defaults)
+                                failed = false
+                            } catch (_: StorageException) {
+                                failed = true
+                            } finally {
+                                saving = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(prefs.tr("重置"))
+                }
+            }
+            if (failed) {
+                Text(
+                    prefs.tr("保存失败，请重试"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.error,
+                    modifier = Modifier.padding(top = ParkGap.xs),
+                )
+            }
+            Spacer(Modifier.height(ParkGap.s))
+            LazyColumn(
+                state = list,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
+            ) {
+                itemsIndexed(draft, key = { _, id -> id.ifEmpty { "overview-all" } }) { index, id ->
+                    val itemKey = id.ifEmpty { "overview-all" }
+                    val label = if (id.isEmpty()) prefs.tr("全部") else prefs.tr(domainNames[id] ?: id)
+                    val active = draggingKey == itemKey
+                    val itemModifier = if (active) {
+                        Modifier
+                            .fillMaxWidth()
+                            .zIndex(1f)
+                            .graphicsLayer {
+                                translationY = dragOffsetY
+                                scaleX = 1.02f
+                                scaleY = 1.02f
+                                shadowElevation = 14.dp.toPx()
+                            }
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .animateItem()
+                    }
+                    Surface(
+                        color = if (active) colors.secondaryContainer else colors.surfaceContainerHigh,
+                        shape = RoundedCornerShape(10.dp),
+                        border = if (active) BorderStroke(1.dp, colors.primary) else null,
+                        modifier = itemModifier,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${index + 1}. $label",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) colors.onSecondaryContainer else colors.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .pointerInput(itemKey, saving) {
+                                        if (saving) return@pointerInput
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                draggingKey = itemKey
+                                                dragOffsetY = 0f
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            },
+                                            onDragEnd = {
+                                                draggingKey = null
+                                                dragOffsetY = 0f
+                                                persist(draft.toList())
+                                            },
+                                            onDragCancel = {
+                                                draggingKey = null
+                                                dragOffsetY = 0f
+                                                persist(draft.toList())
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragOffsetY += dragAmount.y
+                                                clampDragOffset(itemKey)
+                                                swapNeighbors(itemKey, notifyHaptic = true)
+                                            },
+                                        )
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painterResource(R.drawable.drag_handle),
+                                    contentDescription = prefs.tr("排序") + " " + label,
+                                    tint = if (active) colors.primary else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (index < draft.lastIndex && !active) {
+                        HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.45f))
+                    }
+                }
+            }
+            Spacer(Modifier.height(ParkGap.m))
         }
     }
 }

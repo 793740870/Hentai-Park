@@ -11,6 +11,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -647,7 +649,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                         catalog.asSequence().filter { it.favorite }.map { it.source to it.workId }.toSet())
                 }
                 // Keep the first item stable while async history is inserted above the keyed shelves.
-                fun LazyListScope.recentHistory() = item(key = "recent-history") {
+                fun LazyListScope.recentHistory(targetDomain: String = homeDomain) = item(key = "recent-history") {
                     Spacer(Modifier.height(1.dp))
                     if (prefs.dataSaver) {
                         Column(Modifier.padding(horizontal=16.dp, vertical=8.dp)) {
@@ -663,7 +665,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                     val history = recentPositions?.getOrNull() ?: return@item
                     val rows=entries.asSequence().filter { row ->
                         val domain=row.contentDomain ?: siteByKey[row.source]?.optString("category")
-                        history.position(row.source, row.workId) != null && (homeDomain.isEmpty() || domain==homeDomain) &&
+                        history.position(row.source, row.workId) != null && (targetDomain.isEmpty() || domain==targetDomain) &&
                             (limitedOverview==null || domain in limitedOverview)
                     }.take(20).toList()
                     if (rows.isEmpty()) return@item
@@ -691,42 +693,83 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                     }
                 }
                 val phoneHome = tab==0 && configuration.smallestScreenWidthDp < 600
-                // The outgoing LazyColumn may still measure after navigation changes homeDomain.
-                val domain = homeDomain
-                val domainList = homeLists[domain]
-                if (tab == 0 && domain.isNotEmpty() && domainList != null) {
-                    domainStates.SaveableStateProvider(domain) {
-                        Column(Modifier.fillMaxSize()) {
-                            if (phoneHome) {
-                                PhoneDiscoveryHeader()
-                                ActiveScopeBar(
-                                    prefs = prefs,
-                                    current = homeDomain,
-                                    openSheet = { homeScopeSheet = true },
-                                ) { homeDomain = it }
+                if (tab == 0) {
+                    LaunchedEffect(context) { DiscoveryTabOrderState.ensureLoaded(context) }
+                    val discoveryTabs = remember(prefs.homeDomains, DiscoveryTabOrderState.allIndex) {
+                        orderedDiscoveryTabs(prefs, DiscoveryTabOrderState.allIndex)
+                    }
+                    val targetPage = discoveryTabs.indexOf(homeDomain).coerceAtLeast(0)
+                    val discoveryPager = rememberPagerState(initialPage = targetPage) { discoveryTabs.size }
+                    LaunchedEffect(homeDomain, discoveryTabs) {
+                        val idx = discoveryTabs.indexOf(homeDomain)
+                        if (idx >= 0 && discoveryPager.currentPage != idx) {
+                            if (kotlin.math.abs(discoveryPager.currentPage - idx) <= 2) {
+                                discoveryPager.animateScrollToPage(idx)
+                            } else {
+                                discoveryPager.scrollToPage(idx)
                             }
-                            PullToRefreshBox(isRefreshing=refreshing,onRefresh={ refresh() }) {
-                                LazyColumn(
-                                    state = domainList,
-                                    contentPadding = PaddingValues(bottom = 16.dp),
-                                ) {
-                                    if (!phoneHome) {
-                                        item {
-                                            DiscoveryToolbar()
+                        }
+                    }
+                    LaunchedEffect(discoveryPager.settledPage, discoveryTabs) {
+                        val settled = discoveryTabs.getOrNull(discoveryPager.settledPage)
+                        if (settled != null && settled != homeDomain) {
+                            homeDomain = settled
+                        }
+                    }
+                    Column(Modifier.fillMaxSize()) {
+                        if (phoneHome) {
+                            PhoneDiscoveryHeader()
+                            ActiveScopeBar(
+                                prefs = prefs,
+                                current = homeDomain,
+                                openSheet = { homeScopeSheet = true },
+                            ) { homeDomain = it }
+                        }
+                        HorizontalPager(
+                            state = discoveryPager,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            beyondViewportPageCount = 0,
+                            key = { discoveryTabs.getOrElse(it) { "" }.ifEmpty { "overview-all" } },
+                        ) { page ->
+                            val pageDomain = discoveryTabs.getOrElse(page) { "" }
+                            val pageList = if (pageDomain.isEmpty()) lists[0] else (homeLists[pageDomain] ?: lists[0])
+                            domainStates.SaveableStateProvider(pageDomain.ifEmpty { "overview-all" }) {
+                                PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh() }) {
+                                    LazyColumn(
+                                        state = pageList,
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        contentPadding = PaddingValues(
+                                            top = if (configuration.smallestScreenWidthDp >= 600) 8.dp else 0.dp,
+                                            bottom = 16.dp,
+                                        ),
+                                    ) {
+                                        if (!phoneHome) {
+                                            item { DiscoveryToolbar() }
+                                            item { DiscoveryCategories() }
+                                            item {
+                                                ActiveScopeBar(
+                                                    prefs = prefs,
+                                                    current = pageDomain,
+                                                    openSheet = { homeScopeSheet = true },
+                                                ) { homeDomain = it }
+                                            }
                                         }
-                                        item {
-                                            DiscoveryCategories()
-                                        }
-                                        item {
-                                            ActiveScopeBar(
-                                                prefs = prefs,
-                                                current = homeDomain,
-                                                openSheet = { homeScopeSheet = true },
-                                            ) { homeDomain = it }
-                                        }
+                                        recentHistory(pageDomain)
+                                        homeShelves(
+                                            shelves,
+                                            store,
+                                            prefs,
+                                            pageDomain,
+                                            chapterId == null,
+                                            shelfProgress,
+                                            { retry++ },
+                                            { homeDomain = it },
+                                            ::openShelf,
+                                            pageList,
+                                            inlineDomains = pageDomain.isEmpty() && shortLandscape,
+                                        ) { openDiscovery() }
                                     }
-                                    recentHistory()
-                                    homeShelves(shelves,store,prefs,domain,chapterId==null,shelfProgress,{ retry++ },{homeDomain=it},::openShelf,domainList) { openDiscovery() }
                                 }
                             }
                         }
