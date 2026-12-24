@@ -171,7 +171,11 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
     // load returns before DetailBarActions is composed, so an unkeyed slot
     // otherwise keeps the previous site's title and actions.
     val toolbarActions = remember(source, id, aggregate, reverse, special) { mutableStateOf<DetailToolbar?>(null) }
-    CompositionLocalProvider(LocalReaderToolbar provides changeToolbar, LocalDetailActions provides toolbarActions.takeUnless { readerToolbar }) {
+    CompositionLocalProvider(
+        LocalReaderToolbar provides changeToolbar,
+        LocalDetailActions provides toolbarActions.takeUnless { readerToolbar },
+        LocalInsetReader provides true,
+    ) {
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         if(!readerToolbar)Row(Modifier.fillMaxWidth().padding(horizontal = ParkGap.iconEdge), verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
             ParkBackButton(prefs) { if (dispatcher != null) dispatcher.onBackPressed() else up() }
