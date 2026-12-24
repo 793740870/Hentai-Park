@@ -717,7 +717,7 @@ private func chartCategoryLabel(_ id: String, tr: (String) -> String) -> String 
       source: chart.site.key,
       address: coverURL,
       aspect: width / 104,
-      placeholder: ParkAspect.placeholderSymbol(mediaType: chart.site.type, category: chart.category),
+      placeholder: ParkAspect.placeholderSymbol(mediaType: chart.site.mediaType, category: chart.category),
       coverBlurred: row.coverBlurred == true,
       maxDecodeSize: 280,
       cornerRadius: ParkRadii.small
