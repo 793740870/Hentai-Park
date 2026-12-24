@@ -122,5 +122,8 @@
   "没有找到": "沒有找到",
   "已选 {count}": "已選 {count}",
   "已安装": "已安裝",
-  "全选": "全選"
+  "全选": "全選",
+  "电脑缺少 Microsoft Edge WebView2 组件，所有站点都无法加载。安装后点“重试”即可": "電腦缺少 Microsoft Edge WebView2 元件，所有站點都無法載入。安裝後點「重試」即可",
+  "Microsoft Edge WebView2 组件启动失败，所有站点都无法加载。请重启电脑后再试": "Microsoft Edge WebView2 元件啟動失敗，所有站點都無法載入。請重新啟動電腦後再試",
+  "下载 WebView2": "下載 WebView2"
 }

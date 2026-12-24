@@ -122,5 +122,8 @@
   "没有找到": "没有找到",
   "已选 {count}": "已选 {count}",
   "已安装": "已安装",
-  "全选": "全选"
+  "全选": "全选",
+  "电脑缺少 Microsoft Edge WebView2 组件，所有站点都无法加载。安装后点“重试”即可": "电脑缺少 Microsoft Edge WebView2 组件，所有站点都无法加载。安装后点“重试”即可",
+  "Microsoft Edge WebView2 组件启动失败，所有站点都无法加载。请重启电脑后再试": "Microsoft Edge WebView2 组件启动失败，所有站点都无法加载。请重启电脑后再试",
+  "下载 WebView2": "下载 WebView2"
 }
