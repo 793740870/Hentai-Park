@@ -225,18 +225,6 @@ internal fun GameScreen(
     leave: () -> Unit,
 ) {
     val context = LocalContext.current
-    if (!remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }) {
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = ParkGap.xs), verticalAlignment = Alignment.CenterVertically) {
-                ParkBackButton(prefs, onClick = leave)
-                ParkBarTitle(title.ifBlank { prefs.tr("在线游戏") })
-            }
-            Box(Modifier.fillMaxSize().padding(ParkGap.page), contentAlignment = Alignment.Center) {
-                Text(prefs.tr("请更新 Android System WebView 后重试在线游戏"))
-            }
-        }
-        return
-    }
     var target by remember { mutableStateOf<OnlineGame?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -312,6 +300,7 @@ private fun GameBrowser(
     failed: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val multiProfile = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
     val scope = rememberCoroutineScope()
     val keys = remember { GameKeys() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -596,7 +585,7 @@ private fun GameBrowser(
                     WebView(ctx).apply {
                         val browser = this
                         setBackgroundColor(android.graphics.Color.BLACK)
-                        WebViewCompat.setProfile(this, game.profileName())
+                        if (multiProfile) WebViewCompat.setProfile(this, game.profileName())
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = true
@@ -610,7 +599,8 @@ private fun GameBrowser(
                         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                             WebViewCompat.addDocumentStartJavaScript(this, gameResourceCacheScript, setOf("*"))
                         }
-                        WebViewCompat.getProfile(this).cookieManager.setAcceptThirdPartyCookies(this, false)
+                        if (multiProfile) WebViewCompat.getProfile(this).cookieManager.setAcceptThirdPartyCookies(this, false)
+                        else CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                         setDownloadListener { _, _, _, _, _ -> }
                         webChromeClient = object : WebChromeClient() {
                             override fun onPermissionRequest(request: PermissionRequest) = request.deny()

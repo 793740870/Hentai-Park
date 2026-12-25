@@ -132,11 +132,7 @@ internal fun WebVideo(target: WebPlayback, source: String, prefs: ReaderPreferen
     fun navigation(url: String, frame: Boolean) = synchronized(active) {
         active.get() && target.allowsNavigation(url, frame)
     }
-    val supported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
-    if (!supported) {
-        LaunchedEffect(Unit) { onFailure("请更新 Android System WebView 后重试网页播放") }
-        return
-    }
+    val profileSupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) }
     var browser by remember { mutableStateOf<WebView?>(null) }
     var profile by remember { mutableStateOf<String?>(null) }
     var document by remember(target) { mutableIntStateOf(0) }
@@ -229,7 +225,7 @@ internal fun WebVideo(target: WebPlayback, source: String, prefs: ReaderPreferen
             val view = this
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             try {
-                profile = PlayerProfiles.open(view)
+                if (profileSupported) profile = PlayerProfiles.open(view)
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -242,7 +238,8 @@ internal fun WebVideo(target: WebPlayback, source: String, prefs: ReaderPreferen
                     setSupportMultipleWindows(true)
                     javaScriptCanOpenWindowsAutomatically = false
                 }
-                WebViewCompat.getProfile(view).cookieManager.setAcceptThirdPartyCookies(view, false)
+                if (profileSupported) WebViewCompat.getProfile(view).cookieManager.setAcceptThirdPartyCookies(view, false)
+                else CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
                 if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                     runCatching {
                         WebViewCompat.addDocumentStartJavaScript(
