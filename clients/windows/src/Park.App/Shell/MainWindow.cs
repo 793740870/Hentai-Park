@@ -10,6 +10,7 @@ using Park.App.Services;
 using Park.App.Theme;
 using Park.App.Views;
 using Park.Core.Configuration;
+using Park.Core.Diagnostics;
 using Park.Core.Localization;
 using Park.Core.Models;
 using Park.Library;
