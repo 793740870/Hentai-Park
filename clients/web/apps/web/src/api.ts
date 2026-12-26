@@ -1109,7 +1109,7 @@ export const api = {
       body: JSON.stringify({ requestKey: requestKey() }),
     }),
   gameSavesExport: (gameId: string) =>
-    request<{source:string;game:string;origin:string;localStorage:Record<string,string>}>('/api/v1/game-sessions/' + enc(gameId) + '/saves'),
+    request<{source:string;game:string;workId:string;storageId:string;origin:string;localStorage:Record<string,string>}>('/api/v1/game-sessions/' + enc(gameId) + '/saves'),
   gameSavesImport: (gameId: string, saves: Record<string, unknown>) =>
     request<{ imported: boolean; keys:number }>('/api/v1/game-sessions/' + enc(gameId) + '/saves', {
       method: 'POST',
