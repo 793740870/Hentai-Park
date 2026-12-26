@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
-import { api, historyScopeKey, type ApiWork, type Source } from '../api.js';
+import { api, historyScopeKey, type ApiWork, type HistoryEntry, type Source } from '../api.js';
 import { SourceCatalog, navigateClick } from '../app/app-context.js';
 import { FeatureIcon, NavigationIcon, categoryInScope, categoryLabels, domainHref, domainOrder } from '../browse-ui.js';
 import { refreshBrowseSessions } from '../browse-session-cache.js';
@@ -160,8 +160,9 @@ export function DiscoverPage({
     !hiddenHistory.includes(historyScopeKey(entry)) && !(work && isWorkBlocked(work, prefs.settings)),
   );
 
-  const removeHistory = async (key: string, title: string) => {
+  const removeHistory = async (entry: HistoryEntry, title: string) => {
     if (removingHistory) return;
+    const key = historyScopeKey(entry);
     setRemovingHistory(key);
     try {
       if (!await confirmAction({
@@ -170,7 +171,7 @@ export function DiscoverPage({
         confirmLabel: t('删除'),
         danger: true,
       })) return;
-      await api.deleteHistoryEntries([key]);
+      await api.deleteHistoryEntries([entry]);
       setHiddenHistory((value) => [...value, key]);
       window.dispatchEvent(new Event('hp:invalidate'));
     } catch (error) {
@@ -538,11 +539,15 @@ export function DiscoverPage({
             <h2>{t('继续看')}</h2>
             {visibleHistory.length > 1 ? (
               <div className="shelf-actions history-header-arrows">
-                <button className="chip" onClick={() => moveHistory(-1)} aria-label={t('向前浏览')}>
-                  {t('上一页')}
+                <button className="chip" onClick={() => moveHistory(-1)} aria-label={t('向前浏览')} disabled={historyEdges.start}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M20 12H4m7-7-7 7 7 7" />
+                  </svg>
                 </button>
-                <button className="chip" onClick={() => moveHistory(1)} aria-label={t('向后浏览')}>
-                  {t('下一页')}
+                <button className="chip" onClick={() => moveHistory(1)} aria-label={t('向后浏览')} disabled={historyEdges.end}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                    <path d="M4 12h16m-7-7 7 7-7 7" />
+                  </svg>
                 </button>
               </div>
             ) : null}
@@ -608,7 +613,7 @@ export function DiscoverPage({
                     openHref={href}
                     compact
                     progressLabel={progressLabel}
-                    onRemove={() => void removeHistory(historyKey, work.title)}
+                    onRemove={() => void removeHistory(entry, work.title)}
                   />
                 ) : (
                   <article className="continue-card" key={historyKey}>
@@ -619,7 +624,7 @@ export function DiscoverPage({
                       <button
                         className="chip continue-card-remove"
                         type="button"
-                        onClick={() => void removeHistory(historyKey, entry.workTitle ?? entry.workId)}
+                        onClick={() => void removeHistory(entry, entry.workTitle ?? entry.workId)}
                       >
                         {t('移除')}
                       </button>

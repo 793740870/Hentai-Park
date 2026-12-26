@@ -389,6 +389,7 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
           if(new Set(chapters.map(row=>row.chapterId)).size!==chapters.length)throw bad('chapters contains duplicate IDs');
           const readState=body.readState;
           return idempotent(db,request,reply,'chapters.read-state',body,{source,workId,chapters,readState},()=>{
+            if (readSetting('incognito') === true) throw conflict('Read state is paused');
             ensureWork(db,source,workId);
             for(const chapter of chapters){const row=db.db.prepare(`SELECT version,node_type FROM chapters WHERE source=? AND work_id=? AND chapter_id=? AND ${listedChapter}`).get(source,workId,chapter.chapterId);if(!row)throw notFound('Chapter not found');if(row.node_type==='directory'||row.node_type==='other')throw bad('Chapter is not consumable');if(Number(row.version)!==chapter.version)throw conflict('Chapter version conflict');}
             const items=chapters.map(chapter=>{db.db.prepare(`UPDATE chapters SET read_state=$state, version=version+1, progress_updated_at=$now,

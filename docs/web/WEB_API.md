@@ -91,6 +91,7 @@
 | POST | `/api/v1/library/migrate` | 跨站迁移收藏、分类、章节进度、历史和小说笔记；未匹配进度时保留原收藏 |
 | GET | `/api/v1/maintenance/storage` | 服务端数据库、已完成下载和自动备份占用统计 |
 | POST | `/api/v1/maintenance/delete-read-downloads` | 将已读章节的服务端下载加入删除队列 |
+| POST | `/api/v1/works/:source/:workId/chapters/read-state` | 提交 `{chapters, readState, requestKey}`。每批 1–200 个不重复的 `{chapterId, version}`，目标状态为 `read` 或 `unread`。无痕或章节版本冲突返回 409 |
 | GET | `/api/v1/history` | 历史和继续阅读列表 |
 | DELETE | `/api/v1/history` | 携带 `requestKey`，可按 `scopeKeys` 删除所选记录，或用 `scope: {source?, categories?}` 清空指定范围 |
 | PATCH | `/api/v1/history/:source/:workId/:chapterId` | 写入漫画页码、视频/音声时间点和有效进度 |
@@ -105,6 +106,11 @@
 页码以零为起点。进度写入携带章节 `version`；过时版本返回 `CONFLICT`，客户端重读服务端版本后再提交。`history.scope_key` 是 `JSON.stringify([source, workId, chapterId ?? null])`，作品级历史与名为 `__work__` 的真实章节互不冲突。无痕模式不写入历史和进度。
 
 范围清理取站点和内容分区的交集。省略其中一个条件表示该维度不限，空分区数组匹配零条。清空所有历史需显式发送 `all: true`。清理历史保留章节进度、收藏和下载。
+
+Web 确认删除时带上用户看到的历史快照。服务端在同一写事务中校验，任一项变化均返回 409 并回滚，重新读取后再确认。未提供快照字段的旧客户端继续沿用原有校验。
+
+- 删除所选记录时，`scopeKeys` 包含 1–1,000 个键。`expectedTimes` 按相同顺序给出每条记录的 `updatedAt`。
+- 按范围清空时，`expectedCount` 和 `expectedLatest` 分别为整个范围的记录数和最新更新时间。将所有 `[scopeKey, updatedAt]` 按键的 JavaScript 字符串顺序升序排列，使用 `JSON.stringify` 序列化数组。`expectedDigest` 是该字符串的 UTF-8 字节的 SHA-256 小写十六进制值。浏览器缺少 Web Crypto 时改传原序列化字符串 `expectedEntries`。
 
 ## 5. 下载任务
 

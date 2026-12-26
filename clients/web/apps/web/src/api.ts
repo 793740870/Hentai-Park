@@ -367,6 +367,18 @@ export function historyScopeKey(entry: Pick<HistoryEntry, 'source' | 'workId' | 
   return JSON.stringify([entry.source, entry.workId, entry.chapterId ?? null]);
 }
 
+// Count and newest time alone cannot distinguish two different histories after
+// an import. Preserve the exact identity and last write of each confirmed row.
+async function historySnapshot(rows: HistoryEntry[]) {
+  const snapshot = JSON.stringify(rows
+    .map(row => [historyScopeKey(row), row.updatedAt] as const)
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  if (!globalThis.crypto?.subtle) return { expectedEntries: snapshot };
+  const bytes = new TextEncoder().encode(snapshot);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return { expectedDigest: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') };
+}
+
 export type RankingItem = {
   source: string;
   rank: number;
@@ -934,15 +946,22 @@ export const api = {
         }),
       { signal },
     ),
-  deleteHistoryEntries: (scopeKeys: string[]) =>
-    request<{ deleted: boolean }>('/api/v1/history', {
-      method: 'DELETE',
-      body: JSON.stringify({ scopeKeys, requestKey: requestKey() }),
-    }),
-  clearHistoryScope: (source?: string, categories?: string) =>
+  deleteHistoryEntries: (rows: HistoryEntry[]) =>
     request<{ deleted: boolean }>('/api/v1/history', {
       method: 'DELETE',
       body: JSON.stringify({
+        scopeKeys: rows.map(historyScopeKey),
+        expectedTimes: rows.map(entry => entry.updatedAt),
+        requestKey: requestKey(),
+      }),
+    }),
+  clearHistoryScope: async (rows: HistoryEntry[], source?: string, categories?: string) =>
+    request<{ deleted: boolean }>('/api/v1/history', {
+      method: 'DELETE',
+      body: JSON.stringify({
+        ...await historySnapshot(rows),
+        expectedCount: rows.length,
+        expectedLatest: rows.reduce((latest, row) => row.updatedAt && row.updatedAt > latest ? row.updatedAt : latest, ''),
         ...(source === undefined && categories === undefined ? { all: true } :
           { scope: { source, categories: categories === undefined ? undefined : categories.split(',').filter(Boolean) } }),
         requestKey: requestKey(),
