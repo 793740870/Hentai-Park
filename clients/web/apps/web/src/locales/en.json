@@ -2231,5 +2231,6 @@
   "已离线": "Offline",
   "继续下载": "Resume download",
   "离线资源已就绪": "Offline copy ready",
-  "保存文件到本地": "Save file to device"
+  "保存文件到本地": "Save file to device",
+  "管理账号": "Manage Account"
 }
