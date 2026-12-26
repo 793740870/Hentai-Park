@@ -1,7 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  createReadStream,
   existsSync,
   mkdirSync,
   lstatSync,
@@ -300,6 +299,15 @@ export function registerDataRoutes(router: FastifyInstance, options: {
       verifiedPaths.push({ path: actual, meta: JSON.parse(String(file.metadata_json ?? '{}')), bytesCount: stat.size, dev:stat.dev, ino:stat.ino });
     }
 
+    async function openVerified(f: typeof verifiedPaths[number]) {
+      const fd = await open(f.path, 'r');
+      try {
+        const stat = await fd.stat();
+        if (!stat.isFile() || stat.dev !== f.dev || stat.ino !== f.ino || stat.size !== f.bytesCount)
+          throw fail('OFFLINE_FILE_CHANGED', 409);
+        return fd;
+      } catch (error) { await fd.close(); throw error; }
+    }
     async function extension(f: typeof verifiedPaths[number]) {
       const format = String(f.meta.format ?? '').toLowerCase();
       switch (f.meta.kind) {
@@ -321,32 +329,27 @@ export function registerDataRoutes(router: FastifyInstance, options: {
     if (verifiedPaths.length === 1) {
       const single = verifiedPaths[0]!;
       if (single.meta.kind === 'novel') {
-        const parsed = JSON.parse(readFileSync(single.path, 'utf8')) as { title?: string; paragraphs?: string[] };
+        const fd = await openVerified(single);
+        const body = await fd.readFile('utf8').finally(() => fd.close());
+        const parsed = JSON.parse(body) as { title?: string; paragraphs?: string[] };
         const plain = [parsed.title ?? '', ...(parsed.paragraphs ?? [])].filter(Boolean).join('\n\n');
         return reply
           .type('text/plain; charset=utf-8')
           .header('content-disposition', attachmentName(baseName + '.txt'))
           .send(plain);
       }
+      const ext = await extension(single);
+      const fd = await openVerified(single);
       return reply
         .type('application/octet-stream')
         .header('content-length', single.bytesCount)
-        .header('content-disposition', attachmentName(baseName + '.' + await extension(single)))
-        .send(createReadStream(single.path));
+        .header('content-disposition', attachmentName(baseName + '.' + ext))
+        .send(fd.createReadStream());
     }
     // Multiple raw files (e.g. HLS or image folder) -> archive as .zip
     const manifest = verifiedPaths.find(file => file.meta.kind === 'manifest');
     const names = new Set<string>();
     checkRawZipBudget(verifiedPaths.map(f => f.bytesCount));
-    async function openVerified(f: typeof verifiedPaths[number]) {
-      const fd = await open(f.path, 'r');
-      try {
-        const stat = await fd.stat();
-        if (!stat.isFile() || stat.dev !== f.dev || stat.ino !== f.ino || stat.size !== f.bytesCount)
-          throw fail('OFFLINE_FILE_CHANGED', 409);
-        return fd;
-      } catch (error) { await fd.close(); throw error; }
-    }
     const entries = [];
     for (const [idx, f] of verifiedPaths.entries()) {
       let name: string;
@@ -356,7 +359,9 @@ export function registerDataRoutes(router: FastifyInstance, options: {
         name = relative(dirname(manifest.path), f.path).split(sep).join('/');
       } else {
         const index = typeof block === 'number' && Number.isSafeInteger(block) && block >= 0 ? block : idx;
-        name = String(index + 1).padStart(6, '0') + '.' + await extension(f);
+        const ext = await extension(f);
+        const prefix = manifest && ext === 'bin' ? 'block-' : '';
+        name = prefix + String(index + 1).padStart(6, '0') + '.' + ext;
       }
       if (!name.split('/').every(part => /^[a-z0-9][a-z0-9._-]*$/i.test(part)) || names.has(name.toLowerCase()))
         throw fail('OFFLINE_FILE_CHANGED', 409);

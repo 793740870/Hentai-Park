@@ -4,7 +4,7 @@ import { chapterIdentityKey } from '@hentai-park/domain-model';
 import { api } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { t } from '../i18n.js';
-import { dedupeDownload, useBackDismissable } from '../native.js';
+import { dedupeDownload, useBackDismissable, useDownloadTelemetry } from '../native.js';
 import { errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 
 interface MediaDownloadButtonProps {
@@ -35,13 +35,14 @@ export function MediaDownloadButton(props: MediaDownloadButtonProps) {
 function DownloadControl({ source, workId, chapterId, mediaKind, navigate }: MediaDownloadButtonProps) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const version = useServerVersion();
+  const version = useServerVersion(['download.statusChanged', 'backup.restored', 'sync.required']);
   const identity = { source, workId, chapterId, variant: 'original' };
   const state = useAsync(signal => api.downloads(identity, signal), [source, workId, chapterId], undefined, { refreshKey: version });
   const task = state.data?.items.find(item => item.source === source && item.workId === workId &&
     item.chapterId === chapterId && item.variant === identity.variant);
   const completed = !state.error && task && !task.damaged && task.status === 'completed' ? task.taskId : undefined;
   const running = task?.status === 'running' || task?.status === 'queued';
+  const telemetry = useDownloadTelemetry(task?.status === 'running');
   const action = task?.status === 'paused' ? 'resume' : task?.status === 'failed' && task.recoverable ? 'retry' : undefined;
   const manage = state.error || task?.damaged || (task && !completed && !running && !action);
   useBackDismissable(open && Boolean(completed), () => setOpen(false));
@@ -73,7 +74,10 @@ function DownloadControl({ source, workId, chapterId, mediaKind, navigate }: Med
   else if (manage) label = t('查看下载任务');
   else if (completed) label = t('已离线');
   else if (running) {
-    const percent = task.totalCount > 0 ? Math.min(99, Math.round(task.completedCount * 100 / task.totalCount)) : 0;
+    const current = task.status === 'running' ? telemetry[task.taskId] : undefined;
+    const total = current?.totalCount ?? task.totalCount;
+    const progress = current?.completedCount ?? task.completedCount;
+    const percent = total > 0 ? Math.min(99, Math.round(progress * 100 / total)) : 0;
     label = percent ? `${t('下载中')} ${percent}%` : t('下载中');
   } else if (action) label = action === 'resume' ? t('继续下载') : t('重试下载');
 
