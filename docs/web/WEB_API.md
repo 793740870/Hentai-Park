@@ -30,7 +30,8 @@
 | GET | `/api/v1/discovery` | 全局、域或站点的真实推荐货架；支持 `source`、`category`、`categories`、`limit` |
 | GET | `/api/v1/sources` | 站点列表和健康状态 |
 | GET | `/api/v1/sources/:key` | 站点 manifest 摘要、能力和目录状态 |
-| POST | `/api/v1/sources/:key/enable` | 启用或停用站点，body `{enabled}` |
+| POST | `/api/v1/sources/:key/enable` | 启用或停用站点，提交 `{enabled, requestKey}` |
+| DELETE | `/api/v1/sources/:key` | 卸载第三方站点，Web 提交 `{expectedSha256, requestKey}`。已装摘要不匹配或带摘要请求删除内置站点时返回 409。内置站点在界面走停用操作 |
 | POST | `/api/v1/sources/:key/update` | 安装、更新或回滚站点；操作由服务端任务化 |
 | POST | `/api/v1/sources/:key/login` | 启动站点登录流程，不返回 Cookie |
 | POST | `/api/v1/sources/:key/verify` | 执行站点声明的访问确认 |
