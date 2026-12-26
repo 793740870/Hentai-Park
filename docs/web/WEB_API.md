@@ -117,7 +117,10 @@ Web 确认删除时带上用户看到的历史快照。服务端在同一写事�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/downloads` | 任务列表、进度、错误和分页。作品卡片可带会话授权的封面；章节的 `lastReadAt`、`chapterSort` 用于在可读下载中定位续读入口。 |
-| POST | `/api/v1/downloads` | 创建任务；body `{source, workId, chapterId, variant?, requestKey}` |
+| GET | `/api/v1/downloads/lines` | 创建前按查询参数 `source`、`workId` 和 `chapterId` 读取视频线路，返回 `{items, requestId}`。每条为 `{key, label, format?, quality?}` |
+| POST | `/api/v1/downloads` | 创建任务，提交 `{source, workId, chapterId, variant?, lineKey?, requestKey}` |
+| GET | `/api/v1/downloads/:id/lines` | 读取暂停或失败的视频任务可用线路、当前选择和版本 |
+| POST | `/api/v1/downloads/:id/line` | 提交 `{key, version, requestKey}` 更新可编辑任务的线路并重新排队 |
 | POST | `/api/v1/downloads/:id/pause` | 暂停等待中或下载中的任务 |
 | POST | `/api/v1/downloads/:id/resume` | 恢复暂停任务 |
 | POST | `/api/v1/downloads/:id/retry` | 对可重试失败创建新的请求尝试 |
@@ -125,6 +128,8 @@ Web 确认删除时带上用户看到的历史快照。服务端在同一写事�
 | DELETE | `/api/v1/downloads/:id` | 创建删除意图并删除任务/文件 |
 
 下载资源身份是 `source + workId + chapterId + variant`，请求级 `requestKey` 只用于 `operation + requestKey` 幂等，不作为资源或 taskId。variant 必须是稳定业务标识，禁止 URL、控制字符和 URI scheme。
+
+分集视频下载可省略 `lineKey` 让服务端自动选择。显式线路使用该集候选的 64 位小写十六进制键，限 `original` 变体。直播、帖子内媒体和非视频章节不能使用此接口选线。新任务入队前复核线路，失效返回 409。同一资源已有任务时，省略线路或指定相同线路会复用任务，显式改为另一条线路返回 409 并保留原计划。
 
 规范资源键由领域函数生成：收藏为 `collection:` 加作品 JSON tuple，订阅为 `subscription:` 加来源、维度、目标 JSON tuple，下载为 `download:` 加来源、作品、章节、变体 JSON tuple。新建下载的 taskId 使用规范下载键；已有持久化 taskId 保持稳定，按资源 tuple 去重。下载控制请求在 path 中编码整个 taskId，不能按冒号拆分身份。
 

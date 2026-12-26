@@ -988,7 +988,11 @@ export const api = {
     ),
   downloads: (params: { cursor?: string; limit?: number } | Required<DownloadIdentity> = {}, signal?: AbortSignal) =>
     request<ApiEnvelope<DownloadTask>>('/api/v1/downloads' + query(params), { signal }),
-  createDownload: (input: DownloadIdentity) =>
+  downloadLines: (input: Pick<DownloadIdentity, 'source' | 'workId' | 'chapterId'>, signal?: AbortSignal) =>
+    request<{items: {key: string; label: string; format?: string; quality?: number}[]}>(
+      '/api/v1/downloads/lines' + query(input), { signal },
+    ),
+  createDownload: (input: DownloadIdentity & {lineKey?: string}) =>
     request<DownloadTask>('/api/v1/downloads', {
       method: 'POST',
       body: JSON.stringify({ ...input, requestKey: requestKey() }),
