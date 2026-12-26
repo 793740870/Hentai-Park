@@ -300,16 +300,26 @@ export function registerDataRoutes(router: FastifyInstance, options: {
       verifiedPaths.push({ path: actual, meta: JSON.parse(String(file.metadata_json ?? '{}')), bytesCount: stat.size, dev:stat.dev, ino:stat.ino });
     }
 
-    const single = verifiedPaths.find((f) => ['video', 'audio', 'novel', 'script', 'attachment'].includes(String(f.meta.kind))) ?? verifiedPaths[0]!;
+    async function extension(f: typeof verifiedPaths[number]) {
+      const format = String(f.meta.format ?? '').toLowerCase();
+      switch (f.meta.kind) {
+        case 'image': {
+          const fd = await openVerified(f);
+          try {
+            const head = Buffer.alloc(12);
+            const { bytesRead } = await fd.read(head, 0, head.length, 0);
+            try { return imageExtension(head.subarray(0, bytesRead)); } catch { return 'bin'; }
+          } finally { await fd.close(); }
+        }
+        case 'script': return format === 'json' ? 'json' : 'txt';
+        case 'subtitle': return ['srt', 'ass', 'vtt', 'lrc'].includes(format) ? format : 'txt';
+        case 'video': return ['webm', 'mkv', 'mov', 'm4v'].includes(format) ? format : 'mp4';
+        case 'audio': return ['m4a', 'wav', 'flac', 'aac', 'ogg', 'opus', 'webm'].includes(format) ? format : 'mp3';
+        default: return 'bin';
+      }
+    }
     if (verifiedPaths.length === 1) {
-      const ext =
-        single.meta.kind === 'video'
-          ? 'mp4'
-          : single.meta.kind === 'audio'
-            ? String(single.meta.format ?? 'mp3')
-            : single.meta.kind === 'novel'
-              ? 'txt'
-              : 'bin';
+      const single = verifiedPaths[0]!;
       if (single.meta.kind === 'novel') {
         const parsed = JSON.parse(readFileSync(single.path, 'utf8')) as { title?: string; paragraphs?: string[] };
         const plain = [parsed.title ?? '', ...(parsed.paragraphs ?? [])].filter(Boolean).join('\n\n');
@@ -321,7 +331,7 @@ export function registerDataRoutes(router: FastifyInstance, options: {
       return reply
         .type('application/octet-stream')
         .header('content-length', single.bytesCount)
-        .header('content-disposition', attachmentName(baseName + '.' + ext))
+        .header('content-disposition', attachmentName(baseName + '.' + await extension(single)))
         .send(createReadStream(single.path));
     }
     // Multiple raw files (e.g. HLS or image folder) -> archive as .zip
@@ -340,18 +350,13 @@ export function registerDataRoutes(router: FastifyInstance, options: {
     const entries = [];
     for (const [idx, f] of verifiedPaths.entries()) {
       let name: string;
-      if (manifest) name = relative(dirname(manifest.path), f.path).split(sep).join('/');
-      else {
-        let ext = 'bin';
-        if (f.meta.kind === 'image') {
-          const fd = await openVerified(f);
-          try {
-            const head = Buffer.alloc(12);
-            const { bytesRead } = await fd.read(head, 0, head.length, 0);
-            ext = imageExtension(head.subarray(0, bytesRead));
-          } finally { await fd.close(); }
-        }
-        name = String(idx + 1).padStart(6, '0') + '.' + ext;
+      // HLS playlists reference the worker's original relative filenames.
+      const block = f.meta.blockIndex;
+      if (manifest && (block == null || f.meta.kind === 'manifest')) {
+        name = relative(dirname(manifest.path), f.path).split(sep).join('/');
+      } else {
+        const index = typeof block === 'number' && Number.isSafeInteger(block) && block >= 0 ? block : idx;
+        name = String(index + 1).padStart(6, '0') + '.' + await extension(f);
       }
       if (!name.split('/').every(part => /^[a-z0-9][a-z0-9._-]*$/i.test(part)) || names.has(name.toLowerCase()))
         throw fail('OFFLINE_FILE_CHANGED', 409);

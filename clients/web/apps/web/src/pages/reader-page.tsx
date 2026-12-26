@@ -1291,7 +1291,7 @@ export function ReaderPage({
       ) : null}
 
       <StateView loading={state.loading} error={state.error} empty={false}>
-        {reader && !reader.webPlayer && !['video', 'voice'].includes(reader.mediaKind) && !embedded ? (
+        {reader && !reader.webPlayer && !['video', 'voice', 'article'].includes(reader.mediaKind) && !(reader.blocks || reader.offlineContent?.blocks) && !embedded ? (
           <ReaderNavigation source={source} workId={workId} chapterId={chapterId}
             onAdjacent={reader.mediaKind==='novel' ? setAdjacent : undefined} />
         ) : null}
