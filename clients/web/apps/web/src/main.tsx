@@ -21,6 +21,7 @@ import './controls.css';
 import './desktop.css';
 import './refactor-ux.css';
 import './mobile-browse.css';
+import './interaction.css';
 import appIcon from './app-icon.png';
 import { allPages, api, request, subscribeEvents, type DomainEvent, type Session } from './api.js';
 import {
