@@ -26,7 +26,7 @@
     {
       "key": "risu_realm",
       "name": "RisuRealm",
-      "version": "0.0.7",
+      "version": "0.0.8",
       "minAppVersion": "0.14.0",
       "type": "tavern",
       "category": "tavern",
@@ -36,7 +36,7 @@
     {
       "key": "hentaiasmr",
       "name": "Hentai ASMR",
-      "version": "0.0.6",
+      "version": "0.0.7",
       "minAppVersion": "0.13.6",
       "type": "voice",
       "category": "asmr",
@@ -116,7 +116,7 @@
     {
       "key": "feedmrds",
       "name": "每日大赛",
-      "version": "0.0.16",
+      "version": "0.0.17",
       "type": "article",
       "category": "feed",
       "file": "feedmrds.js",
@@ -136,7 +136,7 @@
     {
       "key": "pixibb",
       "name": "PixiBB",
-      "version": "0.0.12",
+      "version": "0.0.13",
       "type": "comic",
       "category": "gallery",
       "file": "pixibb.js",
@@ -156,7 +156,7 @@
     {
       "key": "pornpics",
       "name": "PornPics",
-      "version": "0.0.13",
+      "version": "0.0.14",
       "type": "comic",
       "category": "gallery",
       "file": "pornpics.js",
@@ -356,7 +356,7 @@
     {
       "key": "pornhub",
       "name": "Pornhub",
-      "version": "0.0.17",
+      "version": "0.0.18",
       "type": "video",
       "category": "adult",
       "file": "pornhub.js",
@@ -376,7 +376,7 @@
     {
       "key": "xhamster",
       "name": "xHamster",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "type": "video",
       "category": "adult",
       "file": "xhamster.js",
@@ -386,7 +386,7 @@
     {
       "key": "porn91",
       "name": "91视频",
-      "version": "0.0.18",
+      "version": "0.0.19",
       "type": "video",
       "category": "adult",
       "file": "porn91.js",
@@ -396,7 +396,7 @@
     {
       "key": "spankbang",
       "name": "SpankBang",
-      "version": "0.0.16",
+      "version": "0.0.17",
       "type": "video",
       "category": "adult",
       "file": "spankbang.js",
@@ -726,7 +726,7 @@
     {
       "key": "google_lens",
       "name": "谷歌智能镜头",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "comic",
       "category": "other",
       "reverseSearchCategory": "general",
@@ -865,7 +865,7 @@
       "key": "lushstories",
       "name": "Lush Stories",
       "description": "英文小说社区，支持推荐、搜索与正文阅读",
-      "version": "0.0.10",
+      "version": "0.0.11",
       "type": "novel",
       "category": "novel",
       "file": "lushstories.js",
@@ -894,7 +894,7 @@
     {
       "key": "gamcore",
       "name": "Gamcore",
-      "version": "0.0.3",
+      "version": "0.0.4",
       "type": "game",
       "category": "onlineGame",
       "file": "gamcore.js",
@@ -988,7 +988,7 @@
     {
       "key": "catalog-fc2",
       "name": "FC2",
-      "version": "0.0.14",
+      "version": "0.0.15",
       "type": "video",
       "category": "jav",
       "file": "catalog-fc2.js",

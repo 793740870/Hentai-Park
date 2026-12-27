@@ -15,7 +15,8 @@ const sites = [
 for (const site of sites) {
   const file = new URL('assets/sources/' + site.key + '.js', root);
   const output = template.replace('__SITE_CONFIG__', JSON.stringify(site))
-    .replace(/    \/\/ BEGIN MRDS COMMENTS\n([\s\S]*?)    \/\/ END MRDS COMMENTS\n/, (_, body) => site.key === 'feedmrds' ? body : '');
+    .replace('__VERSION__', site.key === 'feedmrds' ? '0.0.17' : '0.0.16')
+    .replace(/    \/\/ BEGIN MRDS (\w+)\n([\s\S]*?)    \/\/ END MRDS \1\n/g, (_, section, body) => site.key === 'feedmrds' ? body : '');
   if (process.argv.includes('--check')) {
     if (await readFile(file, 'utf8') !== output) throw new Error(site.key + ' 需要重新生成');
   } else {
