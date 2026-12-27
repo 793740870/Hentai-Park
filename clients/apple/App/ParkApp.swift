@@ -582,6 +582,7 @@ private enum LibraryDestination {
     @EnvironmentObject private var downloads: DownloadQueue
     @StateObject private var model = LibraryModel()
     @StateObject private var shelf = ShelfOptions()
+    @StateObject private var shelfSource = ShelfSources()
     @StateObject private var downloadSelection = DownloadSelection()
     @Environment(\.colorScheme) private var scheme
     @State private var homeRefresh = 0
@@ -1111,7 +1112,7 @@ private enum LibraryDestination {
                     .padding(.bottom, 8)
                 }
                 if index == 1, let session = model.session {
-                    ShelfControls(options: shelf, session: session, visible: filtered,
+                    ShelfControls(options: shelf, origin: shelfSource, session: session, visible: filtered,
                         sources: Array(Set(rows.filter(\.favorite).map(\.source))).sorted(),
                         incognito: access.privacy?.incognito == true, tr: access.tr,
                         locale: access.locale)
@@ -1142,22 +1143,47 @@ private enum LibraryDestination {
                     }
                 }
                 if index == 1 {
-                    ScrollView {
-                        if filtered.isEmpty {
-                            let hasFavorites = rows.contains { $0.favorite }
-                            ParkEmptyStateView(
-                                icon: "bookmark",
-                                title: access.tr(hasFavorites ? "没有符合条件的作品" : "还没有收藏"),
-                                subtitle: access.tr(hasFavorites ? "调整搜索或筛选条件试试" : "在作品详情页点“收藏”，作品就会出现在这里")
-                            )
-                        } else if let session = model.session {
-                            ShelfWorkGrid(options: shelf, works: filtered, session: session, locale: access.locale, tr: access.tr,
-                                details: showDetails, open: open)
-                                .disabled(shelf.editingSelection)
-                                .padding(.vertical, ParkGap.s)
+                    GeometryReader { proxy in
+                        ZStack(alignment: .topLeading) {
+                            ScrollView {
+                                if filtered.isEmpty {
+                                    let hasFavorites = rows.contains { $0.favorite }
+                                    ParkEmptyStateView(
+                                        icon: "bookmark",
+                                        title: access.tr(hasFavorites ? "没有符合条件的作品" : "还没有收藏"),
+                                        subtitle: access.tr(hasFavorites ? "调整搜索或筛选条件试试" : "在作品详情页点“收藏”，作品就会出现在这里")
+                                    )
+                                } else if let session = model.session {
+                                    ShelfWorkGrid(options: shelf, works: filtered, session: session, locale: access.locale, tr: access.tr,
+                                        details: showDetails, open: open)
+                                        .disabled(shelf.editingSelection)
+                                        .padding(.vertical, ParkGap.s)
+                                }
+                            }
+                            .parkPageSurface()
+                            .opacity(shelfSource.site == nil ? 1 : 0)
+                            .allowsHitTesting(shelfSource.site == nil)
+                            .accessibilityHidden(shelfSource.site != nil)
+                            if let site = shelfSource.site, let library = InstalledSources.library, let session = model.session {
+                                SiteFavoritesShelf(session: session, library: library, site: site, locale: access.locale,
+                                    incognito: access.privacy?.incognito == true, tr: access.tr, options: shelf,
+                                    origin: shelfSource, width: proxy.size.width)
+                                    .id(site.key)
+                            }
                         }
                     }
-                    .parkPageSurface()
+                    .task(id: shelfSource.revision) {
+                        if let library = InstalledSources.library, let session = model.session {
+                            await shelfSource.load(session, library: library)
+                        }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .parkHomeSiteVisibilityChanged)) { _ in
+                        shelfSource.select(nil)
+                        shelfSource.revision += 1
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: .parkSiteOrderChanged)) { _ in
+                        shelfSource.revision += 1
+                    }
                 } else if index == 2 && downloadMode == "grid", let session = model.session {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 12) {
