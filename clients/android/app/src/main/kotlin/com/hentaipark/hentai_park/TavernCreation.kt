@@ -86,12 +86,19 @@ internal fun TavernSettings(prefs:ReaderPreferences,leave:()->Unit) {
         text={ androidx.compose.foundation.lazy.LazyColumn { items(choices.size) { i ->
             TextButton(onClick={model=choices[i];choices=emptyList()}) {Text(choices[i])}
         } } },confirmButton={},dismissButton={TextButton(onClick={choices=emptyList()}){Text(prefs.tr("取消"))}})
-    BackHandler { goBack() }
-    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()
+    val embedded = LocalEmbeddedSettingsPane.current
+    BackHandler(enabled = !embedded) { goBack() }
+    Column(Modifier.fillMaxSize().then(if (embedded) Modifier else Modifier.systemBarsPadding()).imePadding()
         .then(if (ready || failed) Modifier.verticalScroll(rememberScrollState()) else Modifier)
         .padding(horizontal = ParkGap.page).padding(bottom = ParkGap.page),
         verticalArrangement=Arrangement.spacedBy(12.dp)) {
-        TavernBar(prefs, prefs.tr("AI 服务设置"), ::goBack)
+        if (embedded) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                ParkBarTitle(prefs.tr("AI 服务设置"))
+            }
+        } else {
+            TavernBar(prefs, prefs.tr("AI 服务设置"), ::goBack)
+        }
         Text(prefs.tr("酒馆需要自行配置兼容 OpenAI 的 AI 服务；对话内容会发送到所选服务。"),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if(failed && !ready){TextButton(onClick={retry++}){Text(prefs.tr("加载失败"))};return@Column}

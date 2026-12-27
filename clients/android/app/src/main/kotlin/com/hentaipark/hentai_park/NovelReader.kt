@@ -289,20 +289,18 @@ private fun NovelChapter(
         }
     }
 
-    // Only set icon colors when our paper actually extends under the bars.
-    val drawsBehindBars = !LocalInsetReader.current && android.os.Build.VERSION.SDK_INT >= 35
     val sheetOpen = typography || contents || showNotes || searchChapter || translatingSelection != null
-    DisposableEffect(activity, controls, sheetOpen, drawsBehindBars, isLightPalette, windowFocusCount) {
+    DisposableEffect(activity, controls, sheetOpen, isLightPalette, bgColor, windowFocusCount) {
+        activity?.novelSystemBarLight = isLightPalette
+        activity?.novelSystemBarColor = bgColor
         val window = activity?.window
         val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
         val types = WindowInsetsCompat.Type.systemBars()
         val prevBehavior = bars?.systemBarsBehavior
-        val prevLightStatus = bars?.isAppearanceLightStatusBars?.takeIf { drawsBehindBars }
-        val prevLightNav = bars?.isAppearanceLightNavigationBars?.takeIf { drawsBehindBars }
-        if (drawsBehindBars) {
-            bars?.isAppearanceLightStatusBars = isLightPalette
-            bars?.isAppearanceLightNavigationBars = isLightPalette
-        }
+        val prevLightStatus = bars?.isAppearanceLightStatusBars
+        val prevLightNav = bars?.isAppearanceLightNavigationBars
+        bars?.isAppearanceLightStatusBars = isLightPalette
+        bars?.isAppearanceLightNavigationBars = isLightPalette
         if (controls || sheetOpen) {
             bars?.show(types)
         } else {
@@ -310,6 +308,8 @@ private fun NovelChapter(
             bars?.hide(types)
         }
         onDispose {
+            activity?.novelSystemBarLight = null
+            activity?.novelSystemBarColor = null
             bars?.show(types)
             if (prevBehavior != null) bars.systemBarsBehavior = prevBehavior
             if (prevLightStatus != null) bars.isAppearanceLightStatusBars = prevLightStatus

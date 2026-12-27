@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -172,12 +173,14 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
     // load returns before DetailBarActions is composed, so an unkeyed slot
     // otherwise keeps the previous site's title and actions.
     val toolbarActions = remember(source, id, aggregate, reverse, special) { mutableStateOf<DetailToolbar?>(null) }
+    val mainActivity = androidx.activity.compose.LocalActivity.current as? MainActivity
+    val rootSurface = mainActivity?.novelSystemBarColor ?: MaterialTheme.colorScheme.surface
     CompositionLocalProvider(
         LocalReaderToolbar provides changeToolbar,
         LocalDetailActions provides toolbarActions.takeUnless { readerToolbar },
         LocalInsetReader provides true,
     ) {
-    Column(Modifier.fillMaxSize().systemBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(rootSurface).systemBarsPadding()) {
         val editing = (aggregate || special == "搜索作品资料" || source != null && id == null) && compactSearchIme()
         // 标题操作从子页注册。键盘弹出时保留组合，避免切换任务后复用上一个页面的命令。
         if (!readerToolbar) Row(

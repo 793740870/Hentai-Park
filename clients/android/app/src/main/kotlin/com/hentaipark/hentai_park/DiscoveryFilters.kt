@@ -504,6 +504,7 @@ internal fun DiscoveryFilters(source:String,feed:String,keyword:String,options:L
                                 valid(k,ok)
                                 if(ok)put(k,if(number) input.toLongOrNull() ?: n else input)
                             },singleLine=true,enabled=enabled,isError=k in invalid,modifier=Modifier.fillMaxWidth(),
+                                placeholder={ Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)) },
                                 visualTransformation=if(option.optString("type")=="password") androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                                 keyboardOptions=KeyboardOptions(keyboardType=if(number) KeyboardType.Decimal else KeyboardType.Text))
                         }
@@ -545,10 +546,12 @@ internal fun DiscoveryFilters(source:String,feed:String,keyword:String,options:L
                     }}
                 }}
             }
-            if (presetKey != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(ParkGap.s)) {
-                TextButton(onClick = { dates = true }) {
+            if (presetKey != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(ParkGap.s), verticalArrangement = Arrangement.Center) {
+                OutlinedButton(onClick = { dates = true }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                    Icon(androidx.compose.ui.res.painterResource(R.drawable.calendar_action), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(ParkGap.xs))
                     Text(prefs.tr("日期范围"))
-                    start?.let { from -> end?.let { to -> Text("  ${filterDate(from)} – ${filterDate(to)}") } }
+                    start?.let { from -> end?.let { to -> Text(" · ${filterDate(from)} – ${filterDate(to)}") } }
                 }
                 if (start != null) TextButton(onClick = { start = null; end = null }) { Text(prefs.tr("清除日期")) }
             }
