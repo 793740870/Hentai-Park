@@ -364,4 +364,4 @@ fn confirm_delete(
 
 mod view;
 pub(crate) use view::downloads_changed;
-pub use view::open_downloads;
+pub use view::mount_downloads;

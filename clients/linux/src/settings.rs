@@ -40,34 +40,12 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
         .modal(true)
         .destroy_with_parent(true)
         .title(app.tr("设置"))
-        .default_width(620)
-        .default_height(680)
+        .default_width(820)
+        .default_height(620)
         .build();
 
-    let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vexpand(true)
-        .build();
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 16);
-    body.set_margin_start(22);
-    body.set_margin_end(22);
-    body.set_margin_top(18);
-    body.set_margin_bottom(18);
-    scroll.set_child(Some(&body));
-    outer.append(&scroll);
-
-    // Sticky bottom action bar
-    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    footer.set_margin_start(22);
-    footer.set_margin_end(22);
-    footer.set_margin_top(10);
-    footer.set_margin_bottom(12);
-    let status = gtk::Label::new(None);
-    status.set_xalign(0.0);
-    status.set_wrap(true);
-    status.set_hexpand(true);
-    status.add_css_class("dim-label");
+    let header = gtk::HeaderBar::new();
+    header.set_show_title_buttons(true);
     let cancel_btn = gtk::Button::with_label(&app.tr("取消"));
     {
         let w = win.downgrade();
@@ -79,45 +57,94 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     }
     let save = gtk::Button::with_label(&app.tr("保存"));
     save.add_css_class("suggested-action");
-    let index = gtk::MenuButton::builder().label(app.tr("目录")).build();
-    let menu = gtk::Popover::new();
-    let items = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    let list = gtk::ScrolledWindow::builder()
+    header.pack_start(&cancel_btn);
+    header.pack_end(&save);
+    win.set_titlebar(Some(&header));
+
+    let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    split.set_vexpand(true);
+
+    let nav_items = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    nav_items.add_css_class("park-sidebar");
+    let nav_scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
-        .propagate_natural_height(true)
-        .max_content_height(360)
-        .child(&items)
+        .vexpand(true)
+        .child(&nav_items)
         .build();
-    menu.set_child(Some(&list));
-    index.set_popover(Some(&menu));
-    footer.append(&index);
-    footer.append(&status);
+    nav_scroll.set_width_request(200);
+    split.append(&nav_scroll);
+    split.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+
+    let stack = gtk::Stack::new();
+    stack.set_hexpand(true);
+    stack.set_vexpand(true);
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(120);
+    split.append(&stack);
+    outer.append(&split);
+
+    let status = gtk::Label::new(None);
+    status.set_xalign(0.0);
+    status.set_wrap(true);
+    status.set_margin_start(16);
+    status.set_margin_end(16);
+    status.set_margin_top(6);
+    status.set_margin_bottom(8);
+    status.add_css_class("dim-label");
+    status.set_visible(false);
+    status.connect_label_notify(|lbl| {
+        lbl.set_visible(!lbl.text().is_empty());
+    });
+    outer.append(&status);
+    win.set_child(Some(&outer));
+
+    let nav_buttons: Rc<std::cell::RefCell<Vec<gtk::Button>>> = Rc::default();
     let group = |key: &str| {
         let title = app.tr(key);
-        let card = section(&body, &title);
-        let jump = gtk::Button::with_label(&title);
+        let page_body = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        page_body.set_margin_start(22);
+        page_body.set_margin_end(22);
+        page_body.set_margin_top(18);
+        page_body.set_margin_bottom(22);
+        let card = section(&page_body, &title);
+        let page_scroll = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .child(&page_body)
+            .build();
+        page_scroll.add_css_class("park-workspace");
+        stack.add_child(&page_scroll);
+
+        let nav_lbl = gtk::Label::new(Some(&title));
+        nav_lbl.set_xalign(0.0);
+        nav_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        let jump = gtk::Button::builder().child(&nav_lbl).build();
         jump.add_css_class("flat");
-        let (target, menu, scroll) = (card.downgrade(), menu.downgrade(), scroll.downgrade());
-        jump.connect_clicked(move |_| {
-            if let Some(menu) = menu.upgrade() {
-                menu.popdown();
+        jump.add_css_class("park-sidebar-row");
+        let is_first = nav_buttons.borrow().is_empty();
+        if is_first {
+            jump.add_css_class("park-sidebar-active");
+            stack.set_visible_child(&page_scroll);
+        }
+        nav_buttons.borrow_mut().push(jump.clone());
+        let (target_page, target_stack, all_btns) = (
+            page_scroll.downgrade(),
+            stack.downgrade(),
+            nav_buttons.clone(),
+        );
+        jump.connect_clicked(move |clicked| {
+            for btn in all_btns.borrow().iter() {
+                btn.remove_css_class("park-sidebar-active");
             }
-            if let (Some(target), Some(scroll)) = (target.upgrade(), scroll.upgrade()) {
-                if let Some(parent) = target.parent() {
-                    if let Some(bounds) = target.compute_bounds(&parent) {
-                        scroll.vadjustment().set_value(f64::from(bounds.y()));
-                    }
-                }
+            clicked.add_css_class("park-sidebar-active");
+            if let (Some(page), Some(stack)) = (target_page.upgrade(), target_stack.upgrade()) {
+                stack.set_visible_child(&page);
             }
         });
-        items.append(&jump);
+        nav_items.append(&jump);
         card
     };
-    footer.append(&cancel_btn);
-    footer.append(&save);
-    outer.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    outer.append(&footer);
-    win.set_child(Some(&outer));
 
     // Close on Escape
     let keys = gtk::EventControllerKey::new();

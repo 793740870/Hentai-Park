@@ -304,31 +304,28 @@ impl DownloadView {
     }
 }
 
-pub fn open_downloads(parent: &gtk::ApplicationWindow, app: Rc<App>) {
-    let window = child(parent, &app.tr("下载任务"), 600, 540);
+pub fn mount_downloads(parent: &gtk::ApplicationWindow, app: Rc<App>, body: &gtk::Box) {
     let list = gtk::Box::new(gtk::Orientation::Vertical, 12);
-    list.set_margin_start(16);
-    list.set_margin_end(16);
-    list.set_margin_top(16);
-    list.set_margin_bottom(16);
+    list.set_margin_start(4);
+    list.set_margin_end(4);
+    list.set_margin_top(8);
+    list.set_margin_bottom(8);
     let scroll = gtk::ScrolledWindow::builder()
         .hscrollbar_policy(gtk::PolicyType::Never)
         .child(&list)
         .build();
-    let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    crate::ui::download_imports(&window, &app, &body);
-    crate::media::live::library(&window, &app, &body);
-    let batch = actions::toolbar(&body, &window, &app);
+    crate::ui::download_imports(parent, &app, body);
+    crate::media::live::library(parent, &app, body);
+    let batch = actions::toolbar(body, parent, &app);
     scroll.set_vexpand(true);
     body.append(&scroll);
-    window.set_child(Some(&body));
     let status = gtk::Label::new(Some(&app.tr("加载中…")));
     list.append(&status);
     let view = Rc::new(DownloadView {
         batch,
-        window: window.downgrade(),
+        window: parent.downgrade(),
         app,
-        list,
+        list: list.clone(),
         loading: Cell::new(false),
         status,
         scheduled: Cell::new(false),
@@ -337,6 +334,20 @@ pub fn open_downloads(parent: &gtk::ApplicationWindow, app: Rc<App>) {
         games: RefCell::default(),
     });
     VIEWS.with_borrow_mut(|views| views.push(Rc::downgrade(&view)));
-    window.connect_map(move |_| view.refresh());
+    let refresh_view = view.clone();
+    list.connect_map(move |_| refresh_view.refresh());
+    view.refresh();
+}
+
+#[allow(dead_code)]
+pub fn open_downloads(parent: &gtk::ApplicationWindow, app: Rc<App>) {
+    let window = child(parent, &app.tr("下载任务"), 640, 560);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    body.set_margin_start(14);
+    body.set_margin_end(14);
+    body.set_margin_top(12);
+    body.set_margin_bottom(12);
+    mount_downloads(&window, app, &body);
+    window.set_child(Some(&body));
     window.present();
 }

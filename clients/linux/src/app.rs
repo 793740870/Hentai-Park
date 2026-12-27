@@ -477,6 +477,7 @@ pub fn run() -> glib::ExitCode {
             .default_width(650)
             .default_height(450)
             .build();
+        window.set_titlebar(Some(&gtk::HeaderBar::new()));
         window.set_icon_name(Some("io.github.twobirdsfly.HentaiPark"));
         let spinner = gtk::Spinner::new();
         spinner.set_halign(gtk::Align::Center);
