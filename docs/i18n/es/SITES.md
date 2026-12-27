@@ -48,6 +48,16 @@ Al iniciar sesión manualmente en PicACG (哔咔漫画), la aplicación conserva
 
 Rule34Video muestra primero los vídeos mejor valorados. También puedes ver los más recientes, los más populares o explorar por categoría.
 
+CamwhoresBay incluye novedades, más vistos, mejor valorados, categorías, etiquetas y listas. Los rankings abarcan hoy, esta semana, este mes o todo el historial.
+
+MissAV muestra recomendaciones en la primera página y después la clasificación mensual. Hay secciones de subtítulos en chino y filtraciones sin censura. Si fallan las recomendaciones, se buscan obras de la misma serie o del mismo intérprete.
+
+En las búsquedas y categorías de Hanime1 se pueden combinar etiquetas y filtrar por fecha y duración. Iwara ofrece novedades, tendencias, clasificación por edades y suscripciones al iniciar sesión. El filtro usa la clasificación del sitio y puede reducir los resultados por página.
+
+Eporner y Rule34Video permiten ordenar por duración. Pornhub y PornPics ofrecen rankings por período, XVideos muestra novedades y EroASMR ofrece un top 100. Book18 ordena por visitas o me gusta. Gamcore incluye novedades y rankings por período. El ranking HTML5 de itch.io también incluye juegos para todos los públicos.
+
+Los dramas cortos de 91, Huangdou y Huangguo usan primero el sitio principal y prueban sitios alternativos ante ciertos errores de red.
+
 SpankBang muestra primero los vídeos en tendencia. Si el sitio deniega el acceso a las recomendaciones en tu red, puedes probar las tendencias, el directorio de etiquetas o la búsqueda por separado.
 
 xHamster y las grabaciones de KoreanBJ.club usan primero el reproductor nativo. Para formatos exclusivos del sitio, la aplicación abre la página de reproducción. La reproducción web no permite descargas en la aplicación.
