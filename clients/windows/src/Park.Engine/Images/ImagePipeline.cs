@@ -222,10 +222,22 @@ public sealed class ImagePipeline
             generation = _generation;
             if (!refresh && File.Exists(cacheFile))
             {
-                var cached = await File.ReadAllBytesAsync(cacheFile, ct).ConfigureAwait(false);
-                if (IsSupportedImageMagic(cached)) return cached;
-                try { File.Delete(cacheFile); } catch (IOException) { }
+                var file = new FileInfo(cacheFile);
+                if (!file.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    if (file.Length is > 0 and <= MaxImageBytes)
+                    {
+                        var cached = await File.ReadAllBytesAsync(cacheFile, ct).ConfigureAwait(false);
+                        if (IsSupportedImageMagic(cached)) return cached;
+                    }
+                    file.Delete();
+                }
             }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A removed or unreadable cache entry is a miss, not a failed network load.
+            generation = _generation;
         }
         finally { _disk.Release(); }
 

@@ -480,6 +480,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                 if(refreshing)return
                 if(tab==0) {
                     if (prefs.dataSaver) return
+                    shelves.refreshAfter = System.currentTimeMillis()
                     shelves.previews.clear();shelves.catalog=null;shelves.revision++;retry++
                     return
                 }

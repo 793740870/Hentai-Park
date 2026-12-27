@@ -2502,6 +2502,8 @@ private struct HomeShelfViewport: ViewModifier {
     @State private var pageNumber = 1
     @State private var appendRevision = 0
     @State private var showingSnapshot = false
+    @State private var completedAppend = -1
+    @State private var lastSuccess: Date?
     @State private var loadedScope: String?
     @State private var seenIDs = Set<String>()
     @State private var emptyPages = 0
@@ -2574,22 +2576,29 @@ private struct HomeShelfViewport: ViewModifier {
                 }
             }
         }.task(id: "\(revision)/\(retry)/\(appendRevision)/\(incognito)/\(locale)/\(site.entryFeed?.key ?? "")") {
-            let identity = "\(site.key)|\(site.entryFeed?.key ?? "")|\(locale)"
+            let partition: String? = incognito ? nil : (try? await session.previewPartition(library, source: site.key))
+            guard !Task.isCancelled else { return }
+            let identity = "\(site.key)|\(site.entryFeed?.key ?? "")|\(locale)|\(partition ?? "")"
             let scope = "\(identity)|\(incognito)|\(revision)"
-            let append = appendRevision > 0 && loadedScope == scope
-            if incognito {
+            if partition != nil, loadedScope == scope, !manualRetry, !failed,
+               completedAppend == appendRevision, let lastSuccess,
+               (0...900).contains(Date().timeIntervalSince(lastSuccess)) { return }
+            let append = appendRevision > 0 && appendRevision != completedAppend && loadedScope == scope && !manualRetry
+            if partition == nil {
                 await HomePreviewCache.shared.clear(site: site.key)
                 guard !Task.isCancelled else { return }
             }
             if append {
-                guard hasNext, !loadingMore else { return }
+                guard hasNext else { return }
                 loadingMore = true
             } else {
                 failed = false
                 loading = true
                 loadingMore = false
                 // Cached rows are placeholders, not a previous page of the new response.
-                if incognito {
+                completedAppend = -1
+                lastSuccess = nil
+                if partition == nil {
                     works = []
                 } else {
                     let preview = await HomePreviewCache.shared.load(site: site.key, identity: identity)
@@ -2616,6 +2625,7 @@ private struct HomeShelfViewport: ViewModifier {
                 func fetch(_ ticket: ManualRead?) async throws -> SiteWorkPage {
                     try await session.sitePage(library, site: site, keyword: "", page: append ? pageNumber + 1 : 1, cursor: append ? cursor : nil, confirmation: ticket)
                 }
+                if !manualRetry && !append { try await Task.sleep(nanoseconds: 250_000_000) }
                 // Automatic previews should not open verification sheets while scrolling.
                 let page: SiteWorkPage
                 if manualRetry {
@@ -2648,14 +2658,22 @@ private struct HomeShelfViewport: ViewModifier {
                     paused = emptyPages >= 3
                     cursor = page.cursor
                     hasNext = page.hasNext && !paused
-                    if !incognito, !works.isEmpty {
+                    completedAppend = appendRevision
+                    lastSuccess = Date()
+                    if partition != nil, !works.isEmpty {
                         await HomePreviewCache.shared.save(works: Array(works.prefix(40)), site: site.key, identity: identity)
                     }
                 }
             } catch {
                 if !Task.isCancelled {
-                    // A safe snapshot remains readable while the refresh can be retried.
                     failed = true
+                    switch error {
+                    case SourceFailure.LoginRequired, SourceFailure.AccessDenied:
+                        works = []
+                        hasNext = false
+                        await HomePreviewCache.shared.clear(site: site.key)
+                    default: break
+                    }
                 }
             }
         }.siteConfirmation(prompt, tr: tr)
@@ -3081,6 +3099,7 @@ private extension Notification.Name {
                 Button(tr(home ? "主页数据缓存" : "媒体缓存")) {
                     perform {
                         try await session.clearCache(home: home)
+                        if home { await HomePreviewCache.shared.clearAll() }
                         return tr("缓存已清除")
                     }
                 }

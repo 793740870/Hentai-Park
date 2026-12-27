@@ -10,11 +10,22 @@ import UIKit
   public static let shared = SiteBrowserProgress()
   @Published public private(set) var label: String?
   private var stages = [String: String]()
+  private var visible = [String]()
 
   fileprivate func update(_ id: String, _ stage: String?) {
     guard stages[id] != stage else { return }
+    let first = stages[id] == nil
     stages[id] = stage
-    label = stage ?? stages.values.first
+    if stage == nil {
+      visible.removeAll { $0 == id }
+    } else if first {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+        guard let self, self.stages[id] != nil else { return }
+        self.visible.append(id)
+        self.label = self.visible.first.flatMap { self.stages[$0] }
+      }
+    }
+    label = visible.first.flatMap { stages[$0] }
   }
 }
 

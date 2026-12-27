@@ -555,7 +555,7 @@ function watchRead(path: string, id: string) {
   const delay = window.setTimeout(() => {
     pendingReads.add(id);
     if (pendingReads.size === 1) void checkProgress();
-  }, 1200);
+  }, 2500);
   return () => {
     window.clearTimeout(delay);
     pendingReads.delete(id);

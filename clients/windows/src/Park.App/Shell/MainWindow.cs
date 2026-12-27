@@ -101,15 +101,26 @@ public sealed class MainWindow : Window
     private InfoBar? _browserNotice;
     private InfoBar? _browserProgress;
     private readonly Dictionary<Guid, string> _browserSteps = new();
+    private readonly HashSet<Guid> _visibleSteps = new();
 
     private void OnBrowserProgress(Guid request, string? stage)
     {
-        DispatcherQueue.TryEnqueue(() =>
+        DispatcherQueue.TryEnqueue(async () =>
         {
             if (_browserProgress is not { } bar || !OpenWindows.Contains(this)) return;
-            if (stage == null) _browserSteps.Remove(request);
+            if (stage == null)
+            {
+                _browserSteps.Remove(request);
+                _visibleSteps.Remove(request);
+            }
+            else if (_browserSteps.TryAdd(request, stage))
+            {
+                await Task.Delay(2500);
+                if (!OpenWindows.Contains(this) || !_browserSteps.ContainsKey(request)) return;
+                _visibleSteps.Add(request);
+            }
             else _browserSteps[request] = stage;
-            var current = stage ?? _browserSteps.Values.FirstOrDefault();
+            var current = _browserSteps.FirstOrDefault(pair => _visibleSteps.Contains(pair.Key)).Value;
             bar.IsOpen = current != null;
             if (current != null) bar.Message = L.Tr(current);
         });
