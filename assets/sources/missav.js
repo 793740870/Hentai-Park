@@ -11,7 +11,7 @@ Park.register({
   },
   key: 'missav',
   name: 'MissAV',
-  version: '0.0.18', minAppVersion: '0.13.6',
+  version: '0.0.19', minAppVersion: '0.13.6',
   type: 'video',
   category: 'jav',
   color: '#EF4444',
@@ -101,18 +101,44 @@ Park.register({
     type: 'cookies', title: '登录', hint: '登录后可使用原站收藏',
     loginUrl: 'https://missav.ai', cookieUrl: 'https://missav.ai', fields: [],
     async login(values) {
+      this.store.set('accountProbe', null);
       await this.cookies.set(this.BASE, values);
       const status = await this.account.status.call(this);
       if (!status.loggedIn) throw Park.error('LOGIN_REQUIRED', '请先登录');
       return {name: status.name};
     },
-    async logout() { await this.cookies.clear(this.BASE); },
+    async logout() {
+      this.store.set('accountProbe', null);
+      await this.cookies.clear(this.BASE);
+    },
     async status() {
-      const {doc} = await this.getPage('/cn/new');
-      const item = this.cards(doc)[0];
-      if (!item) throw Park.error('PARSE', '原站互动数据无效');
-      const state = await this.interactionState(item.id);
-      return {loggedIn: !!state.user, name: String(state.user?.username || state.user?.name || '')};
+      // 只复用已验证的公开查询入口。每次都由原站判断当前会话，验证页和网络异常交给宿主重试。
+      const probe = this.store.get('accountProbe');
+      let state;
+      if (typeof probe === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(probe)) {
+        try { state = await this.viewState(probe); }
+        catch (error) {
+          if (error.code !== 'NOT_FOUND' && error.status !== 404 && error.code !== 'PARSE') throw error;
+          this.store.set('accountProbe', null);
+        }
+      }
+      if (!state) {
+        const {doc} = await this.getPage('/cn/new');
+        const item = this.cards(doc)[0];
+        if (!item) throw Park.error('PARSE', '原站互动数据无效');
+        state = await this.interactionState(item.id);
+      }
+      if (state.user === null) {
+        this.store.set('accountProbe', null);
+        return {loggedIn: false, name: ''};
+      }
+      const user = state.user;
+      if (!user || typeof user !== 'object' || Array.isArray(user) ||
+          ![user.id, user.username, user.name].some(v => (typeof v === 'string' && v.trim()) || (typeof v === 'number' && v > 0))) {
+        throw Park.error('PARSE', '原站互动数据无效');
+      }
+      if (probe !== state.item) this.store.set('accountProbe', state.item);
+      return {loggedIn: true, name: String(user.username || user.name || '')};
     },
   },
 
@@ -120,9 +146,13 @@ Park.register({
     const {html} = await this.getPage('/cn/' + this.validId(id));
     const match = /\/api\/items\/([a-zA-Z0-9_-]+)\/view/.exec(html);
     if (!match) throw Park.error('PARSE', '原站互动数据无效');
-    const state = await this.http.json(this.BASE + '/api/items/' + match[1] + '/view');
-    if (typeof state.saved !== 'boolean') throw Park.error('PARSE', '原站互动数据无效');
-    return {item: match[1], user: state.user, saved: state.saved};
+    return this.viewState(match[1]);
+  },
+
+  async viewState(item) {
+    const state = await this.http.json(this.BASE + '/api/items/' + item + '/view');
+    if (typeof state?.saved !== 'boolean') throw Park.error('PARSE', '原站互动数据无效');
+    return {item, user: state.user, saved: state.saved};
   },
 
   async interaction(id, req = {}) {
