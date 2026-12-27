@@ -116,7 +116,7 @@
     {
       "key": "feedmrds",
       "name": "每日大赛",
-      "version": "0.0.17",
+      "version": "0.0.18",
       "type": "article",
       "category": "feed",
       "file": "feedmrds.js",
