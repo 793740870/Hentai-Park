@@ -53,11 +53,16 @@ struct ParkApp: App {
     @StateObject private var downloads = DownloadQueue()
     @Environment(\.scenePhase) private var phase
 
+    private var resolvedAccent: Color? {
+        guard let seed = access.privacy?.seedColor, seed != 0 else { return nil }
+        return Color(parkRGB: seed)
+    }
+
     var body: some Scene {
         WindowGroup {
             ProtectedWindow(access: access).environmentObject(downloads).environmentObject(downloads.recordings)
                 .preferredColorScheme(access.colorScheme)
-                .accentColor(access.privacy?.seedColor.map { Color(parkRGB: $0) })
+                .tint(resolvedAccent)
             #if os(macOS)
                 .environmentObject(desktop)
             #endif
@@ -69,6 +74,15 @@ struct ParkApp: App {
             #else
             .onChange(of: phase) { access.transition($0) }
             #endif
+        #if os(macOS)
+        Settings {
+            MacSettingsScene(access: access)
+                .environmentObject(downloads)
+                .environmentObject(downloads.recordings)
+                .preferredColorScheme(access.colorScheme)
+                .tint(resolvedAccent)
+        }
+        #endif
     }
 }
 
@@ -368,16 +382,34 @@ struct ParkApp: App {
 
 #if os(macOS)
 private struct LibraryNavigationKey: FocusedValueKey { typealias Value = (Int) -> Void }
+private struct LibrarySearchKey: FocusedValueKey { typealias Value = () -> Void }
+private struct LibraryRefreshKey: FocusedValueKey { typealias Value = () -> Void }
+private struct LibraryBackKey: FocusedValueKey { typealias Value = () -> Void }
 private extension FocusedValues {
     var navigateLibrary: ((Int) -> Void)? {
         get { self[LibraryNavigationKey.self] }
         set { self[LibraryNavigationKey.self] = newValue }
+    }
+    var searchLibrary: (() -> Void)? {
+        get { self[LibrarySearchKey.self] }
+        set { self[LibrarySearchKey.self] = newValue }
+    }
+    var refreshLibrary: (() -> Void)? {
+        get { self[LibraryRefreshKey.self] }
+        set { self[LibraryRefreshKey.self] = newValue }
+    }
+    var backLibrary: (() -> Void)? {
+        get { self[LibraryBackKey.self] }
+        set { self[LibraryBackKey.self] = newValue }
     }
 }
 
 @MainActor private struct LibraryCommands: Commands {
     @ObservedObject var access: LibraryAccess
     @FocusedValue(\.navigateLibrary) private var navigate
+    @FocusedValue(\.searchLibrary) private var search
+    @FocusedValue(\.refreshLibrary) private var refresh
+    @FocusedValue(\.backLibrary) private var goBack
     var body: some Commands {
         CommandMenu(access.tr("书库")) {
             ForEach(Array(librarySections.enumerated()), id: \.offset) { index, label in
@@ -385,6 +417,79 @@ private extension FocusedValues {
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
                     .disabled(navigate == nil || access.locked)
             }
+            Divider()
+            Button(access.tr("搜索")) { search?() }
+                .keyboardShortcut(KeyEquivalent("f"), modifiers: .command)
+                .disabled(search == nil || access.locked)
+            Button(access.tr("刷新")) { refresh?() }
+                .keyboardShortcut(KeyEquivalent("r"), modifiers: .command)
+                .disabled(refresh == nil || access.locked)
+            Button(access.tr("返回")) { goBack?() }
+                .keyboardShortcut(KeyEquivalent("["), modifiers: .command)
+                .disabled(goBack == nil || access.locked)
+        }
+    }
+}
+
+@MainActor private struct MacSettingsScene: View {
+    @ObservedObject var access: LibraryAccess
+    @State private var section: AppleSettingsSection = .appearance
+    @State private var session: ProgressSession?
+
+    @ViewBuilder private var detailPane: some View {
+        if section == .filter, let session {
+            AppleContentRulePage(session: session, tr: access.tr, back: {}, hideHeader: true)
+        } else {
+            AppleSettingsPanel(access: access, section: section, session: session,
+                               scheduledBackupFailed: false, hideHeader: true, back: {})
+        }
+    }
+
+    var body: some View {
+        Group {
+            if access.privacy?.adultConfirmed != true || access.locked {
+                Text(access.tr("HentaiPark 已锁定"))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if #available(macOS 13.0, *) {
+                NavigationSplitView {
+                    List(AppleSettingsSection.allCases, selection: Binding<AppleSettingsSection?>(
+                        get: { section },
+                        set: { if let value = $0 { section = value } }
+                    )) { item in
+                        Label(access.tr(item.title), systemImage: item.symbol).tag(item)
+                    }
+                    .listStyle(.sidebar)
+                    .navigationSplitViewColumnWidth(min: 170, ideal: 196, max: 230)
+                } detail: {
+                    detailPane
+                }
+            } else {
+                HStack(spacing: 0) {
+                    List(AppleSettingsSection.allCases) { item in
+                        Button { section = item } label: {
+                            Label(access.tr(item.title), systemImage: item.symbol)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 3)
+                    }
+                    .listStyle(.sidebar)
+                    .frame(width: 196)
+                    Divider()
+                    detailPane.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+        .frame(minWidth: 680, minHeight: 480)
+        .task {
+            if access.privacy == nil { await access.load() }
+            if session == nil { session = try? await ProgressSession.openApplicationLibrary() }
+        }
+        .onDisappear {
+            let opened = session
+            session = nil
+            Task { await opened?.close() }
         }
     }
 }
@@ -434,8 +539,9 @@ private struct ScreenCapture: UIViewRepresentable {
 
 private let librarySections = ["发现", "收藏", "下载", "我的"]
 
-private enum AppleSettingsSection: String, Hashable {
+private enum AppleSettingsSection: String, Hashable, CaseIterable, Identifiable {
     case appearance, reading, playback, shortVideo, shelf, searchTranslation, network, privacySecurity, subscriptions, filter, storage, backup, about
+    var id: String { rawValue }
     var title: String {
         switch self {
         case .appearance: return "外观"
@@ -451,6 +557,23 @@ private enum AppleSettingsSection: String, Hashable {
         case .storage: return "存储"
         case .backup: return "备份"
         case .about: return "关于"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .appearance: return "paintpalette"
+        case .reading: return "book"
+        case .playback: return "speaker.wave.2"
+        case .shortVideo: return "play.rectangle.on.rectangle"
+        case .shelf: return "books.vertical"
+        case .searchTranslation: return "character.book.closed"
+        case .network: return "wifi"
+        case .privacySecurity: return "checkmark.shield"
+        case .subscriptions: return "bell"
+        case .filter: return "line.3.horizontal.decrease.circle"
+        case .storage: return "internaldrive"
+        case .backup: return "icloud.and.arrow.up"
+        case .about: return "info.circle"
         }
     }
 }
@@ -506,6 +629,37 @@ private enum LibraryDestination {
     }
     #endif
 
+    private var destinationUsesNativeBar: Bool {
+        switch destination {
+        case .settings?, .manageSites?, .categories?, .rankings?:
+            return true
+        default:
+            return false
+        }
+    }
+
+    @ViewBuilder private var wideDetailCanvas: some View {
+        if group == 3 {
+            HStack(spacing: 0) {
+                section(3).frame(width: textSize.isAccessibilityCategory ? 360 : 300)
+                Divider()
+                Group {
+                    if destination != nil {
+                        detail(showBack: false, hideSettingsHeader: true)
+                    } else {
+                        AppleSettingsPanel(access: access, section: .appearance, session: model.session,
+                                           scheduledBackupFailed: scheduledBackupFailed, hideHeader: true, back: {})
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        } else if destination != nil {
+            detail(showBack: true).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            section(group).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let fitsColumns = geometry.size.width >= (textSize.isAccessibilityCategory ? 1024 : 740)
@@ -515,26 +669,35 @@ private enum LibraryDestination {
             let wide = fitsColumns
             #endif
             if wide {
-                // Keep the list and detail within the space left by the optional sidebar.
-                let hasSidebar = geometry.size.width >= (textSize.isAccessibilityCategory ? 1280 : 1000)
-                let available = geometry.size.width - (hasSidebar ? 182 : 1)
-                let listWidth = min(520, max(textSize.isAccessibilityCategory ? 420 : 320, available * 0.44))
-                HStack(spacing: 0) {
-                    if hasSidebar {
+                if #available(iOS 16.0, macOS 13.0, *) {
+                    NavigationSplitView {
+                        List(selection: Binding<Int?>(
+                            get: { group },
+                            set: { if let value = $0 { choose(value) } }
+                        )) {
+                            ForEach(labels.indices, id: \.self) { index in
+                                rootLabel(index).tag(index)
+                            }
+                        }
+                        .listStyle(.sidebar)
+                        .navigationTitle(Text(verbatim: "HentaiPark"))
+                        #if os(macOS)
+                        .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
+                        #endif
+                    } detail: {
+                        wideDetailCanvas
+                    }
+                } else {
+                    HStack(spacing: 0) {
                         List {
                             ForEach(labels.indices, id: \.self) { index in
                                 Button { choose(index) } label: { rootLabel(index) }
                                     .accessibilityAddTraits(group == index ? [.isSelected] : [])
                             }
-                        }.listStyle(.sidebar).frame(width: 180)
+                        }.listStyle(.sidebar).frame(width: 190)
                         Divider()
+                        wideDetailCanvas
                     }
-                    VStack(alignment: .leading) {
-                        if !hasSidebar { sectionPicker }
-                        section(group)
-                    }.frame(width: listWidth)
-                    Divider()
-                    detail(showBack: true).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             } else { compact }
         }
@@ -545,6 +708,7 @@ private enum LibraryDestination {
                     historyNovelAnchor=nil
                     historyReader = work.source=="tavern-session" ? .tavernHistory(work.workId) : .chapter(ChapterKey(source:work.source,workId:work.workId,chapterId:chapter))
                 })
+                .parkSheetDetents(false)
                 #if os(iOS)
                 .fullScreenCover(isPresented:historyReaderPresented){detail(showBack:true,history:true)}
                 #else
@@ -555,11 +719,13 @@ private enum LibraryDestination {
         .sheet(isPresented: $showServiceSettings) {
             if let session = model.session {
                 TavernServicePage(session: session, library: InstalledSources.library, tr: access.tr)
+                    .parkSheetDetents()
             }
         }
         .sheet(isPresented: $showingComicExports) {
             if let session = model.session {
                 ComicExportShelf(jobs: downloads.exports, session: session, tr: access.tr)
+                    .parkSheetDetents()
             }
         }
         .modifier(WindowLibraryRefresh(model: model, shelf: shelf, retry: retry))
@@ -591,6 +757,12 @@ private enum LibraryDestination {
         }
         #if os(macOS)
         .focusedSceneValue(\.navigateLibrary, choose)
+        .focusedSceneValue(\.searchLibrary, { destination = .search })
+        .focusedSceneValue(\.refreshLibrary, {
+            if group == 0 { homeRefresh += 1 }
+            else { retry += 1 }
+        })
+        .focusedSceneValue(\.backLibrary, destination != nil ? leaveChapter : nil)
         #endif
     }
 
@@ -618,32 +790,59 @@ private enum LibraryDestination {
 
     @ViewBuilder private var compact: some View {
         #if os(iOS)
-        NavigationView {
-            ZStack {
-                NavigationLink(isActive: Binding(
-                    get: { destination != nil },
-                    set: { presented in if !presented { leaveChapter() } }
-                )) {
-                    if case .chapter? = destination {
-                        detail(showBack: false).navigationBarHidden(false)
-                    } else {
-                        detail(showBack: true).navigationBarHidden(true)
-                    }
-                } label: { EmptyView() }
-                .accessibilityHidden(true)
-                TabView(selection: selection) {
-                    ForEach(labels.indices, id: \.self) { index in
-                        // Keep one tab per section even when the loading state changes its child views.
+        if #available(iOS 16.0, *) {
+            TabView(selection: selection) {
+                ForEach(labels.indices, id: \.self) { index in
+                    NavigationStack {
                         VStack(spacing: 0) { section(index) }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .tabItem { rootLabel(index) }.tag(index)
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbar(.hidden, for: .navigationBar)
+                            .navigationDestination(isPresented: Binding(
+                                get: { group == index && destination != nil },
+                                set: { presented in if !presented && group == index { leaveChapter() } }
+                            )) {
+                                let nativeBar = destinationUsesNativeBar
+                                detail(showBack: !nativeBar)
+                                    .environment(\.parkUsesNativeNavBar, nativeBar)
+                                    .toolbar(nativeBar ? .visible : .hidden, for: .navigationBar)
+                                    .toolbar(.hidden, for: .tabBar)
+                                    .background {
+                                        if !nativeBar { ParkInteractivePopEnabler() }
+                                    }
+                            }
                     }
+                    .tabItem { rootLabel(index) }.tag(index)
                 }
             }
-            .navigationTitle(access.tr(labels[group]))
-            .navigationBarTitleDisplayMode(.inline)
-            .navigationBarHidden(true)
-        }.navigationViewStyle(.stack)
+        } else {
+            NavigationView {
+                ZStack {
+                    NavigationLink(isActive: Binding(
+                        get: { destination != nil },
+                        set: { presented in if !presented { leaveChapter() } }
+                    )) {
+                        if case .chapter? = destination {
+                            detail(showBack: false).navigationBarHidden(false)
+                        } else {
+                            detail(showBack: true).navigationBarHidden(true)
+                        }
+                    } label: { EmptyView() }
+                    .accessibilityHidden(true)
+                    TabView(selection: selection) {
+                        ForEach(labels.indices, id: \.self) { index in
+                            // Keep one tab per section even when the loading state changes its child views.
+                            VStack(spacing: 0) { section(index) }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .tabItem { rootLabel(index) }.tag(index)
+                        }
+                    }
+                }
+                .navigationTitle(access.tr(labels[group]))
+                .navigationBarTitleDisplayMode(.inline)
+                .navigationBarHidden(true)
+            }.navigationViewStyle(.stack)
+        }
         #else
         if destination != nil { detail(showBack: true) }
         else { VStack(alignment: .leading) { sectionPicker; section(group) } }
@@ -729,7 +928,7 @@ private enum LibraryDestination {
         }.padding(.top, ParkGap.s)
     }
 
-    @ViewBuilder private func profileRow(icon: String, title: String, subtitle: String, action: @escaping () -> Void) -> some View {
+    @ViewBuilder private func profileRow(icon: String, title: String, subtitle: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
         Button {
             ParkHaptics.light()
             action()
@@ -737,123 +936,107 @@ private enum LibraryDestination {
             HStack(spacing: 12) {
                 ParkSettingsIconBadge(systemName: icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(access.tr(title)).font(.body.weight(.medium)).foregroundStyle(.primary)
+                    Text(access.tr(title)).font(.body.weight(selected ? .semibold : .medium))
+                        .foregroundStyle(selected ? Color.accentColor : Color.primary)
                     Text(access.tr(subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilityCategory ? nil : 2)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.vertical, 2)
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 
+    private func isSettingsSelected(_ section: AppleSettingsSection) -> Bool {
+        if case .settings(let current)? = destination { return current == section }
+        return false
+    }
+
     @ViewBuilder private func section(_ index: Int) -> some View {
         if index == 3 {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(access.tr("我的")).font(.largeTitle.bold())
-                        Spacer()
-                        Text("HentaiPark").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    }
-                    .padding(.top, 8)
+            let themeLabel = ["跟随系统", "浅色", "深色"][min(max(access.privacy?.themeMode ?? 0, 0), 2)]
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(access.tr("我的")).font(.largeTitle.bold())
+                    Spacer()
+                    Text("HentaiPark").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
 
-                    VStack(spacing: 10) {
+                List {
+                    Section {
                         profileRow(icon: "clock.arrow.circlepath", title: "浏览历史", subtitle: "查看最近看过的作品并继续播放") {
                             presentedHistory = .all
                         }
-                        .parkSurfaceCard(cornerRadius: 16)
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(access.tr("使用")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 6)
-                        let themeLabel = ["跟随系统", "浅色", "深色"][min(max(access.privacy?.themeMode ?? 0, 0), 2)]
-                        VStack(spacing: 0) {
-                            profileRow(icon: "paintpalette", title: "外观", subtitle: themeLabel) {
-                                destination = .settings(.appearance)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "book", title: "阅读", subtitle: "漫画、小说阅读与图片加载设置") {
-                                destination = .settings(.reading)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "speaker.wave.2", title: "播放设置", subtitle: "弹幕显示区域") {
-                                destination = .settings(.playback)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "play.rectangle.on.rectangle", title: "短视频", subtitle: "预加载与缓存保留设置") {
-                                destination = .settings(.shortVideo)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "books.vertical", title: "书架与下载", subtitle: "更新策略") {
-                                destination = .settings(.shelf)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "character.book.closed", title: "搜索与翻译", subtitle: "多语言搜索、内容翻译与词包") {
-                                destination = .settings(.searchTranslation)
-                            }
-                            Divider().padding(.leading, 60)
-                            if model.session != nil {
-                                profileRow(icon: "slider.horizontal.3", title: "AI 服务设置", subtitle: "酒馆") {
-                                    showServiceSettings = true
-                                }
-                                Divider().padding(.leading, 60)
-                            }
-                            profileRow(icon: "person.text.rectangle", title: "角色卡与世界书", subtitle: "本地酒馆角色与世界书管理") {
-                                destination = .localTavern
+                    Section(header: Text(access.tr("使用"))) {
+                        profileRow(icon: "paintpalette", title: "外观", subtitle: themeLabel, selected: isSettingsSelected(.appearance)) {
+                            destination = .settings(.appearance)
+                        }
+                        profileRow(icon: "book", title: "阅读", subtitle: "漫画、小说阅读与图片加载设置", selected: isSettingsSelected(.reading)) {
+                            destination = .settings(.reading)
+                        }
+                        profileRow(icon: "speaker.wave.2", title: "播放设置", subtitle: "弹幕显示区域", selected: isSettingsSelected(.playback)) {
+                            destination = .settings(.playback)
+                        }
+                        profileRow(icon: "play.rectangle.on.rectangle", title: "短视频", subtitle: "预加载与缓存保留设置", selected: isSettingsSelected(.shortVideo)) {
+                            destination = .settings(.shortVideo)
+                        }
+                        profileRow(icon: "books.vertical", title: "书架与下载", subtitle: "更新策略", selected: isSettingsSelected(.shelf)) {
+                            destination = .settings(.shelf)
+                        }
+                        profileRow(icon: "character.book.closed", title: "搜索与翻译", subtitle: "多语言搜索、内容翻译与词包", selected: isSettingsSelected(.searchTranslation)) {
+                            destination = .settings(.searchTranslation)
+                        }
+                        if model.session != nil {
+                            profileRow(icon: "sparkles", title: "AI 服务设置", subtitle: "酒馆") {
+                                showServiceSettings = true
                             }
                         }
-                        .parkSurfaceCard(cornerRadius: 16)
+                        profileRow(icon: "person.text.rectangle", title: "角色卡与世界书", subtitle: "本地酒馆角色与世界书管理") {
+                            destination = .localTavern
+                        }
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(access.tr("连接与隐私")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 6)
-                        VStack(spacing: 0) {
-                            profileRow(icon: "wifi", title: "网络", subtitle: "省流量模式") {
-                                destination = .settings(.network)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "checkmark.shield", title: "隐私与安全", subtitle: access.privacy?.incognito == true ? "无痕模式" : "应用锁、模糊封面、安全屏幕") {
-                                destination = .settings(.privacySecurity)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "bell", title: "订阅与通知", subtitle: access.privacy?.subscriptionNotifications == true ? "已启用" : "已关闭") {
-                                destination = .settings(.subscriptions)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "line.3.horizontal.decrease.circle", title: "内容过滤", subtitle: "屏蔽标签") {
-                                destination = .settings(.filter)
-                            }
+                    Section(header: Text(access.tr("连接与隐私"))) {
+                        profileRow(icon: "wifi", title: "网络", subtitle: "省流量模式", selected: isSettingsSelected(.network)) {
+                            destination = .settings(.network)
                         }
-                        .parkSurfaceCard(cornerRadius: 16)
+                        profileRow(icon: "checkmark.shield", title: "隐私与安全", subtitle: access.privacy?.incognito == true ? "无痕模式" : "应用锁、模糊封面、安全屏幕", selected: isSettingsSelected(.privacySecurity)) {
+                            destination = .settings(.privacySecurity)
+                        }
+                        profileRow(icon: "bell", title: "订阅与通知", subtitle: access.privacy?.subscriptionNotifications == true ? "已启用" : "已关闭", selected: isSettingsSelected(.subscriptions)) {
+                            destination = .settings(.subscriptions)
+                        }
+                        profileRow(icon: "line.3.horizontal.decrease.circle", title: "内容过滤", subtitle: "屏蔽标签", selected: isSettingsSelected(.filter)) {
+                            destination = .settings(.filter)
+                        }
                     }
 
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(access.tr("数据")).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.leading, 6)
-                        VStack(spacing: 0) {
-                            profileRow(icon: "slider.horizontal.3", title: "站点", subtitle: "启用、排序、测速与添加站点") {
-                                destination = .manageSites
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "internaldrive", title: "存储", subtitle: "缓存、下载、数据库占用与清理") {
-                                destination = .settings(.storage)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "icloud.and.arrow.up", title: "备份", subtitle: "导出、恢复与自动备份") {
-                                destination = .settings(.backup)
-                            }
-                            Divider().padding(.leading, 60)
-                            profileRow(icon: "info.circle", title: "关于", subtitle: "运行日志与版本信息") {
-                                destination = .settings(.about)
-                            }
+                    Section(header: Text(access.tr("数据"))) {
+                        profileRow(icon: "slider.horizontal.3", title: "站点", subtitle: "启用、排序、测速与添加站点") {
+                            destination = .manageSites
                         }
-                        .parkSurfaceCard(cornerRadius: 16)
+                        profileRow(icon: "internaldrive", title: "存储", subtitle: "缓存、下载、数据库占用与清理", selected: isSettingsSelected(.storage)) {
+                            destination = .settings(.storage)
+                        }
+                        profileRow(icon: "icloud.and.arrow.up", title: "备份", subtitle: "导出、恢复与自动备份", selected: isSettingsSelected(.backup)) {
+                            destination = .settings(.backup)
+                        }
+                        profileRow(icon: "info.circle", title: "关于", subtitle: "运行日志与版本信息", selected: isSettingsSelected(.about)) {
+                            destination = .settings(.about)
+                        }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                #if os(iOS)
+                .listStyle(.insetGrouped)
+                #else
+                .listStyle(.inset)
+                #endif
             }
             .parkPageSurface()
         } else if model.failed {
@@ -958,46 +1141,70 @@ private enum LibraryDestination {
                         }
                     }
                 }
-                List {
-                    if index == 2, let session = model.session {
-                        if downloadModeError { Button(access.tr("重试")) { retry += 1 } }
-                        ForEach(damaged, id: \.libraryID) { work in
-                            InvalidDownloadRow(work: work, session: session, tr: access.tr)
-                        }
-                    }
-                    if index == 2 && downloads.failed {
-                        Text(access.tr("下载失败"))
-                        Button(access.tr("重试")) { downloads.refresh(); retry += 1 }
-                    }
-                    Section {
-                        if index == 2, let session = model.session {
-                            GameQueueRows(session: session, media: downloadSelection.kind, status: downloadSelection.status,
-                                          showEmpty: filtered.isEmpty && damaged.isEmpty,
-                                          hasOtherDownloads: rows.contains { $0.downloaded || $0.invalidDownload },
-                                          tr: access.tr)
-                        }
-                        if index == 1 && filtered.isEmpty {
+                if index == 1 {
+                    ScrollView {
+                        if filtered.isEmpty {
                             let hasFavorites = rows.contains { $0.favorite }
                             ParkEmptyStateView(
                                 icon: "bookmark",
                                 title: access.tr(hasFavorites ? "没有符合条件的作品" : "还没有收藏"),
                                 subtitle: access.tr(hasFavorites ? "调整搜索或筛选条件试试" : "在作品详情页点“收藏”，作品就会出现在这里")
                             )
-                            .listRowBackground(Color.clear)
-                        } else if index == 1, let session = model.session {
+                        } else if let session = model.session {
                             ShelfWorkGrid(options: shelf, works: filtered, session: session, locale: access.locale, tr: access.tr,
                                 details: showDetails, open: open)
                                 .disabled(shelf.editingSelection)
-                        } else if index == 2, let session = model.session {
-                            if downloadMode == "grid" {
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilityCategory ? 220 : 145), alignment: .topLeading)], alignment: .leading, spacing: 16) {
-                                    downloadRows(filtered, session: session)
-                                }
-                            } else { downloadRows(filtered, session: session) }
+                                .padding(.vertical, ParkGap.s)
                         }
                     }
+                    .parkPageSurface()
+                } else if index == 2 && downloadMode == "grid", let session = model.session {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if downloadModeError { Button(access.tr("重试")) { retry += 1 } }
+                            ForEach(damaged, id: \.libraryID) { work in
+                                InvalidDownloadRow(work: work, session: session, tr: access.tr)
+                            }
+                            if downloads.failed {
+                                Text(access.tr("下载失败"))
+                                Button(access.tr("重试")) { downloads.refresh(); retry += 1 }
+                            }
+                            GameQueueRows(session: session, media: downloadSelection.kind, status: downloadSelection.status,
+                                          showEmpty: filtered.isEmpty && damaged.isEmpty,
+                                          hasOtherDownloads: rows.contains { $0.downloaded || $0.invalidDownload },
+                                          tr: access.tr)
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: textSize.isAccessibilityCategory ? 220 : 145), alignment: .topLeading)], alignment: .leading, spacing: 16) {
+                                downloadRows(filtered, session: session)
+                            }
+                        }
+                        .padding(.horizontal, ParkGap.page)
+                        .padding(.vertical, ParkGap.s)
+                    }
+                    .parkPageSurface()
+                } else {
+                    List {
+                        if index == 2, let session = model.session {
+                            if downloadModeError { Button(access.tr("重试")) { retry += 1 } }
+                            ForEach(damaged, id: \.libraryID) { work in
+                                InvalidDownloadRow(work: work, session: session, tr: access.tr)
+                            }
+                        }
+                        if index == 2 && downloads.failed {
+                            Text(access.tr("下载失败"))
+                            Button(access.tr("重试")) { downloads.refresh(); retry += 1 }
+                        }
+                        Section {
+                            if index == 2, let session = model.session {
+                                GameQueueRows(session: session, media: downloadSelection.kind, status: downloadSelection.status,
+                                              showEmpty: filtered.isEmpty && damaged.isEmpty,
+                                              hasOtherDownloads: rows.contains { $0.downloaded || $0.invalidDownload },
+                                              tr: access.tr)
+                                downloadRows(filtered, session: session)
+                            }
+                        }
+                    }
+                    .parkPageSurface()
                 }
-                .parkPageSurface()
             }
             .parkPageSurface()
         } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).parkPageSurface() }
@@ -1061,6 +1268,19 @@ private enum LibraryDestination {
             }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
              .accessibilityElement(children: .contain)
              .modifier(DownloadSelectionGesture(grid: grid, work: work, selection: downloadSelection, tr: access.tr))
+             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                 if !grid && !downloadSelection.selecting, let state = work.downloadStatus, state != 3,
+                    !work.invalidDownload, work.pendingDeletion == nil {
+                     let resume = state == 2 || state == 4
+                     Button {
+                         Task { await downloads.toggle(work, resume: resume, fallback: session) }
+                     } label: {
+                         Label(access.tr(resume ? (state == 4 ? "重试" : "继续") : "暂停"),
+                               systemImage: resume ? "play.fill" : "pause.fill")
+                     }
+                     .tint(.accentColor)
+                 }
+             }
         }
     }
 
@@ -1110,7 +1330,7 @@ private enum LibraryDestination {
             }
         }
     }
-    @ViewBuilder private func detail(showBack: Bool, history: Bool = false) -> some View {
+    @ViewBuilder private func detail(showBack: Bool, history: Bool = false, hideSettingsHeader: Bool = false) -> some View {
         let route = history ? $historyReader : $destination
         let back: () -> Void = history ? {
             refreshAfterReading(historyReader)
@@ -1144,9 +1364,10 @@ private enum LibraryDestination {
             TavernLibraryPage(session: session, incognito: access.privacy?.incognito == true, tr: access.tr, back: back)
         } else if case .settings(let section)? = route.wrappedValue {
             if section == .filter, let session = model.session {
-                AppleContentRulePage(session: session, tr: access.tr, back: back)
+                AppleContentRulePage(session: session, tr: access.tr, back: back, hideHeader: hideSettingsHeader)
             } else {
-                AppleSettingsPanel(access: access, section: section, session: model.session, scheduledBackupFailed: scheduledBackupFailed, back: back)
+                AppleSettingsPanel(access: access, section: section, session: model.session,
+                                   scheduledBackupFailed: scheduledBackupFailed, hideHeader: hideSettingsHeader, back: back)
             }
         } else if case .references(let domain, let sources)? = route.wrappedValue, let session = model.session,
                   let library = InstalledSources.library {
@@ -3154,8 +3375,13 @@ private struct AppleSettingsForm<Content: View>: View {
 
     var body: some View {
         #if os(macOS)
-        ScrollView {
-            Form(content: content).frame(maxWidth: .infinity, alignment: .leading).padding()
+        if #available(macOS 13.0, *) {
+            Form(content: content)
+                .formStyle(.grouped)
+        } else {
+            ScrollView {
+                Form(content: content).frame(maxWidth: .infinity, alignment: .leading).padding()
+            }
         }
         #else
         Form(content: content)
@@ -3170,6 +3396,7 @@ private struct AppleSettingsForm<Content: View>: View {
     let section: AppleSettingsSection
     let session: ProgressSession?
     let scheduledBackupFailed: Bool
+    var hideHeader = false
     let back: () -> Void
     private let allCategories = Set(appleCategoryOptions.map { $0.id })
     private var categories: Set<String> {
@@ -3192,7 +3419,9 @@ private struct AppleSettingsForm<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ParkSubpageHeader(title: access.tr(section.title), backLabel: access.tr("返回"), back: back)
+            if !hideHeader {
+                ParkSubpageHeader(title: access.tr(section.title), backLabel: access.tr("返回"), back: back)
+            }
             AppleSettingsForm {
             if section == .appearance {
                 Section(header: Text(access.tr("外观"))) {
@@ -3201,16 +3430,16 @@ private struct AppleSettingsForm<Content: View>: View {
                     })) {
                         Text(access.tr("跟随系统")).tag(0); Text(access.tr("浅色")).tag(1); Text(access.tr("深色")).tag(2)
                     }.pickerStyle(.menu).accessibilityIdentifier("settings-theme")
-                    Picker(access.tr("强调色"), selection: Binding(get: { access.privacy?.seedColor }, set: { selected in
-                        if let selected { Task { await access.updatePreference("seedColor", json: String(selected)) } }
+                    Picker(access.tr("强调色"), selection: Binding(get: { access.privacy?.seedColor ?? 0 }, set: { selected in
+                        Task { await access.updatePreference("seedColor", json: String(selected)) }
                     })) {
-                        if access.privacy?.seedColor == nil { Text(access.tr("跟随系统")).tag(UInt32?.none) }
-                        if let saved = access.privacy?.seedColor, !accents.contains(where: { $0.0 == saved }) {
-                            Text(access.tr("当前")).tag(Optional(saved))
+                        Text(access.tr("跟随系统")).tag(UInt32(0))
+                        if let saved = access.privacy?.seedColor, saved != 0, !accents.contains(where: { $0.0 == saved }) {
+                            Text(access.tr("当前")).tag(saved)
                         }
                         ForEach(accents, id: \.0) { color, name in
                             Label { Text(access.tr(name)) } icon: { Circle().fill(Color(parkRGB: color)).frame(width: 12,height: 12) }
-                                .tag(Optional(color))
+                                .tag(color)
                         }
                     }.pickerStyle(.menu).accessibilityIdentifier("settings-accent")
                 }
@@ -3506,7 +3735,7 @@ private struct AppleSettingsForm<Content: View>: View {
                 Text(progress).font(.subheadline).foregroundColor(.secondary)
             }
             Text(confirmingAge ? "HentaiPark" : access.tr(choosingInterests ? "感兴趣的分类" : "隐私偏好"))
-                .font(.system(.largeTitle, design: .serif).weight(.semibold))
+                .font(.largeTitle.bold())
                 .accessibilityAddTraits(.isHeader)
             if confirmingAge {
                 Text(access.tr("这里的内容来自第三方站点，可能包含成人内容。继续前请确认：你已年满 18 周岁（或所在地区的法定成年年龄），并且在你所在的地区浏览此类内容是合法的。"))

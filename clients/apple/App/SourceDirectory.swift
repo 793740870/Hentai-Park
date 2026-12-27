@@ -98,13 +98,10 @@ enum InstalledSources {
         tr: tr, startInSearch: searchOnly
       ) { self.chosen = nil; searchOnly = false }.id(chosen.id)
     } else {
-      VStack(alignment: .leading) {
-        HStack {
-          Button(tr("返回"), action: close)
-          Text(tr("全部站点")).font(.headline)
-          Spacer()
+      VStack(alignment: .leading, spacing: 0) {
+        ParkSubpageHeader(title: tr("全部站点"), backLabel: tr("返回"), back: close) {
           Button(tr("站点管理")) { managing = true }
-        }.padding()
+        }
         if failed {
           Button(tr("站点加载失败，请重试")) { retry += 1 }.padding()
         } else if let sites {

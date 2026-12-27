@@ -25,13 +25,10 @@ private extension View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Button(tr("返回"), action: back)
-                Text(tr("管理分类")).font(.headline)
-                Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            ParkSubpageHeader(title: tr("管理分类"), backLabel: tr("返回"), back: back) {
                 Button(tr("新建分类")) { edit(nil) }.disabled(rows == nil)
-            }.padding()
+            }
             if let message { Text(tr(message)).padding(.horizontal) }
             if let rows {
                 if rows.isEmpty {
@@ -54,6 +51,15 @@ private extension View {
                             } label: { Image(systemName: "ellipsis.circle") }
                             .accessibilityLabel(tr("更多") + " · " + row.name)
                             .accessibilityIdentifier("category-menu-\(row.id)-\(row.name)")
+                        }
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) { target = row; deleting = true } label: {
+                                Label(tr("删除"), systemImage: "trash")
+                            }
+                            Button { edit(row) } label: {
+                                Label(tr("重命名"), systemImage: "pencil")
+                            }
+                            .tint(.accentColor)
                         }
                     }
                 }
@@ -347,7 +353,7 @@ private extension View {
                             }
                             if !jacket {
                                 LibraryTitle(work: work, session: session, locale: locale)
-                                    .font(.system(.subheadline, design: .serif).weight(.medium))
+                                    .font(.subheadline.weight(.medium))
                                     .foregroundColor(ParkPalette.onSurface(scheme))
                                     .lineLimit(textSize.isAccessibilityCategory ? nil : (work.media == "game" ? 3 : 2))
                                     .multilineTextAlignment(.leading)
@@ -387,7 +393,7 @@ private extension View {
                             .frame(width: 46, height: 64)
                             VStack(alignment: .leading, spacing: 4) {
                                 LibraryTitle(work: work, session: session, locale: locale)
-                                    .font(.system(.body, design: .serif).weight(.medium))
+                                    .font(.body.weight(.medium))
                                     .foregroundColor(ParkPalette.onSurface(scheme))
                                     .lineLimit(textSize.isAccessibilityCategory ? nil : 2)
                                     .multilineTextAlignment(.leading)

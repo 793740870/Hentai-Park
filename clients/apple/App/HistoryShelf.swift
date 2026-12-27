@@ -547,8 +547,23 @@ enum HistoryVisible {
                             }
                         }
                     } else {
-                        List(visible, id: \.libraryID) { work in row(work) }
-                            .parkPageSurface()
+                        List(visible, id: \.libraryID) { work in
+                            row(work)
+                                .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                    if !selecting {
+                                        Button(role: .destructive) { propose([work]) } label: {
+                                            Label(tr("移除记录"), systemImage: "trash")
+                                        }
+                                        if let chapter = ProgressSession.historyResumeChapter(work, positions[work.libraryID]) {
+                                            Button { resume(work, chapter) } label: {
+                                                Label(tr("继续"), systemImage: "play.fill")
+                                            }
+                                            .tint(.accentColor)
+                                        }
+                                    }
+                                }
+                        }
+                        .parkPageSurface()
                     }
                 }
                 .padding()
