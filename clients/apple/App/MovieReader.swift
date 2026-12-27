@@ -1346,7 +1346,7 @@ struct MovieReader: View {
         }
         .accessibilityIdentifier("movie-player")
       } else {
-        MovieTouchPlayer(player: player, holdEnabled: phase == .active && !obscured && !voiceAudio,
+        MovieTouchPlayer(playback: playback, player: player, holdEnabled: phase == .active && !obscured && !voiceAudio,
           automaticNowPlaying: !voiceAudio && !incognito && !obscured, isLive: false, change: playback.holdSpeed, skip: playback.skip,
           chat: chatActive ? chat : nil)
           .accessibilityIdentifier("movie-player")
