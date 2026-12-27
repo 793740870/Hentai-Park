@@ -19,7 +19,7 @@ import { StorageControls } from './storage-controls.js';
 import { ActiveRoot, settingsSectionTitles } from './app/app-context.js';
 export { settingsSectionTitles };
 
-const SEED_PRESETS = ['#2f6fae', '#6366f1', '#ec4899', '#10b981', '#f59e0b', '#8b5cf6'];
+const SEED_PRESETS = ['#c96442', '#b8862f', '#5f8a62', '#4f6fb8', '#8a5c9e', '#c25878'];
 
 const settingsKeyGroups: Record<string, string[]> = {
   appearance: ['theme', 'seedColor', 'language', 'gridColumns', 'previewColumns', 'albumColumns', 'albumCollapsed', 'homeSourceOrder', 'homeHiddenSources'],
@@ -291,29 +291,25 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
           <label>
             {t('主题强调色')}
             <div className="action-row" style={{ margin: 0 }}>
-              {SEED_PRESETS.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  aria-label={hex}
-                  disabled={busy || external}
-                  onClick={() => void immediateSetting('seedColor', hexToSeedColor(hex))}
-                  style={{
-                    width: 30,
-                    height: 30,
-                    minWidth: 30,
-                    minHeight: 30,
-                    padding: 0,
-                    borderRadius: '50%',
-                    background: hex,
-                    border: seedColorToHex(settings.seedColor as number | string | undefined) === hex.toLowerCase() ? '3px solid var(--browse-text)' : '2px solid transparent',
-                  }}
-                />
-              ))}
+              {SEED_PRESETS.map((hex) => {
+                const selectedSwatch = (seedColorToHex(settings.seedColor as number | string | undefined) ?? '#c96442') === hex.toLowerCase();
+                return (
+                  <button
+                    key={hex}
+                    type="button"
+                    className="accent-swatch"
+                    aria-label={hex}
+                    aria-pressed={selectedSwatch}
+                    disabled={busy || external}
+                    onClick={() => void immediateSetting('seedColor', hexToSeedColor(hex))}
+                    style={{ background: hex }}
+                  />
+                );
+              })}
               <input
                 type="color"
                 aria-label={t('自定义强调色')}
-                value={seedColorToHex(settings.seedColor as number | string | undefined) ?? '#2f6fae'}
+                value={seedColorToHex(settings.seedColor as number | string | undefined) ?? '#c96442'}
                 disabled={busy || external}
                 onChange={(e) => void immediateSetting('seedColor', hexToSeedColor(e.target.value))}
                 style={{ width: 38, height: 34, padding: 2 }}

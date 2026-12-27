@@ -256,6 +256,7 @@ export function LibraryPage({
   );
 
   const [checked, setSelected] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
   const [showBlocked, setShowBlocked] = useState(false);
   const visibleHistory = useMemo(() => history.slice((page - 1) * pageSize, page * pageSize), [history, page]);
   const selectable = useMemo(() => {
@@ -280,7 +281,11 @@ export function LibraryPage({
   }, [selectable]);
   const [selectionBusy, setSelectionBusy] = useState(false);
   const [selectionError, setSelectionError] = useState('');
-  const { origin, cancelSelection } = useSelectionCancel(active && selected.length > 0 && !selectionBusy, setSelected);
+  const exitSelection = useCallback(() => {
+    setSelected([]);
+    setSelecting(false);
+  }, []);
+  const { origin, cancelSelection } = useSelectionCancel(active && (selecting || selected.length > 0) && !selectionBusy, exitSelection);
   const toggleSelected = (key: string) => {
     if (selectionBusy || !selectable.has(key)) return;
     if (document.activeElement instanceof HTMLInputElement) origin.current = document.activeElement;
@@ -382,6 +387,28 @@ export function LibraryPage({
       {prefs.error ? <p role="status">{prefs.error}</p> : null}
 
       <PageHeader title={t(historyMode ? '历史' : '收藏')}>
+        {(!emptyShelf || !!updatesFeed.data?.items.length) && !historyMode ? (
+          <SegmentedTabs
+            ariaLabel={t('书架视图')}
+            value={view === 'recent' ? 'recent' : 'favorites'}
+            onChange={(next) => navigate(next === 'recent' ? '/library?view=recent' : '/library')}
+            items={[
+              { value: 'favorites', label: t('收藏') },
+              { value: 'recent', label: t('更新'), badge: updatesFeed.data?.items.length || undefined },
+            ]}
+          />
+        ) : null}
+        {!historyMode && !emptyShelf && view !== 'recent' ? (
+          <button type="button" className="chip" disabled={selectionBusy} aria-pressed={selecting}
+            onClick={() => { if (selecting) exitSelection(); else setSelecting(true); }}>
+            {t(selecting ? '取消选择' : '批量选择')}
+          </button>
+        ) : null}
+        {!historyMode && !emptyShelf ? (
+          <button type="button" className="chip" onClick={() => void checkUpdates()}>
+            {checking ? t('取消') : t('检查收藏更新')}
+          </button>
+        ) : null}
         <a
           className="chip"
           href={historyMode ? '/library' : '/history'}
@@ -404,10 +431,10 @@ export function LibraryPage({
         ) : null}
       </PageHeader>
 
-      {selected.length ? (
+      {selecting || selected.length ? (
         <div className="selection-toolbar action-row" role="group" aria-label={t('批量选择')} aria-busy={selectionBusy}>
           <strong aria-live="polite">{t('已选 {value0}', { value0: selected.length })}</strong>
-          {!historyMode ? (
+          {!historyMode && selected.length > 0 ? (
             <>
               <LibraryBatch
                 items={selectedRows}
@@ -424,9 +451,11 @@ export function LibraryPage({
               />
             </>
           ) : null}
-          <button className="chip danger-action" disabled={selectionBusy} onClick={() => void removeSelected()}>
-            {historyMode ? t('删除历史') : t('移除收藏')}
-          </button>
+          {selected.length > 0 ? (
+            <button className="chip danger-action" disabled={selectionBusy} onClick={() => void removeSelected()}>
+              {historyMode ? t('删除历史') : t('移除收藏')}
+            </button>
+          ) : null}
           <SelectionExit busy={selectionBusy} cancel={cancelSelection} />
         </div>
       ) : null}
@@ -440,22 +469,7 @@ export function LibraryPage({
         </>
       )}
 
-      {(!emptyShelf || !!updatesFeed.data?.items.length) && !historyMode ? (
-        <div className="action-row shelf-views" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
-          <SegmentedTabs
-            ariaLabel={t('书架视图')}
-            value={view === 'recent' ? 'recent' : 'favorites'}
-            onChange={(next) => navigate(next === 'recent' ? '/library?view=recent' : '/library')}
-            items={[
-              { value: 'favorites', label: t('收藏') },
-              { value: 'recent', label: t('更新'), badge: updatesFeed.data?.items.length || undefined },
-            ]}
-          />
-          <button className="chip" onClick={() => void checkUpdates()}>
-            {checking ? t('取消') : t('检查收藏更新')}
-          </button>
-        </div>
-      ) : historyMode && !emptyHistory && (
+      {historyMode && !emptyHistory && (
         <label className="history-mode-switch">
           <input
             type="checkbox"
@@ -682,11 +696,10 @@ export function LibraryPage({
           <>
             {works.length ? (
               <WorkGrid
-                selection={{ keys: selected, toggle: toggleSelected, disabled: selectionBusy, showBlocked, setShowBlocked }}
+                selection={selecting ? { keys: selected, toggle: toggleSelected, disabled: selectionBusy, showBlocked, setShowBlocked } : undefined}
                 items={works}
                 view={display === 'list' ? 'list' : 'grid'}
                 navigate={navigate}
-                manageCollections
               />
             ) : null}
             {unavailable.length ? (

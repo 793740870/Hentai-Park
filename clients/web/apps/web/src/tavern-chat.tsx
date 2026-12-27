@@ -663,9 +663,7 @@ function ChatSession({
                 ) : null}
               </>
             )}
-            <details>
-              <summary>{t('消息操作')}</summary>
-              <div className="action-row">
+            <div className="tavern-message-actions" role="group" aria-label={t('消息操作')}>
                 <button
                   type="button"
                   disabled={busy || editing !== undefined}
@@ -681,11 +679,13 @@ function ChatSession({
                 {!privateSession && <button type="button" disabled={busy || editing !== undefined} onClick={() => void branch(index)}>
                   {t('从此处分支')}
                 </button>}
-                <button type="button" disabled={busy || editing !== undefined || !message.alternatives?.length} onClick={() => void switchAlternative(index)}>
-                  {t('切换候选回复')}
-                </button>
+                {message.alternatives?.length ? (
+                  <button type="button" disabled={busy || editing !== undefined} onClick={() => void switchAlternative(index)}>
+                    {t('切换候选回复')}
+                  </button>
+                ) : null}
                 {index + 1 < rows.length && (
-                  <button type="button" className="chip danger-action" disabled={busy || editing !== undefined} onClick={async () => {
+                  <button type="button" className="danger-action" disabled={busy || editing !== undefined} onClick={async () => {
                     if (await confirmAction({
                       title: t('回滚到此处？'),
                       description: t('保留此条消息，删除后续消息。若要保留原对话，请选择从此处分支。'),
@@ -698,7 +698,7 @@ function ChatSession({
                 )}
                 <button
                   type="button"
-                  className="chip danger-action"
+                  className="danger-action"
                   disabled={busy || editing !== undefined}
                   onClick={async () => {
                     if (await confirmAction({ title: t('将删除此条及后续消息，继续？'), danger: true })) {
@@ -708,8 +708,7 @@ function ChatSession({
                 >
                   {t('删除')}
                 </button>
-              </div>
-            </details>
+            </div>
           </li>
         )}
       </TavernMessages>

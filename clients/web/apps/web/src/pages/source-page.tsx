@@ -819,26 +819,6 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
     <>
       <PageHeader title={t('站点')} description={t('安装包、权限与版本由服务端索引校验。')} />
       <MaintenanceStatus />
-      <SourcePackageControls installed={state.data ? installed : undefined} onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
-      <details className="browse-tools">
-        <summary>{t('安装站点标识')}</summary>
-        <form className="form-row" onSubmit={(e) => void prepare(e)}>
-          <input
-            aria-label={t('安装站点标识')}
-            disabled={busy}
-            value={source}
-            onChange={(event) => {
-              setSource(event.target.value);
-              setReview(undefined);
-            }}
-            required
-            placeholder={t('官方索引中的站点标识')}
-          />
-          <button className="primary-link" disabled={busy || !source.trim()}>
-            {t('安装站点')}
-          </button>
-        </form>
-      </details>
       {review ? (
         <SourcePackageReview
           item={review}
@@ -905,6 +885,29 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
           })}
         </ul>
       </StateView>
+      <details className="browse-tools" open={!state.loading && installed.length === 0}>
+        <summary>{t('安装站点')}</summary>
+        <SourcePackageControls installed={state.data ? installed : undefined} onInstalled={() => window.dispatchEvent(new Event('hp:invalidate'))} />
+      </details>
+      <details className="browse-tools">
+        <summary>{t('安装站点标识')}</summary>
+        <form className="form-row" onSubmit={(e) => void prepare(e)}>
+          <input
+            aria-label={t('安装站点标识')}
+            disabled={busy}
+            value={source}
+            onChange={(event) => {
+              setSource(event.target.value);
+              setReview(undefined);
+            }}
+            required
+            placeholder={t('官方索引中的站点标识')}
+          />
+          <button className="primary-link" disabled={busy || !source.trim()}>
+            {t('安装站点')}
+          </button>
+        </form>
+      </details>
     </>
   );
 }
