@@ -1781,6 +1781,9 @@ public static class DiscoverAndSearchViews
                 ? "没有可参与本次聚合搜索的站点，请重新选择范围。" : "这个范围没有可搜索的站点"), TextWrapping = TextWrapping.Wrap });
             scopeEditor.IsExpanded = true;
         }
+        // Reposition only the completed shelf. Other rows may own a live verification webview.
+        var order = new List<(StackPanel Panel, int Rank, int Index)>();
+        int firstGroup = resultsHost.Children.Count;
         foreach (var src in searchable)
         {
             var groupBox = new StackPanel { Spacing = 8 };
@@ -1798,6 +1801,18 @@ public static class DiscoverAndSearchViews
             var reviewHost = new Grid();
             groupBox.Children.Add(reviewHost);
             resultsHost.Children.Add(groupBox);
+            int index = order.Count;
+            order.Add((groupBox, 3, index));
+            void Place(int rank)
+            {
+                var before = order.FindIndex(x => x.Panel == groupBox);
+                order[before] = (groupBox, rank, index);
+                order.Sort((a, b) => a.Rank == b.Rank ? a.Index.CompareTo(b.Index) : a.Rank.CompareTo(b.Rank));
+                var after = order.FindIndex(x => x.Panel == groupBox);
+                if (before == after) return;
+                resultsHost.Children.RemoveAt(firstGroup + before);
+                resultsHost.Children.Insert(firstGroup + after, groupBox);
+            }
 
             CancellationTokenSource? pending = null;
             bool complete = false;
@@ -1811,7 +1826,8 @@ public static class DiscoverAndSearchViews
                 try
                 {
                     await slots.WaitAsync(request.Token);
-                    WorkPage page;
+                    IReadOnlyList<string> terms = [initialKeyword];
+                    var pages = new List<(string Word, WorkPage Page)>();
                     try
                     {
                         if (AppSettings.Instance.AggregateExcluded.Contains(src.Key))
@@ -1819,13 +1835,37 @@ public static class DiscoverAndSearchViews
                             groupBox.Visibility = Visibility.Collapsed;
                             return;
                         }
-                        page = await AppHost.Instance.Sources.SearchSourceAsync(src.Key, initialKeyword, ct: request.Token, category: category,
-                            review: (uri, token) => SiteReview.ShowAsync(reviewHost, window, uri, token),
-                            resume: resume, manualVerification: true);
+                        var language = src.Manifest.RawManifest["language"]?.ToString();
+                        if (!metadataOnly && AppSettings.Instance.AutoTranslateSearch && !AppSettings.Instance.Incognito
+                            && !string.IsNullOrWhiteSpace(language) && AppHost.Instance.TextService is { } translator)
+                        {
+                            using var call = new Park.Native.Bindings.Request();
+                            using var registration = request.Token.Register(call.Cancel);
+                            terms = await Task.Run(() => translator.SearchTerms(initialKeyword, language, call), request.Token);
+                        }
+                        foreach (var word in terms)
+                        {
+                            request.Token.ThrowIfCancellationRequested();
+                            try
+                            {
+                                var result = await AppHost.Instance.Sources.SearchSourceAsync(src.Key, word, ct: request.Token, category: category,
+                                    review: (uri, token) => SiteReview.ShowAsync(reviewHost, window, uri, token),
+                                    resume: word == initialKeyword ? resume : null, manualVerification: true);
+                                pages.Add((word, result));
+                            }
+                            catch (Exception) when (pages.Count > 0 && !request.IsCancellationRequested) { break; }
+                        }
                     }
                     finally { slots.Release(); }
                     request.Token.ThrowIfCancellationRequested();
-                    var visible = page.Items.Concat(page.Sections.SelectMany(section => section.Items)).DistinctBy(w => w.Uid).Where(w => !AppHost.Instance.CurrentBlockEngine.IsBlocked(w)).ToList();
+                    int Rank(WorkItem item)
+                    {
+                        if (terms.Any(term => new[] { item.Id, item.WorkCode, item.Title }.Contains(term, StringComparer.OrdinalIgnoreCase))) return 0;
+                        return terms.Any(term => item.Title.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                            item.Tags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase))) ? 1 : 2;
+                    }
+                    var visible = pages.SelectMany(p => p.Page.Items.Concat(p.Page.Sections.SelectMany(section => section.Items)))
+                        .DistinctBy(w => w.Uid).Where(w => !AppHost.Instance.CurrentBlockEngine.IsBlocked(w)).OrderBy(Rank).ToList();
                     statusTitle.Text = $"{src.Manifest.Name} ({visible.Count})";
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
                     var aspect = CoverLayoutHelper.ComputeBatchAspect(visible, src.Manifest.Type, src.Manifest.Category);
@@ -1833,10 +1873,12 @@ public static class DiscoverAndSearchViews
                         row.Children.Add(metadataOnly
                             ? titles.Reference(item.Title, () => callbacks.OpenWork(item, false))
                             : WorkCardBuilder.CreateCard(item, callbacks, width: CoverLayoutHelper.ComputeShelfCardWidth(rowScroll.ActualWidth, aspect), aspectRatio: aspect, bindTitle: titles.Bind));
-                    row.Children.Add(ParkKit.TonalButton(L.Tr("全部"), onClick: () =>
-                        window.OpenSource(src.Key, initialKeyword, initialPage: page, category: category)));
+                    foreach (var (word, result) in pages)
+                        row.Children.Add(ParkKit.TonalButton(pages.Count == 1 ? L.Tr("全部") : $"{L.Tr("全部")} · {word}", onClick: () =>
+                            window.OpenSource(src.Key, word, initialPage: result, category: category)));
                     rowScroll.ShelfContent = row;
                     complete = true;
+                    Place(visible.Count == 0 ? 4 : Rank(visible[0]));
                 }
                 catch (Exception) when (request.IsCancellationRequested) { }
                 catch (Exception error)

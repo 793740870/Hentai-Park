@@ -5,12 +5,13 @@ use serde_json::json;
 use std::{io::Write, thread};
 
 const MAX_CACHE_BYTES: u64 = 8 * 1024 * 1024;
-const SCHEMA: &str = "discovery-v2";
+const SCHEMA: &str = "discovery-v3";
 const RUNTIME: &[u8] = include_bytes!("../../../../assets/runtime/park_runtime.js");
 
 fn project(entry: &Installed, manifest: &Value) -> Value {
     let mut site = json!({
         "key":entry.key, "name":manifest["name"], "category":entry.category_override.as_deref().or(manifest["category"].as_str()), "type":manifest["type"], "color":manifest["color"],
+        "language":manifest["language"].as_str().unwrap_or_default(),
         "browseLayout":manifest["browseLayout"],
         "previewContent":manifest["capabilities"]["previewContent"]==true,
         "lorebooks":manifest["feeds"].as_array().is_some_and(|feeds| feeds.iter().any(|f| f["key"]=="lorebooks")),

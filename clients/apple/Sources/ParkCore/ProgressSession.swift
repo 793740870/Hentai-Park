@@ -94,6 +94,7 @@ public struct LibraryPrivacy: Decodable, Sendable {
     public let language: String?
     public let themeMode: Int?
     public let seedColor: UInt32?
+    public let autoTranslateSearch: Bool?
     public let autoTranslateContent: Bool?
     public let subscriptionUpdateHours: Int?
     public let subscriptionNotifications: Bool?
@@ -573,7 +574,7 @@ public actor ProgressSession {
     }
 
     public func setPreference(_ name: String, json: String) async throws {
-        guard ["language", "themeMode", "seedColor", "autoTranslateContent", "homeCategories", "homePreferLatest", "domainOrder", "appLockAfter", "subscriptionUpdateHours", "onboarded", "dataSavingMode", "onlineSearchSuggestions"].contains(name) else {
+        guard ["language", "themeMode", "seedColor", "autoTranslateSearch", "autoTranslateContent", "homeCategories", "homePreferLatest", "domainOrder", "appLockAfter", "subscriptionUpdateHours", "onboarded", "dataSavingMode", "onlineSearchSuggestions"].contains(name) else {
             throw CocoaError(.coderInvalidValue)
         }
         try await run { store, _ in try store.savePreference(name: name, json: json) }

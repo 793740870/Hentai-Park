@@ -3676,6 +3676,10 @@ private struct AppleSettingsForm<Content: View>: View {
                 }
                 Section(header: Text(access.tr("内容翻译"))) {
                     Button(access.tr("目标语言")) { searchTranslationSettings = true }
+                    Toggle(access.tr("自动翻译搜索关键词"), isOn: Binding(get: { access.privacy?.autoTranslateSearch == true }, set: { active in
+                        Task { await access.updatePreference("autoTranslateSearch", json: String(active)) }
+                    }))
+                    Text(access.tr("按站点语言补充译词，无痕模式下暂停")).font(.footnote).foregroundStyle(.secondary)
                     Toggle(access.tr("自动翻译可见内容"), isOn: Binding(get: { access.privacy?.autoTranslateContent == true }, set: { active in
                         Task { await access.updatePreference("autoTranslateContent", json: String(active)) }
                     }))

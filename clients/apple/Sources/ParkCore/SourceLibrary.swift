@@ -111,6 +111,7 @@ public struct InstalledSite: Identifiable, Sendable {
   }
   public let key: String
   public let name: String?
+  public let searchLanguage: String
   public let category: String?
   public let mediaType: String?
   public let browseLayout: String?
@@ -162,6 +163,7 @@ public struct InstalledSite: Identifiable, Sendable {
     guard let id = site["key"] as? String, !id.isEmpty else { throw SiteReadError.malformed }
     key = id
     name = site["name"] as? String
+    searchLanguage = site["language"] as? String ?? ""
     category = site["category"] as? String
     mediaType = site["type"] as? String
     browseLayout = site["browseLayout"] as? String
@@ -246,6 +248,13 @@ extension ProgressSession {
     return try await run { store, _ in
       guard let bytes = try store.installedDictionary(source: source, locale: locale) else { return nil }
       return try SearchDictionary(bytes: bytes, source: source, locale: locale)
+    }
+  }
+
+  func searchTerms(_ text: String, language: String, library: SourceLibrary) async throws -> [String] {
+    let root = directory
+    return try await run { _, request in
+      try library.service(directory: root, request: request).searchTerms(text: text, language: language, request: request)
     }
   }
 

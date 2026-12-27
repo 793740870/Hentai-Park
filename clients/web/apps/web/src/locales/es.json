@@ -2275,5 +2275,7 @@
   "查看新版": "Ver la última versión",
   "关": "Desactivado",
   "在{category}中搜索": "Buscar en {category}",
-  "在此站点搜索": "Buscar en este sitio"
+  "在此站点搜索": "Buscar en este sitio",
+  "自动翻译搜索关键词": "Traducir palabras clave automáticamente",
+  "按站点语言补充译词，无痕模式下暂停": "Añade traducciones según el idioma del sitio. Se pausa en modo privado."
 }

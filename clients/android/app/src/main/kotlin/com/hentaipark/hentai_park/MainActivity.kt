@@ -439,6 +439,12 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         save("translateEngine", JSONObject.quote(next))
         translateEngine = next
     }
+    var autoTranslateSearch by mutableStateOf(data.optBoolean("autoTranslateSearch", false))
+        private set
+    suspend fun autoSearchTranslation(enabled: Boolean) {
+        save("autoTranslateSearch", enabled)
+        autoTranslateSearch = enabled
+    }
     var autoTranslate by mutableStateOf(data.optBoolean("autoTranslateContent"))
         private set
     var dictionaryReminders by mutableStateOf(data.optBoolean("tagDownloadReminders",true))

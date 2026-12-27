@@ -2275,5 +2275,7 @@
   "查看新版": "View latest version",
   "关": "Off",
   "在{category}中搜索": "Search in {category}",
-  "在此站点搜索": "Search this site"
+  "在此站点搜索": "Search this site",
+  "自动翻译搜索关键词": "Auto-translate search keywords",
+  "按站点语言补充译词，无痕模式下暂停": "Add translations in each site’s language. Paused in private mode."
 }

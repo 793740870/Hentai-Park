@@ -86,7 +86,7 @@ public sealed class AppSettings
             [SettingsDomain.Search] =
             [
                 "rememberedFilters", "rankingSelection", "searchHistories", "tagDownloadReminders",
-                "tagDownloadIgnoredSources", "aggregateExcluded", "autoTranslateContent",
+                "tagDownloadIgnoredSources", "aggregateExcluded", "autoTranslateContent", "autoTranslateSearch",
                 "translateEngine", "translateTargets", "onlineSearchSuggestions",
             ],
             [SettingsDomain.Filter] =
@@ -196,6 +196,7 @@ public sealed class AppSettings
             return (_values["rememberedFilters"] as JsonObject)?[scope]?.DeepClone() as JsonObject;
     }
 
+    public bool AutoTranslateSearch { get => GetBool("autoTranslateSearch", false); set => Set("autoTranslateSearch", value); }
     public bool AutoTranslateContent { get => GetBool("autoTranslateContent", false); set => Set("autoTranslateContent", value); }
     public bool TagDownloadReminders
     {

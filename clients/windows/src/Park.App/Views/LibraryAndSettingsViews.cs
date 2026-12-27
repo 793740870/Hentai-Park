@@ -1238,10 +1238,14 @@ public static partial class LibraryAndSettingsViews
 
         body.Children.Add(DiscoveryInterests());
         AddDisplayAndReadingSettings(body, AddSection);
+        var translateSearch = new ToggleSwitch { IsOn = AppSettings.Instance.AutoTranslateSearch, OnContent = "", OffContent = "" };
+        translateSearch.Toggled += (_, _) => AppSettings.Instance.AutoTranslateSearch = translateSearch.IsOn;
         var autoTranslate = new ToggleSwitch { IsOn = AppSettings.Instance.AutoTranslateContent, OnContent = "", OffContent = "" };
         autoTranslate.Toggled += (_, _) => AppSettings.Instance.AutoTranslateContent = autoTranslate.IsOn;
         AddSection("搜索与翻译", ParkKit.RowGroupCard(L.Tr("内容翻译"),
         [
+            MakeSettingRow(L.Tr("自动翻译搜索关键词"), translateSearch),
+            new TextBlock { Text = L.Tr("按站点语言补充译词，无痕模式下暂停"), TextWrapping = TextWrapping.Wrap },
             MakeSettingRow(L.Tr("自动翻译可见内容"), autoTranslate),
             new TextBlock { Text = L.Tr("内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。"), TextWrapping = TextWrapping.Wrap }
         ]));
@@ -1285,10 +1289,6 @@ public static partial class LibraryAndSettingsViews
             catch (Exception) { proxyNote.Text = L.Tr("保存失败，请重试"); }
             finally { saveProxy.IsEnabled = proxyField.IsEnabled = true; }
         };
-        var dnsFallback = new ToggleSwitch { IsOn = AppSettings.Instance.SiteDnsFallback,
-            Header = L.Tr("备用 DNS"), OnContent = string.Empty, OffContent = string.Empty };
-        dnsFallback.Toggled += (_, _) => AppSettings.Instance.SiteDnsFallback = dnsFallback.IsOn;
-        var saving = new ComboBox();
         var doh = new TextBox { Header = L.Tr("自定义 DoH"), PlaceholderText = "https://dns.google/dns-query",
             Text = HttpProxy.SavedDoh(), IsSpellCheckEnabled = false };
         var dohNote = new TextBlock { TextWrapping = TextWrapping.Wrap,
@@ -1311,9 +1311,13 @@ public static partial class LibraryAndSettingsViews
             catch (Exception) { dohNote.Text = L.Tr("保存失败，请重试"); }
             finally { saveDoh.IsEnabled = doh.IsEnabled = true; }
         };
+        var dnsFallback = new ToggleSwitch { IsOn = AppSettings.Instance.SiteDnsFallback,
+            Header = L.Tr("备用 DNS"), OnContent = string.Empty, OffContent = string.Empty };
+        dnsFallback.IsEnabled = !HttpProxy.CustomDoh;
+        dnsFallback.Toggled += (_, _) => AppSettings.Instance.SiteDnsFallback = dnsFallback.IsOn;
+        var saving = new ComboBox();
         var levels = new[] { "off", "standard", "super" };
         foreach (var label in new[] { "关", "普通省流", "超级省流" }) saving.Items.Add(L.Tr(label));
-        dnsFallback.IsEnabled = !HttpProxy.CustomDoh;
         saving.SelectedIndex = Math.Max(0, Array.IndexOf(levels, AppSettings.Instance.DataSavingLevel));
         saving.SelectionChanged += (_, _) => { if (saving.SelectedIndex >= 0) AppSettings.Instance.DataSavingLevel = levels[saving.SelectedIndex]; };
         var backgroundVoice = new ToggleSwitch { Header = L.Tr("后台播放"),
@@ -1351,11 +1355,11 @@ public static partial class LibraryAndSettingsViews
         AddSection("网络", ParkKit.RowGroupCard(L.Tr("网络"),
         [
             proxyField, proxyNote, saveProxy,
+            doh, dohNote, saveDoh,
             dnsFallback,
             new TextBlock { Text = L.Tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
                 TextWrapping = TextWrapping.Wrap },
             MakeSettingRow(L.Tr("省流量模式"), saving),
-            doh, dohNote, saveDoh,
         ]));
         AddSection("订阅与通知", ParkKit.RowGroupCard(L.Tr("订阅与通知"),
         [

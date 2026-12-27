@@ -333,6 +333,9 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
             }
             "搜索与翻译" -> {
                 SettingsGroup(footer = prefs.tr(translationNotice)) {
+                    PrivacyChoice(prefs.tr("自动翻译搜索关键词"), prefs.tr("按站点语言补充译词，无痕模式下暂停"),
+                        prefs.autoTranslateSearch, !saving) { save { prefs.autoSearchTranslation(it) } }
+                    SettingsDivider()
                     PrivacyChoice(prefs.tr("自动翻译可见内容"), prefs.tr("标题、简介等远端文字按界面语言显示，原文保留"),
                         prefs.autoTranslate, !saving) { save { prefs.autoTranslation(it) } }
                     SettingsDivider()

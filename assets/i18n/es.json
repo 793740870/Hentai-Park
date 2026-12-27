@@ -2341,6 +2341,8 @@
   "筛选曲目": "Filtrar pistas",
   "暂无可用的搜索站点": "No hay sitios disponibles para buscar",
   "关": "Desactivado",
+  "自动翻译搜索关键词": "Traducir palabras clave automáticamente",
+  "按站点语言补充译词，无痕模式下暂停": "Añade traducciones según el idioma del sitio. Se pausa en modo privado.",
   "自定义 DoH": "DoH personalizado",
   "优先通过此服务解析站点和媒体域名，失败时不回退。留空恢复默认。": "Resuelve los dominios de sitios y medios con este servicio, sin alternativa. Deja en blanco para restaurar los valores predeterminados.",
   "请输入有效的公网 HTTPS DoH 地址": "Introduce una URL pública de DoH por HTTPS válida",
