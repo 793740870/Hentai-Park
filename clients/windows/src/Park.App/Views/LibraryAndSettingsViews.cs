@@ -1289,8 +1289,31 @@ public static partial class LibraryAndSettingsViews
             Header = L.Tr("备用 DNS"), OnContent = string.Empty, OffContent = string.Empty };
         dnsFallback.Toggled += (_, _) => AppSettings.Instance.SiteDnsFallback = dnsFallback.IsOn;
         var saving = new ComboBox();
+        var doh = new TextBox { Header = L.Tr("自定义 DoH"), PlaceholderText = "https://dns.google/dns-query",
+            Text = HttpProxy.SavedDoh(), IsSpellCheckEnabled = false };
+        var dohNote = new TextBlock { TextWrapping = TextWrapping.Wrap,
+            Text = L.Tr("优先通过此服务解析站点和媒体域名，失败时不回退。留空恢复默认。") };
+        var saveDoh = ParkKit.TonalButton(L.Tr("保存"));
+        saveDoh.Click += async (_, _) =>
+        {
+            var endpoint = doh.Text.Trim();
+            if (!Park.Native.Bindings.ParkFfiMethods.ValidSiteDoh(endpoint))
+            {
+                dohNote.Text = L.Tr("请输入有效的公网 HTTPS DoH 地址");
+                return;
+            }
+            saveDoh.IsEnabled = doh.IsEnabled = false;
+            try
+            {
+                await HttpProxy.SaveDohAsync(endpoint);
+                dohNote.Text = L.Tr("已保存。重启应用后生效。");
+            }
+            catch (Exception) { dohNote.Text = L.Tr("保存失败，请重试"); }
+            finally { saveDoh.IsEnabled = doh.IsEnabled = true; }
+        };
         var levels = new[] { "off", "standard", "super" };
         foreach (var label in new[] { "关", "普通省流", "超级省流" }) saving.Items.Add(L.Tr(label));
+        dnsFallback.IsEnabled = !HttpProxy.CustomDoh;
         saving.SelectedIndex = Math.Max(0, Array.IndexOf(levels, AppSettings.Instance.DataSavingLevel));
         saving.SelectionChanged += (_, _) => { if (saving.SelectedIndex >= 0) AppSettings.Instance.DataSavingLevel = levels[saving.SelectedIndex]; };
         var backgroundVoice = new ToggleSwitch { Header = L.Tr("后台播放"),
@@ -1332,6 +1355,7 @@ public static partial class LibraryAndSettingsViews
             new TextBlock { Text = L.Tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
                 TextWrapping = TextWrapping.Wrap },
             MakeSettingRow(L.Tr("省流量模式"), saving),
+            doh, dohNote, saveDoh,
         ]));
         AddSection("订阅与通知", ParkKit.RowGroupCard(L.Tr("订阅与通知"),
         [

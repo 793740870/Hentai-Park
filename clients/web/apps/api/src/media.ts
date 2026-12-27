@@ -9,6 +9,7 @@ import {
   decodeImage,
   fetchPinnedResource,
   hasHttpProxy,
+  lookupSite,
   hostAllowed,
   isPrivateAddress,
 } from '@hentai-park/source-host';
@@ -308,7 +309,7 @@ export class MediaProxy {
     if (hasHttpProxy() && this.lookup === dns.lookup) {
       if (net.isIP(u.hostname) && isPrivateAddress(u.hostname)) throw blocked('DNS_PRIVATE');
     } else {
-      const records = await this.lookup(u.hostname, { all: true });
+      const records = await lookupSite(u.hostname, this.lookup);
       if (!records.length || records.some((r) => isPrivateAddress(r.address))) throw blocked('DNS_PRIVATE');
     }
     this.validated.set(policy, this.now() + this.validationLifetime);

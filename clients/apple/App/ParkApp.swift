@@ -3450,6 +3450,8 @@ private struct AppleSettingsForm<Content: View>: View {
 
 @MainActor private struct AppleSettingsPanel: View {
     @ObservedObject var access: LibraryAccess
+    @AppStorage("siteDoh") private var siteDoh = ""
+    @State private var dohDraft = ""
     @AppStorage("siteDnsFallback") private var siteDnsFallback = false
     let section: AppleSettingsSection
     let session: ProgressSession?
@@ -3609,7 +3611,21 @@ private struct AppleSettingsForm<Content: View>: View {
                         set: { enabled in Task { await access.updatePrivacy("autoSourceUpdates", enabled: enabled) } }
                     ))
                     SiteProxyField(access: access)
-                    Toggle(access.tr("备用 DNS"), isOn: $siteDnsFallback)
+                    let endpoint = dohDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let valid = validSiteDoh(endpoint: endpoint)
+                    TextField("https://dns.google/dns-query", text: $dohDraft)
+                        .disableAutocorrection(true)
+                        .accessibilityLabel(access.tr("自定义 DoH"))
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never).keyboardType(.URL)
+                        #endif
+                        .onAppear { dohDraft = siteDoh }
+                    Button(access.tr("自定义 DoH") + " · " + access.tr("保存")) {
+                        if configureSiteDoh(endpoint: endpoint) { siteDoh = endpoint; dohDraft = endpoint }
+                    }.disabled(!valid || endpoint == siteDoh)
+                    Text(access.tr(valid ? "优先通过此服务解析站点和媒体域名，失败时不回退。留空恢复默认。" : "请输入有效的公网 HTTPS DoH 地址"))
+                        .font(.footnote).foregroundColor(valid ? .secondary : .red)
+                    Toggle(access.tr("备用 DNS"), isOn: $siteDnsFallback).disabled(!siteDoh.isEmpty())
                     Text(access.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"))
                         .font(.footnote).foregroundStyle(.secondary)
                     Picker(access.tr("省流量模式"), selection: Binding(

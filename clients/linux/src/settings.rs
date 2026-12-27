@@ -504,8 +504,21 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     let proxy_note = gtk::Label::new(Some(&app.tr("填写主机:端口，留空跟随系统。重启应用后生效。")));
     proxy_note.set_wrap(true);
     network.append(&proxy_note);
+    let doh = gtk::Entry::new();
+    let saved_doh = crate::app::saved_doh();
+    doh.set_text(&saved_doh);
+    doh.set_placeholder_text(Some("https://dns.google/dns-query"));
+    stacked_row(&network, &app.tr("自定义 DoH"), &doh);
+    let hint = gtk::Label::new(Some(
+        &app.tr("优先通过此服务解析站点和媒体域名，失败时不回退。留空恢复默认。"),
+    ));
+    hint.set_wrap(true);
+    network.append(&hint);
     let dns = gtk::CheckButton::with_label(&app.tr("备用 DNS"));
     dns.set_active(app.pref_bool("siteDnsFallback"));
+    dns.set_sensitive(saved_doh.is_empty());
+    let fallback = dns.clone();
+    doh.connect_changed(move |field| fallback.set_sensitive(field.text().trim().is_empty()));
     network.append(&dns);
     let note = gtk::Label::new(Some(
         &app.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
@@ -575,6 +588,12 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
             if crate::app::parse_proxy(&address).is_err() {
                 status.set_label(&app.tr("代理地址格式无效，请填写主机:端口"));
                 proxy.grab_focus();
+            let endpoint = doh.text().trim().to_owned();
+            if !park_ffi::valid_site_doh(endpoint.clone()) {
+                status.set_label(&app.tr("请输入有效的公网 HTTPS DoH 地址"));
+                doh.grab_focus();
+                return;
+            }
                 return;
             }
             let proxy_changed = address != saved_proxy;
@@ -713,6 +732,8 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                 .await;
                 win.set_sensitive(true);
                 match result {
+                    crate::app::save_doh(&endpoint).map_err(|_| "操作失败，请重试")?;
+                    park_ffi::configure_site_doh(endpoint);
                     Ok(Ok(())) => {
                         if sites_changed {
                             *app_ref.exclusions.borrow_mut() = excluded;

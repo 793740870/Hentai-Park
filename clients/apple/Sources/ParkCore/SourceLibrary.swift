@@ -41,6 +41,7 @@ public final class SourceLibrary: BundledScripts, @unchecked Sendable {
   private var active: (directory: URL, service: SourceService)?
 
   public init(resources: URL, cache: URL) {
+    _ = configureSiteDoh(endpoint: UserDefaults.standard.string(forKey: "siteDoh") ?? "")
     self.resources = resources
     self.cache = cache
   }

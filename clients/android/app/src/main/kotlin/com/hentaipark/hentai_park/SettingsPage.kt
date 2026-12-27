@@ -725,7 +725,32 @@ internal fun NetworkSettingsFields(prefs:ReaderPreferences,enabled:Boolean,save:
         save { prefs.setDataSavingMode(it) }
     }
     SettingsDivider()
-    SettingsSwitch(prefs.tr("备用 DNS"), prefs.siteDnsFallback, enabled,
+    var doh by remember { mutableStateOf(AndroidSources.doh(context)) }
+    var editDoh by remember { mutableStateOf(false) }
+    SettingAction(prefs.tr("自定义 DoH"), doh.ifEmpty { prefs.tr("跟随系统") }, enabled) { editDoh = true }
+    if (editDoh) {
+        var draft by remember { mutableStateOf(doh) }
+        val value = draft.trim()
+        val valid = remember(value) { uniffi.park_ffi.validSiteDoh(value) }
+        AlertDialog(onDismissRequest = { if (enabled) editDoh = false },
+            title = { Text(prefs.tr("自定义 DoH")) },
+            text = {
+                OutlinedTextField(draft, { draft = it }, singleLine = true, enabled = enabled,
+                    isError = !valid, placeholder = { Text("https://dns.google/dns-query") },
+                    supportingText = { Text(prefs.tr(if (valid) "优先通过此服务解析站点和媒体域名，失败时不回退。留空恢复默认。"
+                        else "请输入有效的公网 HTTPS DoH 地址")) })
+            },
+            dismissButton = { TextButton(enabled = enabled, onClick = { editDoh = false }) { Text(prefs.tr("取消")) } },
+            confirmButton = { TextButton(enabled = enabled && valid, onClick = {
+                save {
+                    withContext(Dispatchers.IO) { AndroidSources.updateDoh(context, value) }
+                    doh = value
+                    editDoh = false
+                }
+            }) { Text(prefs.tr("保存")) } })
+    }
+    SettingsDivider()
+    SettingsSwitch(prefs.tr("备用 DNS"), prefs.siteDnsFallback, enabled && doh.isEmpty(),
         prefs.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。")) {
         save { prefs.updateSiteDns(it) }
     }

@@ -102,6 +102,7 @@ docker compose logs --tail 100 web
 - **无法拉取镜像**。检查标签、CPU 架构和镜像仓库的网络连接及访问权限，也可以切换到另一仓库的同版本镜像。开发者可按[源码构建说明](../../docs/web/DEVELOPMENT.md)构建本地镜像。
 - **启动失败**。`INVALID_AUTH_TOKEN` 表示凭据缺失、过短、超过 4096 字符或仍在使用旧示例值。`INVALID_ALLOWED_ORIGIN` 表示来源格式或网络范围不允许。`INVALID_SESSION_MODE`、`INVALID_HOST` 提示检查模式和监听地址，容器请保留镜像默认值。其他初始化错误先检查数据卷完整性、权限和空间。
 - **健康但无法访问或登录**。`/health` 只检查内部服务。检查防火墙、端口映射、浏览器地址和端口是否正确（指定来源时需完全匹配）、代理和证书是否有效。Safari 本机 HTTP 若无法保持登录，请使用受信的 HTTPS。分享排障信息前请隐藏凭据、Cookie 和私人内容，避免贴出完整的 `docker compose config` 输出。
+- **自定义 DoH**。在 `environment` 设置 `WEB_DOH_URL`，例如 `https://dns.google/dns-query`。服务端直连站点和媒体时使用 RFC 8484 查询 A 与 AAAA，失败时不回退。留空使用系统 DNS。显式代理仍由代理解析，固定地址继续使用已校验的 IP。仅部署管理员可更改，修改后重建容器。
 - **网络代理或本地 AI**。在 `environment` 中设置 `WEB_HTTP_PROXY`（HTTP 或 SOCKS5）。内网代理还需 `WEB_HTTP_PROXY_ALLOW_LOCAL: 'true'`。TUN Fake-IP 可按需启用 `WEB_ALLOW_FAKE_IP: 'true'`。回环 HTTP AI 需要 `WEB_ALLOW_LOCAL_AI: 'true'`。容器里的 `127.0.0.1` 指向容器自身。
 
 ## 不用 Docker 的本机模式

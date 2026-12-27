@@ -354,6 +354,7 @@ async fn initialize() -> Result<App, &'static str> {
     .await
     .map_err(|_| COMPONENTS)?
     .map_err(|_: ()| COMPONENTS)?;
+    park_ffi::configure_site_doh(saved_doh());
     service.set_site_dns_fallback(preferences["siteDnsFallback"] == true);
     let (filter, filter_revision) = build_filter(&preferences).map_err(|_| DATA)?;
     let copy = catalog(&preferences);
@@ -581,7 +582,17 @@ pub(crate) fn parse_proxy(raw: &str) -> Result<Option<String>, ()> {
 }
 
 pub(crate) fn save_proxy(value: &str) -> io::Result<()> {
-    let path = proxy_path();
+    save_route(proxy_path(), value)
+}
+
+pub(crate) fn saved_doh() -> String {
+    fs::read_to_string(proxy_path().with_file_name("site-doh")).unwrap_or_default()
+}
+pub(crate) fn save_doh(value: &str) -> io::Result<()> {
+    save_route(proxy_path().with_file_name("site-doh"), value)
+}
+
+fn save_route(path: PathBuf, value: &str) -> io::Result<()> {
     let folder = path.parent().unwrap();
     fs::create_dir_all(folder)?;
     let mut file = tempfile::NamedTempFile::new_in(folder)?;

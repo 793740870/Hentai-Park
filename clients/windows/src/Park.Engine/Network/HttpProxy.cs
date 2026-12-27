@@ -13,6 +13,20 @@ public sealed class HttpProxy : Park.Native.Bindings.SystemProxyResolver
 
     // WebView2 fixes its proxy at environment creation. Use the same snapshot
     // for managed requests and native sessions until the next application start.
+    private static string DohFile => Path.Combine(AppPaths.DataRoot, "site-doh");
+    public static string SavedDoh()
+    {
+        try { return File.ReadAllText(DohFile).Trim(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+    public static bool CustomDoh { get; private set; }
+    public static void InitializeDoh()
+    {
+        var endpoint = SavedDoh();
+        CustomDoh = Park.Native.Bindings.ParkFfiMethods.ConfigureSiteDoh(endpoint) && endpoint.Length > 0;
+    }
+    public static Task SaveDohAsync(string value) => AppPaths.WriteTextAtomicAsync(DohFile, value);
+
     private static string LocalFile => Path.Combine(AppPaths.DataRoot, "site-proxy");
     private static readonly Lazy<Uri?> Active = new(() => Parse(SavedAddress()));
     internal static Uri? Override => Active.Value;

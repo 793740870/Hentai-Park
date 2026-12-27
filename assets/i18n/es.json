@@ -2340,5 +2340,10 @@
   "选择已变化，请重新确认。": "La selección ha cambiado. Revísala de nuevo.",
   "筛选曲目": "Filtrar pistas",
   "暂无可用的搜索站点": "No hay sitios disponibles para buscar",
-  "关": "Desactivado"
+  "关": "Desactivado",
+  "自定义 DoH": "DoH personalizado",
+  "优先通过此服务解析站点和媒体域名，失败时不回退。留空恢复默认。": "Resuelve los dominios de sitios y medios con este servicio, sin alternativa. Deja en blanco para restaurar los valores predeterminados.",
+  "请输入有效的公网 HTTPS DoH 地址": "Introduce una URL pública de DoH por HTTPS válida",
+  "解析地址被安全策略拒绝，请检查 DNS 或代理": "La política de seguridad bloqueó la dirección resuelta. Revisa el DNS o el proxy.",
+  "代理连接失败，请检查代理设置": "Error de conexión al proxy. Revisa su configuración."
 }
