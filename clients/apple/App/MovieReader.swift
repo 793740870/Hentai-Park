@@ -2,6 +2,9 @@ import AVKit
 import ParkCore
 import SwiftUI
 import MediaPlayer
+#if os(iOS)
+import ObjectiveC
+#endif
 #if os(macOS)
 import AppKit
 #endif
@@ -71,6 +74,11 @@ private final class VoiceCommandTicket: @unchecked Sendable {
 
 @MainActor
 private final class MoviePlayback: ObservableObject, PlaybackOwner {
+  #if os(iOS)
+  // A replacement inline view must not steal the rendering surface from AVKit.
+  weak var presentedController: AVPlayerViewController?
+  weak var waitingController: AVPlayerViewController?
+  #endif
   struct Line {
     let index: Int
     let label: String
@@ -531,7 +539,7 @@ enum ShortCachePlan {
       if let player=playback.player,!playback.failed {
         Group {
           #if os(iOS)
-          MovieTouchPlayer(player: player, holdEnabled: phase == .active && !obscured,
+          MovieTouchPlayer(playback: playback, player: player, holdEnabled: phase == .active && !obscured,
             automaticNowPlaying: false, isLive: false, change: playback.holdSpeed, skip: playback.skip, chat: nil)
           #else
           VideoPlayer(player: player)
@@ -1501,6 +1509,7 @@ struct MovieReader: View {
 }
 
 @MainActor private struct MovieTouchPlayer: UIViewControllerRepresentable {
+  let playback: MoviePlayback
   let player: AVPlayer
   let holdEnabled: Bool
   let automaticNowPlaying: Bool
@@ -1509,7 +1518,76 @@ struct MovieReader: View {
   let skip: (Double) -> Void
   let chat: MovieChat?
 
-  final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+  // AVKit moves the presentation to a different view hierarchy during fullscreen.
+  // Keep the player attached through the transition, including interactive cancellation.
+  @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate, AVPlayerViewControllerDelegate {
+    private static var leaseKey: UInt8 = 0
+    let playback: MoviePlayback
+    init(playback: MoviePlayback) { self.playback = playback }
+    private var fullScreen = false
+    private var detached = false
+    private var pictureInPicture = false
+
+    private func reconcile(_ controller: AVPlayerViewController) {
+      if fullScreen || pictureInPicture {
+        playback.presentedController = controller
+        // AVKit's delegate is weak. Retain the playback session until presentation
+        // ends even if SwiftUI dismantles the inline view while changing layout.
+        objc_setAssociatedObject(controller, &Self.leaseKey, self, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        return
+      }
+      if playback.presentedController === controller {
+        playback.presentedController = nil
+        objc_setAssociatedObject(controller, &Self.leaseKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        if let waiting = playback.waitingController {
+          playback.waitingController = nil
+          waiting.player = playback.player
+        }
+      }
+      if detached {
+        if playback.waitingController === controller { playback.waitingController = nil }
+        controller.delegate = nil
+        controller.player = nil
+      }
+    }
+
+    func detach(_ controller: AVPlayerViewController) {
+      detached = true
+      reconcile(controller)
+    }
+
+    func playerViewController(_ controller: AVPlayerViewController,
+        willBeginFullScreenPresentationWithAnimationCoordinator transition: UIViewControllerTransitionCoordinator) {
+      fullScreen = true
+      reconcile(controller)
+      transition.animate(alongsideTransition: nil) { [weak self, weak controller] context in
+        guard let self, let controller, context.isCancelled else { return }
+        self.fullScreen = false
+        self.reconcile(controller)
+      }
+    }
+
+    func playerViewController(_ controller: AVPlayerViewController,
+        willEndFullScreenPresentationWithAnimationCoordinator transition: UIViewControllerTransitionCoordinator) {
+      transition.animate(alongsideTransition: nil) { [weak self, weak controller] context in
+        guard let self, let controller, !context.isCancelled else { return }
+        self.fullScreen = false
+        self.reconcile(controller)
+      }
+    }
+
+    func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) {
+      pictureInPicture = true
+      reconcile(controller)
+    }
+    func playerViewControllerDidStopPictureInPicture(_ controller: AVPlayerViewController) {
+      pictureInPicture = false
+      reconcile(controller)
+    }
+    func playerViewController(_ controller: AVPlayerViewController, failedToStartPictureInPictureWithError error: Error) {
+      playerViewControllerDidStopPictureInPicture(controller)
+    }
+
     var chatOverlay: MovieChatOverlayView?
     var change: ((Bool) -> Void)?
     var skip: ((Double) -> Void)?
@@ -1559,10 +1637,19 @@ struct MovieReader: View {
                            shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
   }
 
-  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeCoordinator() -> Coordinator { Coordinator(playback: playback) }
+
+  private func attach(_ controller: AVPlayerViewController) {
+    if let active = playback.presentedController, active !== controller {
+      playback.waitingController = controller
+    } else if controller.player !== player {
+      controller.player = player
+    }
+  }
 
   func makeUIViewController(context: Context) -> AVPlayerViewController {
     let controller = AVPlayerViewController()
+    controller.delegate = context.coordinator
     controller.updatesNowPlayingInfoCenter = automaticNowPlaying
     // Use the system PiP handoff whenever the device supports it.  AVPlayer
     // retains the current time and resumes the same item when PiP returns.
@@ -1570,7 +1657,7 @@ struct MovieReader: View {
     if #available(iOS 14.2, *) {
       controller.canStartPictureInPictureAutomaticallyFromInline = true
     }
-    controller.player = player
+    attach(controller)
     controller.view.addGestureRecognizer(context.coordinator.hold)
     controller.view.addGestureRecognizer(context.coordinator.edgeTap)
     return controller
@@ -1578,7 +1665,7 @@ struct MovieReader: View {
 
   func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
     controller.updatesNowPlayingInfoCenter = automaticNowPlaying
-    if controller.player !== player { controller.player = player }
+    attach(controller)
     context.coordinator.change = change
     context.coordinator.hold.isEnabled = holdEnabled
     context.coordinator.skip = skip
@@ -1617,7 +1704,7 @@ struct MovieReader: View {
     coordinator.skip = nil
     coordinator.change?(false)
     coordinator.change = nil
-    controller.player = nil
+    coordinator.detach(controller)
   }
 }
 #endif
