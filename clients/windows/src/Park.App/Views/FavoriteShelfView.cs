@@ -31,9 +31,22 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         var page = new Grid();
         page.RowDefinitions.Add(new() { Height = GridLength.Auto });
         page.RowDefinitions.Add(new() { Height = new GridLength(1, GridUnitType.Star) });
-        var selectionBar = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8, Margin = new Thickness(24, 12, 24, 4), Visibility = Visibility.Collapsed };
-        var selectionHost = new ScrollViewer {
-            Content = selectionBar, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+        var c = ParkTheme.Current;
+        var selectionBar = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
+        var selectionSurface = new Border
+        {
+            Background = c.Card,
+            BorderBrush = c.OutlineVariant,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 10, 14, 10),
+            Margin = new Thickness(24, 12, 24, 4),
+            Child = selectionBar,
+            Visibility = Visibility.Collapsed,
+        };
+        var selectionHost = new ScrollViewer
+        {
+            Content = selectionSurface, HorizontalContentAlignment = HorizontalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto
         };
         page.SizeChanged += (_, _) => selectionHost.MaxHeight = Math.Max(72, page.ActualHeight * 0.45);
@@ -42,7 +55,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         page.Children.Add(scroll);
         Action? updateSelection = null;
         var toolbar = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = c.OnSurfaceVariant };
         var body = new StackPanel { Spacing = 12 };
         var reviewHost = new Grid();
         var selected = new HashSet<string>(StringComparer.Ordinal);
@@ -52,18 +65,50 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         var editing = false;
         IReadOnlyList<string> shelfSources = [];
         var library = AppHost.Instance.Library;
+
+        var headerRow = new Grid { ColumnSpacing = 12 };
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        headerRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
         var heading = ParkKit.SerifHeader(L.Tr(history ? "历史" : "收藏"), 26);
-        layout.Children.Add(heading);
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        headerRow.Children.Add(heading);
+
+        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        Grid.SetColumn(tabs, 1);
+        headerRow.Children.Add(tabs);
+
+        var headerTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         var translations = new DiscoveryTitles();
-        layout.Children.Add(translations.Controls);
-        var shortcuts = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
-        if (!history) layout.Children.Add(shortcuts);
-        if (!history) shortcuts.Children.Add(ParkKit.TonalButton(L.Tr("角色卡与世界书"),onClick: () =>
-            window.NavigatePrimary(() => TavernCatalogView.Create(window),true,page)));
-        if (!history) shortcuts.Children.Add(ParkKit.TonalButton(L.Tr("播放列表"),onClick: () =>
-            window.NavigatePrimary(() => AuthorPlaylistViews.Shelf(window),true,page)));
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        layout.Children.Add(tabs);
+        headerTools.Children.Add(translations.Controls);
+        var shortcuts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (!history) shortcuts.Children.Add(ParkKit.TonalButton(L.Tr("角色卡与世界书"), "\uE82D", onClick: () =>
+            window.NavigatePrimary(() => TavernCatalogView.Create(window), true, page)));
+        if (!history) shortcuts.Children.Add(ParkKit.TonalButton(L.Tr("播放列表"), "\uE8FD", onClick: () =>
+            window.NavigatePrimary(() => AuthorPlaylistViews.Shelf(window), true, page)));
+        headerTools.Children.Add(shortcuts);
+        Grid.SetColumn(headerTools, 2);
+        headerRow.Children.Add(headerTools);
+        headerRow.SizeChanged += (_, e) =>
+        {
+            var stacked = e.NewSize.Width > 0 && e.NewSize.Width < 760;
+            Grid.SetRow(headerTools, stacked ? 1 : 0);
+            Grid.SetColumn(headerTools, stacked ? 0 : 2);
+            Grid.SetColumnSpan(headerTools, stacked ? 3 : 1);
+            headerRow.RowSpacing = stacked ? 8 : 0;
+        };
+
+        var headerBorder = new Border
+        {
+            BorderBrush = c.OutlineVariant,
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(0, 0, 0, 10),
+            Child = headerRow,
+        };
+        layout.Children.Add(headerBorder);
         layout.Children.Add(toolbar);
         layout.Children.Add(status);
         layout.Children.Add(reviewHost);
@@ -127,14 +172,14 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             var current = ++revision;
             updateSelection = null;
             selectionBar.Children.Clear();
-            selectionBar.Visibility = Visibility.Collapsed;
-            heading.Visibility = translations.Controls.Visibility = shortcuts.Visibility = tabs.Visibility =
-                selecting ? Visibility.Collapsed : Visibility.Visible;
+            selectionSurface.Visibility = Visibility.Collapsed;
+            headerBorder.Visibility = selecting ? Visibility.Collapsed : Visibility.Visible;
+            shortcuts.Visibility = history ? Visibility.Collapsed : Visibility.Visible;
             heading.Text = L.Tr(history ? "历史" : "收藏");
             status.Text = "";
             tabs.Children.Clear();
             foreach (var (isHistory, title) in new[] { (false, "收藏"), (true, "历史") })
-                tabs.Children.Add(ParkKit.TonalButton(L.Tr(title), selected: history == isHistory, onClick: () =>
+                tabs.Children.Add(ParkKit.TabButton(L.Tr(title), selected: history == isHistory, onClick: () =>
                 {
                     history = isHistory;
                     historyPages.Clear();
@@ -143,7 +188,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                     selecting = false;
                     _ = Refresh();
                 }));
-            tabs.Children.Insert(1, ParkKit.TonalButton(L.Tr("更新"), onClick: () =>
+            tabs.Children.Insert(1, ParkKit.TabButton(L.Tr("更新"), selected: false, onClick: () =>
                 FavoriteUpdatesView.Open(window, category)));
             try
             {
@@ -190,21 +235,21 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                         toolbar.Children.Add(ParkKit.TonalButton(L.Tr("清空历史"), onClick: () => _ = ClearHistoryScope()));
                         toolbar.Children.Add(ParkKit.TonalButton(L.Tr("批量选择"), onClick: () => { selecting = true; _ = Refresh(); }));
                     }
-                    var historyCards = Settings.HistoryGrid ? CreateCardGrid(Settings.GridColumns) : null;
+                    var historyCards = Settings.HistoryGrid ? CreateCardGrid(Settings.GridColumns, scroll) : null;
+                    var historyCardWidth = historyCards == null ? 186 : ComputeCardWidth(scroll, Settings.GridColumns);
                     foreach (var entry in pageItems)
                     {
                         var work = entry.Item;
                         var card = historyCards == null
                             ? WorkCardBuilder.CreateListRow(work, navigation, bindTitle: translations.Bind)
-                            : WorkCardBuilder.CreateCard(work, navigation, Settings.GridColumns > 0 ? double.NaN : 186, bindTitle: translations.Bind);
-                        if (historyCards != null && Settings.GridColumns == 0) card.Width = 186;
+                            : WorkCardBuilder.CreateCard(work, navigation, historyCardWidth, bindTitle: translations.Bind, aspectRatio: 0.7);
                         FrameworkElement row = selecting ? Selectable(card, work, historySelection.ContainsKey(work.Uid), value =>
                         {
                             if (value) historySelection[work.Uid] = entry;
                             else historySelection.Remove(work.Uid);
                         }) : card;
                         if (historyCards == null) body.Children.Add(row);
-                        else historyCards.Items.Add(row);
+                        else historyCards.Children.Add(row);
                     }
                     if (historyCards != null) body.Children.Add(historyCards);
                     if (before is not null)
@@ -287,7 +332,8 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                     }));
                 }
                 var columns = Settings.GridColumns;
-                var cards = Settings.LibraryGrid ? CreateCardGrid(columns) : null;
+                var cards = Settings.LibraryGrid ? CreateCardGrid(columns, scroll) : null;
+                var cardWidth = cards is null ? 186 : ComputeCardWidth(scroll, columns);
                 foreach (var work in targets)
                 {
                     var labels = new List<string>();
@@ -298,14 +344,14 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                     var summary = string.Join(" · ", labels);
                     var card = cards is null
                         ? WorkCardBuilder.CreateListRow(work, navigation, Settings.BadgeSource, summary, bindTitle: translations.Bind)
-                        : WorkCardBuilder.CreateCard(work, navigation, columns > 0 ? double.NaN : 186, Settings.BadgeSource, summary, bindTitle: translations.Bind);
+                        : WorkCardBuilder.CreateCard(work, navigation, cardWidth, Settings.BadgeSource, summary, bindTitle: translations.Bind, aspectRatio: 0.7);
                     FrameworkElement row = selecting ? Selectable(card, work, selected.Contains(work.Uid), value =>
                     {
                         if (value) selected.Add(work.Uid);
                         else selected.Remove(work.Uid);
                     }) : card;
                     if (cards is null) body.Children.Add(row);
-                    else cards.Items.Add(row);
+                    else cards.Children.Add(row);
                 }
                 if (cards is not null) body.Children.Add(cards);
                 if (targets.Count == 0) body.Children.Add(ParkKit.EmptyState("\uE8F1", L.Tr("没有符合条件的作品"), L.Tr("调整搜索或筛选条件试试")));
@@ -322,10 +368,18 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
 
         void BeginBar(Func<int> count, int total, Action toggleAll, (string Title, Action Run)[] commands)
         {
-            selectionBar.Visibility = Visibility.Visible;
-            var counter = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-            var cancel = ParkKit.TonalButton(L.Tr("取消选择"), onClick: EndSelection);
-            var all = ParkKit.TonalButton(L.Tr("全选"), onClick: toggleAll);
+            selectionSurface.Visibility = Visibility.Visible;
+            var counter = new TextBlock
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                FontFamily = ParkTheme.SansFont,
+                FontSize = 14,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = ParkTheme.Current.OnSurface,
+                Margin = new Thickness(4, 0, 8, 0),
+            };
+            var cancel = ParkKit.TonalButton(L.Tr("取消选择"), "\uE711", onClick: EndSelection);
+            var all = ParkKit.TonalButton(L.Tr("全选"), "\uE762", onClick: toggleAll);
             selectionBar.Children.Add(cancel);
             selectionBar.Children.Add(counter);
             selectionBar.Children.Add(all);
@@ -382,7 +436,14 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             border.BorderBrush = initial ? ParkTheme.Current.Primary : null;
             check.Checked += (_, _) => Sync();
             check.Unchecked += (_, _) => Sync();
-            return new Grid { Children = { card, border, indicator } };
+            var wrapper = new Grid { Children = { card, border, indicator } };
+            if (!double.IsNaN(card.Width) && card.Width > 0)
+            {
+                wrapper.Width = card.Width;
+                card.Width = double.NaN;
+                card.HorizontalAlignment = HorizontalAlignment.Stretch;
+            }
+            return wrapper;
         }
 
         void EnableToolbar(bool enabled)
@@ -668,23 +729,32 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                 PrimaryButtonText = L.Tr(confirm), CloseButtonText = L.Tr("取消") }.ShowAsync();
     }
 
-    private static GridView CreateCardGrid(int columns)
+    private static double ComputeCardWidth(ScrollViewer scroll, int columns)
     {
-        var cards = new GridView { SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = false };
-        if (columns > 0)
+        var viewport = scroll.ActualWidth > 100 ? scroll.ActualWidth - 48 : 960;
+        var count = columns > 0 ? columns : CoverLayoutHelper.ComputeGridColumns(viewport, 0.7);
+        const double gap = 12;
+        return Math.Max(148, Math.Floor((viewport - Math.Max(0, count - 1) * gap) / count));
+    }
+
+    private static FlowWrapPanel CreateCardGrid(int columns, ScrollViewer scroll)
+    {
+        var panel = new FlowWrapPanel { HorizontalSpacing = 12, VerticalSpacing = 16 };
+        void Reflow()
         {
-            void SizeColumns()
+            var width = ComputeCardWidth(scroll, columns);
+            foreach (var child in panel.Children)
             {
-                if (cards.ItemsPanelRoot is ItemsWrapGrid grid && cards.ActualWidth > 1)
-                {
-                    grid.MaximumRowsOrColumns = columns;
-                    grid.ItemWidth = Math.Max(1, Math.Floor((cards.ActualWidth - cards.Padding.Left - cards.Padding.Right) / columns));
-                }
+                if (child is FrameworkElement el && Math.Abs(el.Width - width) > 0.5)
+                    el.Width = width;
             }
-            cards.SizeChanged += (_, _) => SizeColumns();
-            cards.Loaded += (_, _) => SizeColumns();
         }
-        return cards;
+        scroll.SizeChanged += (_, _) =>
+        {
+            if (panel.IsLoaded) Reflow();
+        };
+        panel.Loaded += (_, _) => Reflow();
+        return panel;
     }
 
     private static long SortValue(FavoriteWorkEntry work, JsonNode? stats) =>

@@ -138,9 +138,8 @@ public static class WorkDetailAndReadersViews
                     var rightCol = new StackPanel { Spacing = 14 };
                     var title = new TextBlock
                     {
-                        Text = detail.Item.Title, FontFamily = ParkTheme.SerifFont, FontSize = 28, FontWeight = FontWeights.SemiBold,
+                        Text = detail.Item.Title, FontFamily = ParkTheme.SansFont, FontSize = 26, FontWeight = FontWeights.SemiBold,
                         Foreground = c.OnSurface, TextWrapping = TextWrapping.Wrap,
-                        MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis,
                     };
                     void FullText(TextBlock block)
                     {

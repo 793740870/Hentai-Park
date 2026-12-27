@@ -928,45 +928,28 @@ public static partial class LibraryAndSettingsViews
         });
         probeTools.Children.Add(speedBtn);
 
-        var resetOrderBtn = ParkKit.TonalButton(L.Tr("恢复原显示顺序"), "\uE777", onClick: () =>
+        var resetOrderItem = new MenuFlyoutItem { Text = L.Tr("恢复原显示顺序"), Icon = new FontIcon { Glyph = "\uE777" } };
+        resetOrderItem.Click += (_, _) =>
         {
             AppHost.Instance.Sources.ResetLatencyOrder();
             statusBanner.Visibility = Visibility.Collapsed;
             RebuildList();
-        });
-        probeTools.Children.Add(resetOrderBtn);
+        };
 
         filters.Changed += RebuildList;
         stack.Unloaded += (_, _) => probe?.Cancel();
 
-        var orderTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        orderTools.Children.Add(cancelProbe);
-        var domainTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        AddOrderActions(orderTools, "站点顺序", "恢复站点默认顺序", "将替换当前手动排列的站点顺序，是否继续？",
-            () => AppHost.Instance.Sources.AllSources.Select(site => (site.Key, site.Manifest.Name)).ToList(),
-            async keys =>
-            {
-                probe?.Cancel();
-                await AppHost.Instance.Sources.SaveOrderAsync(keys);
-                RebuildList();
-            });
-        AddOrderActions(domainTools, "分类顺序", "恢复默认顺序", "将替换当前手动排列的分类顺序，是否继续？",
-            () => AppSettings.Instance.DomainOrder.Select(key => (key, L.DomainDisplayName(key))).ToList(),
-            async keys =>
-            {
-                AppSettings.Instance.DomainOrder = keys;
-                await AppSettings.Instance.FlushAsync();
-            });
-
-        void AddOrderActions(StackPanel panel, string title, string reset, string prompt,
-            Func<List<(string Key, string Name)>> entries, Func<IReadOnlyList<string>,Task> save)
+        var sortMenu = new MenuFlyout();
+        void AddOrderMenuItems(string title, string reset, string prompt,
+            Func<List<(string Key, string Name)>> entries, Func<IReadOnlyList<string>, Task> save)
         {
             async Task Save(IReadOnlyList<string> keys)
             {
                 try { await save(keys); statusBanner.Visibility = Visibility.Collapsed; }
                 catch { statusBanner.Text = L.Tr("保存失败，请重试"); statusBanner.Visibility = Visibility.Visible; }
             }
-            panel.Children.Add(ParkKit.TonalButton(L.Tr(title), onClick: async () =>
+            var editItem = new MenuFlyoutItem { Text = L.Tr(title), Icon = new FontIcon { Glyph = "\uE8CB" } };
+            editItem.Click += async (_, _) =>
             {
                 var rows = entries();
                 var names = new System.Collections.ObjectModel.ObservableCollection<string>(rows.Select(row => row.Name));
@@ -987,47 +970,66 @@ public static partial class LibraryAndSettingsViews
                 arrows.Children.Add(ParkKit.TonalButton(L.Tr("下移"), onClick: () => Move(1)));
                 controls.Children.Add(arrows);
                 var dialog = new ContentDialog { XamlRoot = stack.XamlRoot, Title = L.Tr(title), Content = controls,
-                    PrimaryButtonText = L.Tr("保存"), CloseButtonText = L.Tr("取消") };
+                    PrimaryButtonText = L.Tr("保存"), CloseButtonText = L.Tr("取消"), DefaultButton = ContentDialogButton.Primary };
                 if (await dialog.ShowAsync() == ContentDialogResult.Primary) await Save(rows.Select(row => row.Key).ToArray());
-            }));
-            panel.Children.Add(ParkKit.TonalButton(L.Tr(reset), onClick: async () =>
+            };
+            var resetItem = new MenuFlyoutItem { Text = L.Tr(reset), Icon = new FontIcon { Glyph = "\uE777" } };
+            resetItem.Click += async (_, _) =>
             {
                 var dialog = new ContentDialog { XamlRoot = stack.XamlRoot, Title = L.Tr(reset), Content = L.Tr(prompt),
                     PrimaryButtonText = L.Tr("恢复"), CloseButtonText = L.Tr("取消") };
                 if (await dialog.ShowAsync() == ContentDialogResult.Primary) await Save([]);
-            }));
+            };
+            sortMenu.Items.Add(editItem);
+            sortMenu.Items.Add(resetItem);
         }
+        AddOrderMenuItems("站点顺序", "恢复站点默认顺序", "将替换当前手动排列的站点顺序，是否继续？",
+            () => AppHost.Instance.Sources.AllSources.Select(site => (site.Key, site.Manifest.Name)).ToList(),
+            async keys =>
+            {
+                probe?.Cancel();
+                await AppHost.Instance.Sources.SaveOrderAsync(keys);
+                RebuildList();
+            });
+        sortMenu.Items.Add(new MenuFlyoutSeparator());
+        AddOrderMenuItems("分类顺序", "恢复默认顺序", "将替换当前手动排列的分类顺序，是否继续？",
+            () => AppSettings.Instance.DomainOrder.Select(key => (key, L.DomainDisplayName(key))).ToList(),
+            async keys =>
+            {
+                AppSettings.Instance.DomainOrder = keys;
+                await AppSettings.Instance.FlushAsync();
+            });
+        sortMenu.Items.Add(new MenuFlyoutSeparator());
+        sortMenu.Items.Add(resetOrderItem);
 
-        // 按本地化文本和当前字号的自然宽度排布。空间不足时先给标题独占一行，再按组纵排按钮。
+        var sortMenuBtn = ParkKit.TonalButton(L.Tr("排序"), "\uE8CB");
+        sortMenuBtn.Flyout = sortMenu;
+        probeTools.Children.Add(cancelProbe);
+        probeTools.Children.Add(sortMenuBtn);
+
         void ArrangeTools()
         {
             double width = header.ActualWidth;
             if (width <= 0) return;
             var unconstrained = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
             title.Measure(unconstrained);
-            foreach (var tools in new[] { probeTools, orderTools, domainTools })
+            double required = 0;
+            foreach (var button in probeTools.Children.Where(child => child.Visibility == Visibility.Visible))
             {
-                double required = 0;
-                foreach (var button in tools.Children.Where(child => child.Visibility == Visibility.Visible))
-                {
-                    button.Measure(unconstrained);
-                    if (required > 0) required += tools.Spacing;
-                    required += button.DesiredSize.Width;
-                }
-                tools.Orientation = required <= width ? Orientation.Horizontal : Orientation.Vertical;
-                if (tools != probeTools) continue;
-                bool sameRow = title.DesiredSize.Width + header.ColumnSpacing + required <= width;
-                Grid.SetColumn(probeTools, sameRow ? 1 : 0);
-                Grid.SetRow(probeTools, sameRow ? 0 : 1);
-                Grid.SetColumnSpan(probeTools, sameRow ? 1 : 2);
-                header.RowSpacing = sameRow ? 0 : 8;
+                button.Measure(unconstrained);
+                if (required > 0) required += probeTools.Spacing;
+                required += button.DesiredSize.Width;
             }
+            probeTools.Orientation = required <= width ? Orientation.Horizontal : Orientation.Vertical;
+            bool sameRow = title.DesiredSize.Width + header.ColumnSpacing + required <= width;
+            Grid.SetColumn(probeTools, sameRow ? 1 : 0);
+            Grid.SetRow(probeTools, sameRow ? 0 : 1);
+            Grid.SetColumnSpan(probeTools, sameRow ? 1 : 2);
+            header.RowSpacing = sameRow ? 0 : 8;
         }
         stack.SizeChanged += (_, _) => ArrangeTools();
         stack.Children.Add(header);
-        stack.Children.Add(orderTools);
         stack.Children.Add(RepositoryActions(statusBanner, RebuildList, filters));
-        stack.Children.Add(domainTools);
         stack.Children.Add(statusBanner);
         stack.Children.Add(filters.Bar);
         stack.Children.Add(listContainer);
@@ -1088,14 +1090,17 @@ public static partial class LibraryAndSettingsViews
         };
 
         var contents = new MenuFlyout();
+        var sectionEntries = new List<(string Label, FrameworkElement Target)>();
         void AddSection(string title, FrameworkElement target)
         {
             body.Children.Add(target);
-            var entry = new MenuFlyoutItem { Text = L.Tr(title) };
+            var label = L.Tr(title);
+            sectionEntries.Add((label, target));
+            var entry = new MenuFlyoutItem { Text = label };
             entry.Click += (_, _) => target.StartBringIntoView(new BringIntoViewOptions
             {
                 VerticalAlignmentRatio = 0,
-                AnimationDesired = false,
+                AnimationDesired = true,
             });
             contents.Items.Add(entry);
         }
@@ -1715,19 +1720,69 @@ public static partial class LibraryAndSettingsViews
         RefreshLogs();
         var index = ParkKit.TonalButton(L.Tr("目录"), "\uE8FD");
         index.Flyout = contents;
-        var header = new Grid { MaxWidth = 760, Padding = new Thickness(24, 16, 24, 8), ColumnSpacing = 12 };
+        var header = new Grid { MaxWidth = 760, Padding = new Thickness(24, 16, 24, 8), ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Left };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.Children.Add(ParkKit.SerifHeader(L.Tr("设置"), 28));
         Grid.SetColumn(index, 1);
         header.Children.Add(index);
+
+        var navList = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.Single,
+            Padding = new Thickness(12, 8, 12, 24),
+        };
+        foreach (var (label, target) in sectionEntries)
+        {
+            navList.Items.Add(new ListViewItem
+            {
+                Content = new TextBlock { Text = label, FontFamily = ParkTheme.SansFont, FontSize = 13.5 },
+                Tag = target,
+                MinHeight = 36,
+            });
+        }
+        if (navList.Items.Count > 0) navList.SelectedIndex = 0;
+        navList.SelectionChanged += (_, _) =>
+        {
+            if (navList.SelectedItem is ListViewItem { Tag: FrameworkElement target })
+            {
+                target.StartBringIntoView(new BringIntoViewOptions
+                {
+                    VerticalAlignmentRatio = 0,
+                    AnimationDesired = true,
+                });
+            }
+        };
+        var sideRail = new Border
+        {
+            Width = 216,
+            BorderBrush = c.OutlineVariant,
+            BorderThickness = new Thickness(0, 0, 1, 0),
+            Child = navList,
+        };
+
+        var scroll = new ScrollViewer { Content = body };
+        var split = new Grid();
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        split.Children.Add(sideRail);
+        Grid.SetColumn(scroll, 1);
+        split.Children.Add(scroll);
+
         var page = new Grid();
         page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         page.Children.Add(header);
-        var scroll = new ScrollViewer { Content = body };
-        Grid.SetRow(scroll, 1);
-        page.Children.Add(scroll);
+        Grid.SetRow(split, 1);
+        page.Children.Add(split);
+        page.SizeChanged += (_, e) =>
+        {
+            var wide = e.NewSize.Width >= 900;
+            sideRail.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+            index.Visibility = wide ? Visibility.Collapsed : Visibility.Visible;
+            body.HorizontalAlignment = wide ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+            header.HorizontalAlignment = wide ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        };
         return page;
     }
 

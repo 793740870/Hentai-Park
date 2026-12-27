@@ -64,7 +64,7 @@ public static class DiscoverAndSearchViews
             toolsRow.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
             var needed = toolsRow.DesiredSize.Width;
             var stacked = size.NewSize.Width < needed + 160 * CoverLayoutHelper.TextScaleFactor();
-            headerGrid.ColumnDefinitions[1].Width = new GridLength(stacked ? 0 : needed);
+            headerGrid.ColumnDefinitions[1].Width = stacked ? new GridLength(0) : GridLength.Auto;
             Grid.SetRow(actions, stacked ? 1 : 0);
             Grid.SetColumn(actions, stacked ? 0 : 1);
             Grid.SetColumnSpan(actions, stacked ? 2 : 1);
@@ -1376,7 +1376,8 @@ public static class DiscoverAndSearchViews
             var dialog = filterDialog = new ContentDialog {
                 Title = L.Tr("筛选"), XamlRoot = pageGrid.XamlRoot, RequestedTheme = pageGrid.ActualTheme,
                 Content = new ScrollViewer { Content = fields },
-                PrimaryButtonText = L.Tr("应用筛选"), SecondaryButtonText = L.Tr("清除全部筛选"), CloseButtonText = L.Tr("取消")
+                PrimaryButtonText = L.Tr("应用筛选"), SecondaryButtonText = L.Tr("清除全部筛选"), CloseButtonText = L.Tr("取消"),
+                DefaultButton = ContentDialogButton.Primary,
             };
             void Validate() => dialog.IsPrimaryButtonEnabled = blockedOptions.Count == 0 && common.Valid &&
                 (from.Date is null || to.Date is null || from.Date <= to.Date);
@@ -1541,11 +1542,23 @@ public static class DiscoverAndSearchViews
                 };
                 feedStrip.Children.Add(random);
             }
+            var toolCount = feedStrip.Children.Count;
+            if (toolCount > 0 && rec.Manifest.Feeds.Count > 0)
+            {
+                feedStrip.Children.Add(new Border
+                {
+                    Width = 1,
+                    Height = 20,
+                    Background = c.OutlineVariant,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(4, 0, 4, 0),
+                });
+            }
             foreach (var f in rec.Manifest.Feeds)
             {
                 var fKey = f.Key;
                 var label = L.TranslatePlugin(rec.Manifest.I18n, f.Label);
-                feedStrip.Children.Add(ParkKit.TonalButton(
+                feedStrip.Children.Add(ParkKit.TabButton(
                     label,
                     selected: !searching && currentFeed == fKey,
                     onClick: () =>
@@ -1713,29 +1726,55 @@ public static class DiscoverAndSearchViews
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         var stack = new StackPanel { Spacing = 18, Padding = new Thickness(24, 18, 24, 36) };
 
-        stack.Children.Add(ParkKit.SerifHeader(string.IsNullOrWhiteSpace(initialKeyword)?L.Tr("最近搜索"):$"{L.Tr("搜索")} · {initialKeyword}", 24));
-        if(!metadataOnly)stack.Children.Add(new ScopedSearchHistory(window,category,initialKeyword,remember));
+        var headerBar = new Grid { ColumnSpacing = 12 };
+        headerBar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerBar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerBar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        headerBar.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        headerBar.Children.Add(ParkKit.SerifHeader(string.IsNullOrWhiteSpace(initialKeyword) ? L.Tr("最近搜索") : $"{L.Tr("搜索")} · {initialKeyword}", 24));
+        var headerTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        if (!metadataOnly && !string.IsNullOrWhiteSpace(initialKeyword))
+            headerTools.Children.Add(new ScopedSearchHistory(window, category, initialKeyword, remember));
+        Grid.SetColumn(headerTools, 1);
+        headerBar.Children.Add(headerTools);
+        headerBar.SizeChanged += (_, e) =>
+        {
+            var stacked = e.NewSize.Width > 0 && e.NewSize.Width < 680;
+            Grid.SetRow(headerTools, stacked ? 1 : 0);
+            Grid.SetColumn(headerTools, stacked ? 0 : 1);
+            Grid.SetColumnSpan(headerTools, stacked ? 2 : 1);
+            headerBar.RowSpacing = stacked ? 8 : 0;
+        };
+        stack.Children.Add(headerBar);
+        if (!metadataOnly && string.IsNullOrWhiteSpace(initialKeyword))
+            stack.Children.Add(new ScopedSearchHistory(window, category, initialKeyword, remember));
 
         var resultsHost = new StackPanel { Spacing = 20 };
         stack.Children.Add(resultsHost);
         scroll.Content = stack;
-        if(string.IsNullOrWhiteSpace(initialKeyword))return scroll;
+        if (string.IsNullOrWhiteSpace(initialKeyword)) return scroll;
 
         var titles = new DiscoveryTitles();
-        stack.Children.Insert(stack.Children.Count - 1, titles.Controls);
+        headerTools.Children.Add(titles.Controls);
         var searchable = SearchSuggestions.Targets(category, metadataOnly);
 
         var slots = new SemaphoreSlim(4);
         var available = SearchSuggestions.Targets(category, metadataOnly, all: true);
-        var retryScope = ParkKit.TonalButton(L.Tr("搜索"), onClick: () =>
+        var retryScope = ParkKit.PrimaryButton(L.Tr("搜索"), "\uE721", onClick: () =>
         {
             if (SearchSuggestions.Targets(category, metadataOnly).Count > 0)
                 window.SearchAcrossSources(initialKeyword, category, metadataOnly, returnView: scroll);
         });
         retryScope.IsEnabled = searchable.Count > 0;
         var scopeEditor = SearchSuggestions.ExclusionControl(category, metadataOnly, n => retryScope.IsEnabled = n > 0);
-        resultsHost.Children.Add(scopeEditor);
-        resultsHost.Children.Add(retryScope);
+        var scopeRow = new Grid { ColumnSpacing = 10 };
+        scopeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        scopeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        scopeRow.Children.Add(scopeEditor);
+        retryScope.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(retryScope, 1);
+        scopeRow.Children.Add(retryScope);
+        resultsHost.Children.Add(scopeRow);
         if (searchable.Count == 0)
         {
             resultsHost.Children.Add(new TextBlock { Text = L.Tr(available.Count > 0
