@@ -37,6 +37,8 @@
   "开启后，输入中的关键词可能发送给多个站点。无痕模式下暂停。": "Si se activa, las palabras se pueden enviar a varios sitios mientras escribes. Se pausa en modo privado.",
   "自定义 User-Agent": "User-Agent personalizado",
   "自定义请求头（JSON 对象）": "Cabeceras de solicitud personalizadas (objeto JSON)",
+  "Cookie 请使用「导入本站 Cookie」，User-Agent 请使用「自定义 User-Agent」。": "Usa la importación de cookies del sitio para Cookie y el campo User-Agent personalizado para User-Agent.",
+  "Cookie 格式无效，请检查名称、值和长度。": "Formato de cookies no válido. Comprueba los nombres, valores y la longitud.",
   "导入本站 Cookie（name=value; …）": "Importar cookies del sitio (name=value; …)",
   "站点设置无效": "Configuración del sitio no válida",
   "创作与导入": "Crear e importar",
