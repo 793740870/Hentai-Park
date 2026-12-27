@@ -36,6 +36,11 @@ internal class SiteDirectory(
     }
     val fields = orderedFilters(options.filter { it.optString("key") in keys })
     val parents = fields.filter { it.optString("key") != key }
+    // Only the filter form's Apply action can save a static multi-select
+    // shortcut. Browsing the directory never changes a preset.
+    val rememberSelection = !first && parents.isEmpty() && field.optString("type") == "multi" &&
+        !field.optBoolean("dynamic")
+    val presetExclusions = if (rememberSelection) emptySet() else keys.toSet()
 }
 
 internal fun siteDirectory(feed: JSONObject?, options: List<JSONObject>): SiteDirectory? {
@@ -117,7 +122,7 @@ internal fun SiteDirectoryPage(
     }
     val groups = key(tab) {
         rememberFilterChoices(directory.fields, draft) { name, parents ->
-            readFilterChoices(context, reader, prefs, source, feed, "", false, name, parents)
+            readFilterChoices(context, reader, source, feed, "", false, name, parents)
         }
     }
     val group = groups.getValue(fieldKey)

@@ -574,9 +574,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                     // A legacy preset may predate this channel's directory declaration.
                     val fields = optJSONObject("filters") ?: JSONObject()
                     remove("filters")
-                    val allowed = options.filterNot { it.optString("type") == "password" || it.optBoolean("secret") }
-                        .map { it.getString("key") }.toSet() - directoryKeys
-                    put("options", directoryValues(fields, allowed))
+                    put("options", rememberedOptions(options, directory?.presetExclusions.orEmpty(), fields))
                 }
             else -> JSONObject()
         }
@@ -593,7 +591,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
             restoreIssue = null
             val next = JSONObject(localFilter)
             val restored = restoreFilterValues(options, next.optJSONObject("options") ?: JSONObject()) { key, parents ->
-                readFilterChoices(context, siteReader, prefs, source, feed, query, searching, key, parents)
+                readFilterChoices(context, siteReader, source, feed, query, searching, key, parents)
             }
             if (restored.invalidKey == null) {
                 localFilter = next.put("options", restored.values).toString()
@@ -608,11 +606,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     val filterText=if(chart!=null) chartOptions else localFilter
     val selection = remember(filterText) { JSONObject(filterText) }
     val canLoad = !inDirectory && optionsReady && (!searchOnly || query.isNotBlank() || useInitialFilters || submittedFilter)
-    val dateRange = remember(filterText) {
-        val first = runCatching { albumDay(selection.optString("start")) }.getOrNull()
-        val last = runCatching { albumDay(selection.optString("end")) }.getOrNull()
-        if (first != null && last != null && first <= last) first..last else null
-    }
+    val dateRange = remember(filterText) { selection.filterDateRange() }
     var filtering by rememberSaveable{mutableStateOf(false)}
     val filter=remember(prefs.filterJson){if (prefs.hasBlockRules) prefs.contentFilter() else null}
     DisposableEffect(filter){onDispose{filter?.close()}}
@@ -1020,7 +1014,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     val localCount = if (voiceFilter) listOf(voiceForm, voiceLanguage).count { it != "all" } else 0
     fun resetVoice() { voiceForm = "all"; voiceLanguage = "all" }
     if (filtering) DiscoveryFilters(source, feed, query, options, common, filterText, copy, prefs,
-        { filtering = false }, presetKey, searching, directoryKeys = directoryKeys, voice = if (voiceFilter) voiceForm to voiceLanguage else null,
+        { filtering = false }, presetKey, searching, directory = directory, voice = if (voiceFilter) voiceForm to voiceLanguage else null,
         applyVoice = { form, language -> voiceForm = form; voiceLanguage = language }, pageOverride = currentTranslation.pageOverride) {
         if (it != filterText) { submittedFilter = true; localFilter = it }
         if (!optionsReady) checkAttempt++
@@ -1064,7 +1058,9 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
             if (directory != null && !inDirectory && restoreIssue == null) {
                 val label = copy.text(directory.field.optString("label", directory.key), emptyMap())
                 val action = if (tabs.any { copy.text(it.second.optString("label"), emptyMap()) == label }) prefs.tr("目录") else label
-                ParkTool(listOfNotNull(action, directoryLabel).joinToString(" · ").take(48), R.drawable.folder_action, optionsReady) {
+                val count = selection.optJSONObject("options")?.optJSONArray(directory.key)?.length()
+                    ?.takeIf { it > 0 && directory.rememberSelection }
+                ParkTool(listOfNotNull(action, directoryLabel ?: count?.toString()).joinToString(" · ").take(48), R.drawable.folder_action, optionsReady) {
                     if (!directory.first && shortcutOrigin == null) {
                         shortcutOrigin = localFilter
                         tab.shortcutPages = pages
