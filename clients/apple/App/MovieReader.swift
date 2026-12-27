@@ -963,6 +963,8 @@ struct MovieReader: View {
   @State private var voiceBackgroundError = false
   @StateObject private var playback = MoviePlayback()
   @StateObject private var chat = MovieChat()
+  @State private var timedSource: String?
+  @State private var timedEnabled = false
   @State private var chatEnabled = true
   @State private var chatRetry = 0
   @State private var retry = 0
@@ -1019,6 +1021,12 @@ struct MovieReader: View {
         }
         Text(title).font(.subheadline.weight(.semibold)).lineLimit(1)
         Spacer()
+        if timedSource == key.source, playback.player != nil, !playback.failed, !isLive, !voiceAudio {
+          Button { timedEnabled.toggle() } label: {
+            Label(tr(timedEnabled ? "关闭弹幕" : "开启弹幕"), systemImage: timedEnabled ? "text.bubble.fill" : "text.bubble")
+          }
+          .buttonStyle(ParkGlassPillButtonStyle())
+        }
         if chat.area != nil, chat.configuredKey == key, let session = playback.session, playback.player != nil, !playback.failed {
           MovieChatControls(chat: chat, session: session, enabled: $chatEnabled, tr: tr, retry: { chatRetry += 1 })
             .buttonStyle(ParkGlassPillButtonStyle())
@@ -1116,6 +1124,20 @@ struct MovieReader: View {
         }
       } else if let player = playback.player {
         movieSurface(player)
+          .overlay {
+            if timedEnabled, timedSource == key.source, phase == .active, !obscured, !isLive, !voiceAudio,
+               let session = playback.session, let library, bundle == nil, recording == nil {
+              TimedOverlay(session: session, library: library, key: key, player: player, tr: tr).id(key)
+            }
+          }
+          .task(id: key) {
+            timedSource = nil
+            guard !isLive, !voiceAudio, let library, let session = playback.session,
+                  bundle == nil, recording == nil else { return }
+            if (try? await session.supportsTimedMessages(library, source: key.source)) == true, !Task.isCancelled {
+              timedSource = key.source
+            }
+          }
           .frame(maxHeight: voiceAudio ? 128 : .infinity)
           .task(id: MovieChat.Configuration(player: ObjectIdentifier(player), key: key)) {
             guard let library, let session = playback.session, bundle == nil, recording == nil else { return }
@@ -1688,3 +1710,51 @@ struct MovieReader: View {
   }
 }
 #endif
+
+@MainActor private struct TimedOverlay: View {
+  let session: ProgressSession
+  let library: SourceLibrary
+  let key: ChapterKey
+  let player: AVPlayer
+  let tr: (String) -> String
+  @State private var rows: [ProgressSession.TimedMessage] = []
+  @State private var failed = false
+  @State private var retry = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    Group {
+      if failed {
+        Button(tr("重试弹幕")) { retry += 1 }
+      } else if !rows.isEmpty {
+        TimelineView(.animation(minimumInterval: 1.0 / 30)) { _ in
+          Canvas { context, size in
+            let now = player.currentTime().seconds
+            guard now.isFinite else { return }
+            var lo = 0, hi = rows.count
+            while lo < hi {
+              let mid = (lo + hi) / 2
+              if rows[mid].time <= now - 6 { lo = mid + 1 } else { hi = mid }
+            }
+            context.addFilter(.shadow(color: .black, radius: 2))
+            for row in rows[lo...] {
+              if row.time > now { break }
+              let text = context.resolve(Text(verbatim: row.text).font(.headline).foregroundColor(.white))
+              let width = text.measure(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: 30)).width
+              let x = reduceMotion ? 8 : size.width - (size.width + width) * CGFloat((now - row.time) / 6)
+              context.draw(text, at: CGPoint(x: x, y: 12 + CGFloat(row.lane) * 28), anchor: .topLeading)
+            }
+          }
+        }.allowsHitTesting(false)
+      } else { Color.clear.allowsHitTesting(false) }
+    }
+    .task(id: retry) {
+      failed = false
+      do {
+        let messages = try await session.timedMessages(library, key: key)
+        try Task.checkCancellation()
+        rows = messages
+      } catch { if !Task.isCancelled { failed = true } }
+    }
+  }
+}

@@ -278,7 +278,7 @@ private extension View {
         do {
             let result = try await session.installedSites(library)
             try Task.checkCancellation()
-            sites = result.filter { $0.favorites && $0.detail }
+            sites = result.filter { $0.searchEnabled && $0.favorites && $0.detail }
             if site == nil { select(nil) }
             failed = false
         } catch { if !Task.isCancelled { failed = true } }

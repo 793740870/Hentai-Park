@@ -89,6 +89,10 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             window.NavigatePrimary(() => TavernCatalogView.Create(window), true, page)));
         if (!history) shortcuts.Children.Add(ParkKit.TonalButton(L.Tr("播放列表"), "\uE8FD", onClick: () =>
             window.NavigatePrimary(() => AuthorPlaylistViews.Shelf(window), true, page)));
+        if (!history && AppHost.Instance.Sources.AllSources.Any(site => site.Enabled &&
+            site.Manifest.RawManifest["capabilities"]?["favorites"]?.GetValue<bool>() == true))
+            shortcuts.Children.Add(ParkKit.TonalButton(L.Tr("原站收藏"), onClick: () =>
+                window.NavigatePrimary(() => SiteShelf(navigation), true, page)));
         headerTools.Children.Add(shortcuts);
         Grid.SetColumn(headerTools, 2);
         headerRow.Children.Add(headerTools);
@@ -727,6 +731,110 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         async Task<ContentDialogResult> Dialog(string title, FrameworkElement content, string confirm) =>
             await new ContentDialog { XamlRoot = layout.XamlRoot, Title = L.Tr(title), Content = new ScrollViewer { Content = content },
                 PrimaryButtonText = L.Tr(confirm), CloseButtonText = L.Tr("取消") }.ShowAsync();
+    }
+
+    private static FrameworkElement SiteShelf(WorkNavigationCallbacks navigation)
+    {
+        var manager = AppHost.Instance.Sources;
+        var sources = manager.AllSources.Where(site => site.Enabled &&
+            site.Manifest.RawManifest["capabilities"]?["favorites"]?.GetValue<bool>() == true).ToArray();
+        var root = new StackPanel { Padding = new Thickness(24), Spacing = 12 };
+        var scroll = new ScrollViewer { Content = root };
+        var site = new ComboBox { ItemsSource = sources.Select(s => s.Manifest.Name).ToList(), SelectedIndex = 0 };
+        var folder = new ComboBox { Visibility = Visibility.Collapsed };
+        var search = new TextBox { PlaceholderText = L.Tr("搜索已加载的收藏"), MinWidth = 200 };
+        var tools = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var cards = CreateCardGrid(Settings.GridColumns, scroll);
+        var list = new StackPanel { Spacing = 8 };
+        var more = new Button { Content = L.Tr("加载更多") };
+        var works = new List<WorkItem>();
+        var folders = new List<(string Id, string Name)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        int page = 0;
+        string? cursor = null;
+        bool resetting = false;
+        CancellationTokenSource? pending = null;
+        void Render()
+        {
+            cards.Children.Clear();
+            list.Children.Clear();
+            var width = ComputeCardWidth(scroll, Settings.GridColumns);
+            foreach (var item in works.Where(row => row.Title.Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)
+                && !AppHost.Instance.CurrentBlockEngine.IsBlocked(row)))
+            {
+                if (Settings.LibraryGrid) cards.Children.Add(WorkCardBuilder.CreateCard(item, navigation, width, aspectRatio: 0.7));
+                else list.Children.Add(WorkCardBuilder.CreateListRow(item, navigation));
+            }
+            status.Text = cards.Children.Count + list.Children.Count == 0 ? L.Tr("暂无内容") : "";
+        }
+        async Task Load(bool resetSite, bool append = false)
+        {
+            pending?.Cancel();
+            using var request = new CancellationTokenSource();
+            pending = request;
+            var ct = request.Token;
+            more.IsEnabled = false;
+            more.Visibility = Visibility.Collapsed;
+            if (!append) { works.Clear(); seen.Clear(); page = 0; cursor = null; Render(); }
+            status.Text = L.Tr("正在加载");
+            try
+            {
+                if (site.SelectedIndex < 0) return;
+                var key = sources[site.SelectedIndex].Key;
+                if (resetSite)
+                {
+                    folder.Visibility = Visibility.Collapsed;
+                    search.Text = "";
+                    var groups = await manager.SiteFoldersAsync(key, ct);
+                    ct.ThrowIfCancellationRequested();
+                    resetting = true;
+                    folders = groups;
+                    folder.ItemsSource = new[] { L.Tr("全部收藏") }.Concat(groups.Select(x => x.Name)).ToList();
+                    folder.SelectedIndex = 0;
+                    folder.Visibility = groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    resetting = false;
+                }
+                var group = folder.SelectedIndex > 0 ? folders[folder.SelectedIndex - 1].Id : null;
+                var result = await manager.SiteFavoritesAsync(key, group, page + 1, cursor, ct);
+                ct.ThrowIfCancellationRequested();
+                page++;
+                works.AddRange(result.Items.Where(row => seen.Add(row.Uid)));
+                Render();
+                if (result.HasNext && (result.Cursor == null || result.Cursor != cursor)) more.Visibility = Visibility.Visible;
+                cursor = result.Cursor;
+                more.Content = L.Tr("加载更多");
+            }
+            catch (Exception) when (ct.IsCancellationRequested) { }
+            catch (Exception)
+            {
+                status.Text = L.Tr("操作失败，请重试");
+                more.Content = L.Tr("重试");
+                more.Visibility = Visibility.Visible;
+            }
+            finally { if (pending == request) { more.IsEnabled = true; pending = null; } }
+        }
+        site.SelectionChanged += (_, _) => _ = Load(true);
+        folder.SelectionChanged += (_, _) => { if (!resetting) _ = Load(false); };
+        search.TextChanged += (_, _) => { if (pending == null) Render(); };
+        more.Click += (_, _) => _ = Load(folder.Visibility != Visibility.Visible && page == 0, page > 0);
+        tools.Children.Add(site);
+        tools.Children.Add(folder);
+        tools.Children.Add(search);
+        tools.Children.Add(ParkKit.TonalButton(L.Tr("刷新"), onClick: () => _ = Load(true)));
+        root.Children.Add(ParkKit.SerifHeader(L.Tr("原站收藏"), 26));
+        root.Children.Add(tools);
+        root.Children.Add(cards);
+        root.Children.Add(list);
+        root.Children.Add(status);
+        root.Children.Add(more);
+        void Changed(string key) => scroll.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (scroll.IsLoaded && site.SelectedIndex >= 0 && sources[site.SelectedIndex].Key == key) _ = Load(true);
+        });
+        scroll.Loaded += (_, _) => { manager.AccountChanged += Changed; _ = Load(true); };
+        scroll.Unloaded += (_, _) => { manager.AccountChanged -= Changed; pending?.Cancel(); };
+        return scroll;
     }
 
     private static double ComputeCardWidth(ScrollViewer scroll, int columns)

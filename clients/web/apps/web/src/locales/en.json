@@ -1,4 +1,10 @@
 {
+  "弹幕": "Danmaku",
+  "重试弹幕": "Retry live chat",
+  "原站收藏": "Site favorites",
+  "本地收藏": "Local favorites",
+  "搜索已加载的收藏": "Search loaded favorites",
+  "原站点赞": "Like on site",
   "优先最新": "Latest first",
   "正在重新请求内容": "Retrying content request",
   "正在自动处理人机验证": "Verifying automatically",

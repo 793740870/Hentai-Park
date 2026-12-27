@@ -110,11 +110,6 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
             }
         });
     }
-    let latest = gtk::CheckButton::with_label(&shell.tr("优先最新"));
-    latest.set_active(app.pref("homePreferLatest") == true);
-    let save_latest = save.clone();
-    latest.connect_toggled(move |c| save_latest(vec![("homePreferLatest".into(), json!(c.is_active()))]));
-    controls.append(&latest);
     if dim.active() != Some(0) || media.active() != Some(0) {
         controls.append(&button(&shell.tr("重置"), move || {
             save(vec![

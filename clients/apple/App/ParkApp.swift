@@ -2400,7 +2400,6 @@ private struct HomeShelfViewport: ViewModifier {
     @State private var sites: [InstalledSite] = []
     @State private var failed = false
     @State private var attempt = 0
-    @State private var preferLatest = false
     @State private var dimension = "all"
     @State private var media = "all"
     @State private var order: [String] = []
@@ -2420,20 +2419,6 @@ private struct HomeShelfViewport: ViewModifier {
     }
 
     @ViewBuilder private var scopeMenus: some View {
-        Button {
-            guard !saving else { return }
-            saving = true
-            Task {
-                defer { saving = false }
-                do {
-                    try await session.setPreference("homePreferLatest", json: String(!preferLatest))
-                    NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
-                } catch { failed = true }
-            }
-        } label: {
-            Label(tr("优先最新"), systemImage: preferLatest ? "checkmark.circle.fill" : "clock")
-                .font(.caption.weight(.medium))
-        }.buttonStyle(ParkGlassPillButtonStyle()).disabled(saving)
         if dimension != "all" || media != "all" {
             Button(tr("重置")) { save(dimension: "all", media: "all") }
                 .buttonStyle(ParkGlassPillButtonStyle()).disabled(saving)
@@ -2607,7 +2592,6 @@ private struct HomeShelfViewport: ViewModifier {
                 let values = try await session.installedSites(library)
                 try Task.checkCancellation()
                 dimension = settings.homeDimension ?? "all"
-                preferLatest = settings.homePreferLatest == true
                 media = settings.homeMedia ?? "all"
                 order = settings.domainOrder ?? []
                 expandedDomains = Set(settings.homeExpandedDomains ?? [])
@@ -4029,6 +4013,7 @@ private struct AppleSettingsForm<Content: View>: View {
 @MainActor private struct AppleDisplaySettings: View {
     let session: ProgressSession
     let tr: (String) -> String
+    @State private var preferLatest = false
     @AppStorage("previewColumns") private var previews = 0
     @StateObject private var edit = PreferenceEdit()
     @State private var columns = 3
@@ -4042,11 +4027,17 @@ private struct AppleSettingsForm<Content: View>: View {
                 ForEach(2...8, id: \.self) { Text(String($0)).tag($0) }
             }
             PreferenceFields(edit: edit, tr: tr, load: {
+                preferLatest = try await session.privacySettings().homePreferLatest == true
                 let layout = try await session.albumLayout()
                 columns = min(6, max(1, layout.albumColumns ?? 3))
                 collapsed = layout.albumCollapsed ?? false
                 shelf = try await session.shelfPreferences()
             }) {
+                Toggle(tr("优先最新"), isOn: edit.binding(preferLatest) { value in
+                    try await session.setPreference("homePreferLatest", json: String(value))
+                    preferLatest = value
+                    NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
+                })
                 Picker(tr("每行封面数"), selection: edit.binding(shelf.gridColumns) { value in
                     var next = shelf
                     next.gridColumns = value

@@ -91,6 +91,26 @@ pub(super) fn open(shell: Rc<Shell>) {
         tavern::open(s.clone())
     }));
     page.body.append(&bar);
+    let origins = row(6);
+    let strip = gtk::ScrolledWindow::builder().child(&origins)
+        .vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).build();
+    page.body.append(&strip);
+    let service = shell.app.service.clone();
+    let owner = shell.clone();
+    page.scope.run(
+        move |r| parse(&service.discovery_sources(r).map_err(source_error)?),
+        move |result| {
+            let Ok(data) = result else { return };
+            for site in rows(&data).iter().filter(|s| s["enabled"] != false && s["favorites"] == true) {
+                let s = owner.clone();
+                let mut manifest = site.clone();
+                manifest["capabilities"] = json!({"favoriteFolders":site["favoriteFolders"]});
+                let manifest = Rc::new(manifest);
+                let label = format!("{} · {}", owner.tr("原站收藏"), string(site, "name"));
+                origins.append(&pill_button(&label, move || site_settings::favorites(s.clone(), manifest.clone())));
+            }
+        },
+    );
 
     // The GridView must own its viewport for recycling to work.
     page.scroll.set_vscrollbar_policy(gtk::PolicyType::Never);

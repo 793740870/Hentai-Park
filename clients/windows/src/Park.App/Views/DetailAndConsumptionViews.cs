@@ -249,6 +249,16 @@ public static class WorkDetailAndReadersViews
                         finally { favBtn.IsEnabled = true; }
                     };
                     actionRow.Children.Add(favBtn);
+                    if (srcRec?.Manifest.Capabilities.Interaction == true &&
+                        srcRec.Manifest.RawManifest["capabilities"]?["favorites"]?.GetValue<bool>() == true)
+                    {
+                        var original = ParkKit.TonalButton(L.Tr("原站收藏"));
+                        original.Click += async (_, _) =>
+                        {
+                            if (original.XamlRoot is { } root) await SiteInteractionDialog.ShowAsync(root, detail.Item);
+                        };
+                        actionRow.Children.Add(original);
+                    }
                     if (detail.Chapters is { Count: > 0 } && detail.CanSubscribeWork)
                     {
                         var subscribe=ParkKit.TonalButton(L.Tr("订阅作品更新"));

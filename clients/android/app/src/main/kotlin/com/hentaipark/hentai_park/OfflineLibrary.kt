@@ -94,6 +94,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
     var tabletSettingsSection by rememberSaveable { mutableStateOf("外观") }
     var siteOrder by rememberSaveable { mutableStateOf(false) }
     var plugins by rememberSaveable { mutableStateOf(false) }
+    var siteShelf by rememberSaveable { mutableStateOf(false) }
     var shelfUpdates by rememberSaveable { mutableStateOf(false) }
     var authorPlaylists by rememberSaveable { mutableStateOf(false) }
     var libraryUpdates by rememberSaveable { mutableStateOf(false) }
@@ -666,6 +667,10 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
             }, badges = listOf(0, unseenChapters, 0, 0), bottomBarOverride = selectionBottomBar) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = tabAlpha.value }) {
                 LoadHomeSites(shelves,prefs,tab != 3 && chapterId == null)
+                if (tab == 1 && siteShelf) {
+                    SiteFavorites(store, prefs, shelves.catalog.orEmpty(), { siteShelf = false }, ::openShelf)
+                    return@Box
+                }
                 if (tab == 1 && shelfUpdates) {
                     LibraryUpdates(store, prefs, { retry++ },
                         { s, id ->
@@ -1181,6 +1186,8 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                             content()
                         } else {
                             val actions = buildList<Pair<String, () -> Unit>> {
+                                if (shelves.catalog.orEmpty().any { it.optBoolean("favorites") && it.optBoolean("enabled",true) })
+                                    add("原站收藏" to { siteShelf = true })
                                 add("播放列表" to { authorPlaylists = true })
                                 if (filters.uncategorized || filters.category.isNotEmpty()) add("检查当前分类的更新" to { refresh() })
                                 add("检查全部更新" to { refresh(allFavorites = true) })

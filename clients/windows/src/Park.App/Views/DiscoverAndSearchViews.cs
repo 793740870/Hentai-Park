@@ -52,30 +52,6 @@ public static class DiscoverAndSearchViews
         {
             foreach (var reload in reloadShelves.ToArray()) reload();
         }));
-        var latest = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton
-        {
-            Content = L.Tr("优先最新"), IsChecked = AppSettings.Instance.HomePreferLatest,
-            FontFamily = ParkTheme.SansFont, FontWeight = FontWeights.Medium,
-            Padding = new Thickness(14, 7, 14, 7), CornerRadius = new CornerRadius(6), MinHeight = 34,
-            BorderThickness = new Thickness(0), Background = c.ContainerHighest, Foreground = c.OnSurface,
-        };
-        foreach (var (state, normal, selected) in new[]
-        {
-            ("", c.ContainerHighest, c.SecondaryContainer),
-            ("PointerOver", c.ContainerHighestPointerOver, c.SecondaryContainerPointerOver),
-            ("Pressed", c.ContainerHighestPressed, c.SecondaryContainerPressed),
-        })
-        {
-            latest.Resources["ToggleButtonBackground" + state] = normal;
-            latest.Resources["ToggleButtonForeground" + state] = c.OnSurface;
-            latest.Resources["ToggleButtonBackgroundChecked" + state] = selected;
-            latest.Resources["ToggleButtonForegroundChecked" + state] = c.OnSecondaryContainer;
-        }
-        ToolTipService.SetToolTip(latest, L.Tr("有“最新”列表的站点先显示最新作品，其他站点不变"));
-        latest.Click += (_, _) => AppSettings.Instance.HomePreferLatest = latest.IsChecked == true;
-        // Back navigation reuses this page after the setting may have changed.
-        latest.Loaded += (_, _) => latest.IsChecked = AppSettings.Instance.HomePreferLatest;
-        toolsRow.Children.Add(latest);
         var titles = new DiscoveryTitles();
         toolsRow.Children.Add(titles.Controls);
         toolsRow.Children.Add(ParkKit.TonalButton(L.Tr("排行榜"), "\uE8CB", onClick: onOpenRankings));

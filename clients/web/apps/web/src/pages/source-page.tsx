@@ -208,7 +208,6 @@ export function withinWorkDates(work: ApiWork, from: string, to: string) {
 
 export function SourceSearchForm(props: SourceFormProps) {
   const params = new URLSearchParams(window.location.search);
-  const feeds = Array.isArray(props.manifest.feeds) ? props.manifest.feeds : [];
   const prefs = usePreferences();
   const feed = params.get('feed') ?? openingFeed(props.manifest, prefs.settings.homePreferLatest);
   if (!prefs.ready) return null;

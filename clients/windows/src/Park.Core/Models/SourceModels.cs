@@ -135,7 +135,7 @@ public sealed record SourceCapabilities(
 
 public sealed record SiteInteraction(string Type, bool? Enabled, double? Rating, bool CanUnset);
 
-public sealed record ImageDecryptSpec(string Type, string Key, string Iv, int? Bytes = null);
+public sealed record ImageDecryptSpec(string Type, string Key, string Iv, int? Bytes = null, string? Padding = null);
 
 public sealed record SourceManifest(
     string Key,
@@ -236,9 +236,12 @@ public sealed record SourceManifest(
                 else
                     throw new JsonException("Invalid imageDecrypt.bytes");
             }
+            var padding = decObj["padding"]?.GetValue<string>();
+            if (padding is not (null or "pkcs7" or "none")) throw new JsonException("Invalid imageDecrypt.padding");
             if (string.Equals(dt, "base-envelope", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dt, "aes-cbc-file", StringComparison.OrdinalIgnoreCase)
                 || (!string.IsNullOrEmpty(dt) && !string.IsNullOrEmpty(dk)))
-                decrypt = new ImageDecryptSpec(dt, dk, div, dbytes);
+                decrypt = new ImageDecryptSpec(dt, dk, div, dbytes, padding);
         }
 
         var feeds = new List<FeedDefinition>();

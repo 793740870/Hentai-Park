@@ -218,6 +218,10 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                         save { prefs.changePreviewColumns(it) }
                     }
                     SettingsDivider()
+                    SettingsSwitch(prefs.tr("优先最新"), prefs.homePreferLatest, !saving) {
+                        save { prefs.setPreferLatest(it) }
+                    }
+                    SettingsDivider()
                     SettingsSwitch(prefs.tr("显示已收藏标记"), prefs.favoriteOptions["badgeFavorite"] == true, !saving) {
                         save { prefs.favoriteOption("badgeFavorite", it) }
                     }

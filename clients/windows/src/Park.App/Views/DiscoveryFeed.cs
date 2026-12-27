@@ -84,10 +84,10 @@ internal static class DiscoveryFeed
     private static DiscoveryFeedSession GetOrCreateSession(string sourceKey, double defaultAspect)
     {
         EnsureHooks();
-        if (AppSettings.Instance.Incognito)
-            return new DiscoveryFeedSession { ContextKey = string.Empty, LockedAspect = defaultAspect };
-        var ctx = BuildContextKey(sourceKey);
         var feed = AppHost.Instance.Sources.GetSource(sourceKey)?.Manifest.OpeningFeed(AppSettings.Instance.HomePreferLatest);
+        if (AppSettings.Instance.Incognito)
+            return new DiscoveryFeedSession { ContextKey = string.Empty, FeedKey = feed, LockedAspect = defaultAspect };
+        var ctx = BuildContextKey(sourceKey);
         return Sessions.AddOrUpdate(
             sourceKey,
             _ => new DiscoveryFeedSession { ContextKey = ctx, FeedKey = feed, LockedAspect = defaultAspect },

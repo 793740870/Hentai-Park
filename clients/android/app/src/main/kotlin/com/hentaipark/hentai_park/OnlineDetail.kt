@@ -518,7 +518,12 @@ internal fun OnlineDetail(store:ProgressStore, source:String,id:String,preview:J
                 } else if (episodes.isNotEmpty() && (isComic || isNovel || isVideo && capabilities?.optBoolean("videos") == true)) {
                     DetailDownload(store,book,episodes,prefs)
                 }
-                DetailMoreActions(source,id,item,prefs,favorite,capabilities?.optBoolean("interaction")==true,
+                if (capabilities?.optBoolean("favorites") == true && capabilities.optBoolean("interaction")) {
+                    var original by remember(source,id) { mutableStateOf(false) }
+                    FilledTonalButton(onClick = { original = true }) { Text(prefs.tr("原站收藏")) }
+                    if (original) SiteInteractionDialog(source,id,prefs) { original = false }
+                }
+                DetailMoreActions(source,id,item,prefs,favorite,capabilities?.optBoolean("interaction")==true && !capabilities.optBoolean("favorites"),
                     search={keyword->navigate(JSONObject().put("type","allSites").put("keyword",keyword))},migrate={migrating=true})
             }
         }

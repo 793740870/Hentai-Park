@@ -208,6 +208,10 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     preview.set_value(current_preview as f64);
     field_row(&appearance, &app.tr("每行预览数"), &preview);
 
+    let prefer_latest = gtk::CheckButton::with_label(&app.tr("优先最新"));
+    prefer_latest.set_active(app.pref("homePreferLatest") == true);
+    appearance.append(&prefer_latest);
+
     let interests = gtk::Expander::new(Some(&app.tr("首页兴趣")));
     let flow = gtk::FlowBox::builder()
         .selection_mode(gtk::SelectionMode::None)
@@ -641,6 +645,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
             }
             if i64::from(preview.value_as_int()) != current_preview {
                 prefs.push(("previewColumns".into(), json!(preview.value_as_int())));
+            }
+            if prefer_latest.is_active() != (app.pref("homePreferLatest") == true) {
+                prefs.push(("homePreferLatest".into(), json!(prefer_latest.is_active())));
             }
             let mut excluded = app.exclusions.borrow().clone();
             let mut sites_changed = false;

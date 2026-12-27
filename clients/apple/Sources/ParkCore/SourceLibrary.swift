@@ -121,7 +121,7 @@ public struct InstalledSite: Identifiable, Sendable {
   public let entryFeed: Feed?
   public let search: Bool?
   public let searchSuggestions: Bool
-  let searchEnabled: Bool
+  public let searchEnabled: Bool
   let workIDPattern: String?
   public let detail: Bool
   public let comments: Bool
