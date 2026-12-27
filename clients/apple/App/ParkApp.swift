@@ -3561,7 +3561,7 @@ private struct AppleSettingsForm<Content: View>: View {
         }.disabled(!valid || endpoint == siteDoh)
         Text(access.tr(valid ? "优先通过此服务解析站点和媒体域名，失败时不回退。留空恢复默认。" : "请输入有效的公网 HTTPS DoH 地址"))
             .font(.footnote).foregroundColor(valid ? .secondary : .red)
-        Toggle(access.tr("备用 DNS"), isOn: $siteDnsFallback).disabled(!siteDoh.isEmpty())
+        Toggle(access.tr("备用 DNS"), isOn: $siteDnsFallback).disabled(!siteDoh.isEmpty)
         Text(access.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"))
             .font(.footnote).foregroundStyle(.secondary)
     }
