@@ -140,7 +140,7 @@ Android、Apple 通过共享核心按调用创建和关闭 QuickJS 实例，所�
 
 ## 检查与验证
 
-合入 `main` 的 PR 只能修改已有站点插件。可以更新脚本内容、版本和描述，也可以调整清单顺序。禁止增删、移动或重命名 `assets/sources/` 下的脚本，清单中的插件 `key` 和对应的 `file` 必须保持不变。新增站点请提交「新站点接入请求」Issue。
+合入 `main` 的 PR 涉及站点插件时，只能修改已有插件。可以更新脚本内容、版本和描述，也可以调整清单顺序。增删、移动或重命名 `assets/sources/` 下的插件脚本，或更改清单中的插件 `key` 及其对应的 `file`，都会导致合并检查失败。请尽量不要在本仓库提交要求增删插件的 Issue。
 
 工作流从 `main` 读取检查脚本，将插件检查和提交署名检查一起报告到必过项 `Human attribution policy`。本地可运行 `node tools/check_pr_sources.mjs $(git rev-parse origin/main) $(git rev-parse HEAD)` 检查从共同祖先到当前提交的净变化。
 
