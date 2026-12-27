@@ -322,7 +322,7 @@ private fun HomeShelf(home: HomeShelves, store: ProgressStore, prefs: ReaderPref
     val id = site.getString("key")
     val name = site.optString("name", id)
     val visible = id !in prefs.hiddenHomeSources
-    val arguments = remember(site) { site.entryArguments() }
+    val arguments = remember(site, prefs.homePreferLatest) { site.entryArguments(prefs.homePreferLatest) }
     @Composable
     fun Header(retryInline: (() -> Unit)? = null) {
         Row(

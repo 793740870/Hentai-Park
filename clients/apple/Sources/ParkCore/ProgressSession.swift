@@ -100,6 +100,7 @@ public struct LibraryPrivacy: Decodable, Sendable {
     public let subscriptionNotificationPreview: Bool?
     public let homeCategories: [String]?
     public let homeDimension: String?
+    public let homePreferLatest: Bool?
     public let homeMedia: String?
     public let homeExpandedDomains, homeHiddenSources: [String]?
     public let dataSavingMode: String?
@@ -572,7 +573,7 @@ public actor ProgressSession {
     }
 
     public func setPreference(_ name: String, json: String) async throws {
-        guard ["language", "themeMode", "seedColor", "autoTranslateContent", "homeCategories", "domainOrder", "appLockAfter", "subscriptionUpdateHours", "onboarded", "dataSavingMode", "onlineSearchSuggestions"].contains(name) else {
+        guard ["language", "themeMode", "seedColor", "autoTranslateContent", "homeCategories", "homePreferLatest", "domainOrder", "appLockAfter", "subscriptionUpdateHours", "onboarded", "dataSavingMode", "onlineSearchSuggestions"].contains(name) else {
             throw CocoaError(.coderInvalidValue)
         }
         try await run { store, _ in try store.savePreference(name: name, json: json) }

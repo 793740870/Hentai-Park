@@ -912,13 +912,18 @@ extension ProgressSession {
   }
 
   public func installedSites(_ library: SourceLibrary) async throws -> [InstalledSite] {
+    let latest = try await privacySettings().homePreferLatest == true
     let root = directory
     return try await run { _, request in
       let service = try library.service(directory: root, request: request)
       let value = try service.discoverySources(request: request)
       guard let rows = try JSONSerialization.jsonObject(with: Data(value.utf8)) as? [[String: Any]]
       else { throw SiteReadError.malformed }
-      return try rows.map(InstalledSite.init)
+      return try rows.map { row in
+        var site = row
+        if latest, let feed = row["latestFeed"] as? [String: Any] { site["entryFeed"] = feed }
+        return try InstalledSite(site)
+      }
     }
   }
 

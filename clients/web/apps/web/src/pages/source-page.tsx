@@ -1,3 +1,4 @@
+import { openingFeed } from '../opening-feed.js';
 // 按站点、分区与筛选条件加载列表，验证后的重试保留已读页及滚动位置。
 import { useSearchSuggestions } from '../shared/search-suggestions.js';
 import { SuggestionList } from '../shared/suggestion-list.js';
@@ -208,8 +209,8 @@ export function withinWorkDates(work: ApiWork, from: string, to: string) {
 export function SourceSearchForm(props: SourceFormProps) {
   const params = new URLSearchParams(window.location.search);
   const feeds = Array.isArray(props.manifest.feeds) ? props.manifest.feeds : [];
-  const feed = params.get('feed') ?? String(props.manifest.defaultFeed ?? feeds[0]?.key ?? '');
   const prefs = usePreferences();
+  const feed = params.get('feed') ?? openingFeed(props.manifest, prefs.settings.homePreferLatest);
   if (!prefs.ready) return null;
   return <SourceFilterFields key={JSON.stringify([props.source, feed, params.get('filters'), params.get('q'), params.get('from'), params.get('to')])}
     {...props} feedKey={feed} />;
@@ -951,7 +952,7 @@ export function SourcePage({
   const sourceInfo = state.data;
   const feedManifest = sourceInfo?.manifest ?? {};
   const feeds: DirectoryFeed[] = Array.isArray(feedManifest.feeds) ? feedManifest.feeds : [];
-  const activeFeed = browseFeed ?? String(feedManifest.defaultFeed ?? feeds[0]?.key ?? '');
+  const activeFeed = browseFeed ?? openingFeed(feedManifest, prefs.settings.homePreferLatest);
   const selectedFeed = feeds.find(item => item.key === activeFeed);
   const directory = !browseLink && sourceInfo?.enabled && sourceInfo.installed !== false ? directoryFields(selectedFeed) : undefined;
   const scope = JSON.stringify([source, activeFeed]);

@@ -12,8 +12,9 @@ pub(super) mod suggestions;
 pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
     let p = shell.page(&name, false);
     manifest(shell.clone(), p.clone(), source, move |s, p, m| {
-        let feed = m["defaultFeed"]
-            .as_str()
+        let latest = ["latest", "recent", "new"].into_iter().find(|key|
+            s.app.pref("homePreferLatest") == true && rows(&m["feeds"]).iter().any(|f| f["key"] == *key));
+        let feed = latest.or_else(|| m["defaultFeed"].as_str())
             .or_else(|| m["feeds"][0]["key"].as_str())
             .unwrap_or("")
             .to_string();

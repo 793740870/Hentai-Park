@@ -36,6 +36,7 @@
   "homeDimension": {"choices": ["all", "twoD", "threeD"]},
   "homeExpandedDomains": "strings",
   "homeHiddenSources": "strings",
+  "homePreferLatest": "bool",
   "homeMedia": {"choices": ["all", "image", "video", "voice", "other"]},
   "imageConcurrency": {"range": [2, 12], "integer": true},
   "incognito": "bool",

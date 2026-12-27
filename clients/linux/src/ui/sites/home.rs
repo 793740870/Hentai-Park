@@ -110,6 +110,11 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
             }
         });
     }
+    let latest = gtk::CheckButton::with_label(&shell.tr("优先最新"));
+    latest.set_active(app.pref("homePreferLatest") == true);
+    let save_latest = save.clone();
+    latest.connect_toggled(move |c| save_latest(vec![("homePreferLatest".into(), json!(c.is_active()))]));
+    controls.append(&latest);
     if dim.active() != Some(0) || media.active() != Some(0) {
         controls.append(&button(&shell.tr("重置"), move || {
             save(vec![
@@ -661,8 +666,15 @@ impl Shelf {
         let args = {
             let mut st = self.state.borrow_mut();
             st.started = Some(Instant::now());
-            json!([self.site["entryFeed"]["key"], {"page": st.cursors.len()+1,
-                "cursor":st.cursors.last(), "options":{}, "common":{}}])
+            let entry = if shell.app.pref("homePreferLatest") == true && self.site["latestFeed"].is_object() {
+                &self.site["latestFeed"]
+            } else {
+                &self.site["entryFeed"]
+            };
+            let options: serde_json::Map<String, Value> = rows(&entry["options"]).iter()
+                .filter_map(|v| Some((v["key"].as_str()?.to_owned(), v.get("default")?.clone()))).collect();
+            json!([entry["key"], {"page": st.cursors.len()+1,
+                "cursor":st.cursors.last(), "options":options, "common":{}}])
         };
         inline_loading(&self.status, &shell.app);
         let (s, shelf) = (shell.clone(), self.clone());

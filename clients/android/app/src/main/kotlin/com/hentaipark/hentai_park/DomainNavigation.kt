@@ -362,12 +362,12 @@ internal fun HomeScopeSheet(
     val scope = rememberCoroutineScope()
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
-    fun apply(dimension: String, media: String) {
+    fun apply(dimension: String, media: String, latest: Boolean? = null) {
         if (saving) return
         saving = true
         scope.launch {
             try {
-                prefs.setHomeScope(dimension, media)
+                if (latest != null) prefs.setPreferLatest(latest) else prefs.setHomeScope(dimension, media)
                 if (current.isNotEmpty() && current !in prefs.homeDomains) select("")
                 failed = false
             } catch (_: StorageException) {
@@ -411,6 +411,10 @@ internal fun HomeScopeSheet(
                     }
                 }
             }
+            ScopeFilterChip(
+                label = prefs.tr("优先最新"), selected = prefs.homePreferLatest, enabled = !saving,
+                onClick = { apply(prefs.homeDimension, prefs.homeMedia, !prefs.homePreferLatest) },
+            )
             Text(
                 prefs.tr("内容范围"),
                 style = MaterialTheme.typography.titleSmall,

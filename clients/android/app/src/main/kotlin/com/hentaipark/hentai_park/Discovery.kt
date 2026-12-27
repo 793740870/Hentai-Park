@@ -514,7 +514,10 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     var keywords by rememberSaveable { mutableStateOf(ArrayList(initialResults?.terms.orEmpty())) }
     var firstPage by remember { mutableStateOf(initialResults) }
     var board by rememberSaveable { mutableStateOf(false) }
-    var feed by rememberSaveable { mutableStateOf(chart?.key ?: initialFeed ?: site.optString("defaultFeed").takeIf { f->feeds.any{it.optString("key")==f} }
+    var feed by rememberSaveable { mutableStateOf(chart?.key ?: initialFeed
+        ?: listOf("latest", "recent", "new").firstOrNull { key ->
+            prefs.homePreferLatest && feeds.any { it.optString("key") == key }
+        } ?: site.optString("defaultFeed").takeIf { f->feeds.any{it.optString("key")==f} }
         ?: feeds.firstOrNull()?.optString("key") ?: boards.firstOrNull()?.optString("key").orEmpty()) }
     var useInitialFilters by rememberSaveable { mutableStateOf(JSONObject(initialFilters).length() > 0) }
     var shortSearch by rememberSaveable(source) { mutableStateOf(false) }

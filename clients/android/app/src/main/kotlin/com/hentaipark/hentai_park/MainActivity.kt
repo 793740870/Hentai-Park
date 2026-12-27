@@ -329,6 +329,12 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         private set
     var homeMedia by mutableStateOf(data.optString("homeMedia").takeIf { it in mediaLabels } ?: "all")
         private set
+    var homePreferLatest by mutableStateOf(data.optBoolean("homePreferLatest"))
+        private set
+    suspend fun setPreferLatest(value: Boolean) {
+        save("homePreferLatest", value.toString())
+        homePreferLatest = value
+    }
     val homeDomains by derivedStateOf { uniffi.park_ffi.discoveryDomains(domainOrder, homeDimension, homeMedia) }
     suspend fun setHomeScope(dimension: String, media: String) {
         withContext(Dispatchers.IO) { store.saveDiscoveryScope(dimension, media) }

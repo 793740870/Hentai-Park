@@ -2400,6 +2400,7 @@ private struct HomeShelfViewport: ViewModifier {
     @State private var sites: [InstalledSite] = []
     @State private var failed = false
     @State private var attempt = 0
+    @State private var preferLatest = false
     @State private var dimension = "all"
     @State private var media = "all"
     @State private var order: [String] = []
@@ -2419,6 +2420,20 @@ private struct HomeShelfViewport: ViewModifier {
     }
 
     @ViewBuilder private var scopeMenus: some View {
+        Button {
+            guard !saving else { return }
+            saving = true
+            Task {
+                defer { saving = false }
+                do {
+                    try await session.setPreference("homePreferLatest", json: String(!preferLatest))
+                    NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
+                } catch { failed = true }
+            }
+        } label: {
+            Label(tr("优先最新"), systemImage: preferLatest ? "checkmark.circle.fill" : "clock")
+                .font(.caption.weight(.medium))
+        }.buttonStyle(ParkGlassPillButtonStyle()).disabled(saving)
         if dimension != "all" || media != "all" {
             Button(tr("重置")) { save(dimension: "all", media: "all") }
                 .buttonStyle(ParkGlassPillButtonStyle()).disabled(saving)
@@ -2592,6 +2607,7 @@ private struct HomeShelfViewport: ViewModifier {
                 let values = try await session.installedSites(library)
                 try Task.checkCancellation()
                 dimension = settings.homeDimension ?? "all"
+                preferLatest = settings.homePreferLatest == true
                 media = settings.homeMedia ?? "all"
                 order = settings.domainOrder ?? []
                 expandedDomains = Set(settings.homeExpandedDomains ?? [])

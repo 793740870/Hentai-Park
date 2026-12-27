@@ -407,6 +407,10 @@ export function DiscoverPage({
           </button>
         ) : null}
         {!sitesOnly && <>
+          <button type="button" className="chip" aria-pressed={prefs.settings.homePreferLatest === true}
+            disabled={prefs.busy} onClick={() => void prefs.save({ homePreferLatest: !prefs.settings.homePreferLatest })}>
+            {t('优先最新')}
+          </button>
           <button className="chip" disabled={!translation.ready} onClick={() => void translation.start()}>{t('翻译当前页面')}</button>
           {translation.enabled && <button className="chip" onClick={translation.original}>{t('显示原文')}</button>}
         </>}
