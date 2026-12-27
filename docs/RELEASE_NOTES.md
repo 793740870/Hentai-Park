@@ -2,38 +2,46 @@
 
 ### 新功能
 
-- Android 站点列表和搜索结果会显示当前页码。点按页码即可跳到指定页，加载下一页时仍能看到正在浏览的页码。
-- 站点自动验证时会显示当前步骤，方便区分人机验证、站点确认和重新加载。
+- Windows 小说阅读器新增双栏分页，左右两页连续排版，调整窗口大小后会重新分页并保留阅读位置。
+- Android 12 及以上版本可在外观设置中选择跟随系统强调色。Android 11 及以上版本可用生物识别或设备凭据解锁应用。
+- Web 端可按 Ctrl+K、⌘K 或斜杠键聚焦搜索框。
 
 ### 改进
 
-- 从作品列表打开详情或返回列表时，已加载的封面可以直接复用。清理缓存空间时会优先保留近期看过的封面。
-- 向后跳页时可从已加载的位置继续，减少重复等待。Android 和 Web 还可以直接定位到已加载的页面。
-
-### 修复
-
-- 修复 Android 站点列表、书库和历史记录有时无法完全回到顶部的问题。
+- Android 应用内更新支持断点续传，网络中断后会自动重试。下载失败时会提示检查网络、存储空间或安装包。
+- 再次打开书库或发现页时，已缓存的封面更容易复用。浏览发现页时，后续内容会接着已加载的位置显示。
+- iPhone 各标签页分别保留导航路径，iPad 和 macOS 宽屏支持分栏设置。macOS 新增独立设置窗口和搜索、刷新快捷键。
+- Windows 可用标签页切换工作区。Linux 改进了侧栏导航、主题跟随和下载列表。手机和桌面 Web 现在共用一套主题配色。
+- Android 手机上多选收藏或下载后，批量操作会显示在屏幕底部。
 
 ### 插件更新
 
-- PixiBB 0.0.12 加快了推荐列表的首次加载和翻页速度。
+- 红迪 0.0.18 支持粘贴 /r/社区名/ 订阅社区，与完整链接共用同一条订阅。
+- SpankBang 0.0.17 和 Hentai ASMR 0.0.7 默认展示热门内容。FC2 0.0.15 移除了原站已取消的类型筛选。
+- Gamcore 0.0.4 和每日大赛 0.0.17 改进了站内搜索。RisuRealm 0.0.8 能识别没有匹配结果的搜索页。谷歌智能镜头 0.0.15 会跳过已失效的出处链接。
+- PixiBB 0.0.13 在个别作品加载失败时仍可显示同页其他作品。PornPics 0.0.14 和 Lush Stories 0.0.11 改进了页面加载。
+- 91视频 0.0.19 改进了评论读取和登录提示。Pornhub 0.0.18 修复了无评论时的报错。xHamster 0.0.5 支持更多视频的直接播放。
 
 ## English
 
 ### New
 
-- Android now shows the current page in site listings and search results. Tap the page number to jump to another page. The number stays visible while the next page loads.
-- Automatic site verification now shows which step is in progress, including human verification, site confirmation and reloading content.
+- The Windows novel reader can now show two consecutive pages side by side. Resizing the window repaginates the text and keeps your place.
+- Android 12 and later can use the system accent color. On Android 11 and later, you can unlock the app with biometrics or your device credentials.
+- On the web, press Ctrl+K, ⌘K or the slash key to focus the search field.
 
 ### Improvements
 
-- Lists and detail pages reuse loaded covers when you open a work or return to the list. Recently viewed covers get priority when the cache fills up.
-- Forward jumps can resume from the last loaded page. Android and Web can also jump directly to pages already on screen or in the loaded list.
-
-### Fixes
-
-- Fixed an issue on Android where scrolling back to the top could stop short in site listings, the library and history.
+- Android can resume interrupted app updates and retries network failures automatically. Error messages now distinguish connection, storage and package issues.
+- The library and Discover reuse cached covers more often when you return. Discover continues loading from where the previous results ended.
+- Each iPhone tab keeps its own navigation history. Settings use a split view on larger iPad and Mac screens. macOS also adds a separate Settings window and shortcuts for search and refresh.
+- Windows now uses tabs to switch workspaces. Linux improves sidebar navigation, system theme support and the downloads list. Mobile and desktop web browsers now share the same color palette.
+- On Android phones, batch actions appear at the bottom of the screen when you select favorites or downloads.
 
 ### Plugin updates
 
-- PixiBB 0.0.12 speeds up the first page of recommendations and subsequent pages.
+- Reddit 0.0.18 accepts /r/community/ paths for subscriptions and treats them as the same community as the full URL.
+- SpankBang 0.0.17 and Hentai ASMR 0.0.7 now open on popular content. FC2 0.0.15 removes a type filter that the site no longer offers.
+- Gamcore 0.0.4 and Meiri Dasai 0.0.17 improve site search. RisuRealm 0.0.8 recognizes empty search results. Google Lens 0.0.15 skips expired source links.
+- PixiBB 0.0.13 keeps other works on the page visible when individual entries fail to load. PornPics 0.0.14 and Lush Stories 0.0.11 improve page loading.
+- 91Video 0.0.19 improves comment loading and sign-in prompts. Pornhub 0.0.18 fixes an error on videos with no comments. xHamster 0.0.5 supports direct playback for more videos.
