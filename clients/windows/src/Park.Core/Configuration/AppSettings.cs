@@ -180,7 +180,7 @@ public sealed class AppSettings
         }
 
         var values = parsed as JsonObject ?? [];
-        // Windows follows the system proxy. Retire any legacy address and credentials.
+        // Retire legacy credentials. The local override lives outside portable preferences.
         var removedProxy = values.Remove("proxy");
         lock (_lock)
         {

@@ -381,52 +381,40 @@ struct ParkApp: App {
 }
 
 #if os(macOS)
-private struct LibraryNavigationKey: FocusedValueKey { typealias Value = (Int) -> Void }
-private struct LibrarySearchKey: FocusedValueKey { typealias Value = () -> Void }
-private struct LibraryRefreshKey: FocusedValueKey { typealias Value = () -> Void }
-private struct LibraryBackKey: FocusedValueKey { typealias Value = () -> Void }
+private struct LibraryWindowActions {
+    let navigate: (Int) -> Void
+    let search: () -> Void
+    let refresh: () -> Void
+    let goBack: (() -> Void)?
+}
+private struct LibraryActionsKey: FocusedValueKey { typealias Value = LibraryWindowActions }
 private extension FocusedValues {
-    var navigateLibrary: ((Int) -> Void)? {
-        get { self[LibraryNavigationKey.self] }
-        set { self[LibraryNavigationKey.self] = newValue }
-    }
-    var searchLibrary: (() -> Void)? {
-        get { self[LibrarySearchKey.self] }
-        set { self[LibrarySearchKey.self] = newValue }
-    }
-    var refreshLibrary: (() -> Void)? {
-        get { self[LibraryRefreshKey.self] }
-        set { self[LibraryRefreshKey.self] = newValue }
-    }
-    var backLibrary: (() -> Void)? {
-        get { self[LibraryBackKey.self] }
-        set { self[LibraryBackKey.self] = newValue }
+    var libraryActions: LibraryWindowActions? {
+        get { self[LibraryActionsKey.self] }
+        set { self[LibraryActionsKey.self] = newValue }
     }
 }
 
 @MainActor private struct LibraryCommands: Commands {
     @ObservedObject var access: LibraryAccess
-    @FocusedValue(\.navigateLibrary) private var navigate
-    @FocusedValue(\.searchLibrary) private var search
-    @FocusedValue(\.refreshLibrary) private var refresh
-    @FocusedValue(\.backLibrary) private var goBack
+    @FocusedValue(\.libraryActions) private var actions
     var body: some Commands {
         CommandMenu(access.tr("书库")) {
             ForEach(Array(librarySections.enumerated()), id: \.offset) { index, label in
-                Button(access.tr(label)) { navigate?(index) }
+                Button(access.tr(label)) { actions?.navigate(index) }
                     .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
-                    .disabled(navigate == nil || access.locked)
+                    .disabled(actions == nil || access.locked)
             }
             Divider()
-            Button(access.tr("搜索")) { search?() }
+            Button(access.tr("搜索")) { actions?.search() }
                 .keyboardShortcut(KeyEquivalent("f"), modifiers: .command)
-                .disabled(search == nil || access.locked)
-            Button(access.tr("刷新")) { refresh?() }
+                .disabled(actions == nil || access.locked)
+            Button(access.tr("刷新")) { actions?.refresh() }
                 .keyboardShortcut(KeyEquivalent("r"), modifiers: .command)
-                .disabled(refresh == nil || access.locked)
-            Button(access.tr("返回")) { goBack?() }
+                .disabled(actions == nil || access.locked)
+            Button(access.tr("返回")) { actions?.goBack?() }
                 .keyboardShortcut(KeyEquivalent("["), modifiers: .command)
-                .disabled(goBack == nil || access.locked)
+                .disabled(actions?.goBack == nil || access.locked)
         }
     }
 }
@@ -660,7 +648,7 @@ private enum LibraryDestination {
         }
     }
 
-    var body: some View {
+    private var libraryLayout: some View {
         GeometryReader { geometry in
             let fitsColumns = geometry.size.width >= (textSize.isAccessibilityCategory ? 1024 : 740)
             #if os(iOS)
@@ -701,6 +689,24 @@ private enum LibraryDestination {
                 }
             } else { compact }
         }
+    }
+
+    #if os(macOS)
+    private var windowActions: LibraryWindowActions {
+        LibraryWindowActions(
+            navigate: choose,
+            search: { destination = .search },
+            refresh: {
+                if group == 0 { homeRefresh += 1 }
+                else { retry += 1 }
+            },
+            goBack: destination == nil ? nil : { leaveChapter() }
+        )
+    }
+    #endif
+
+    var body: some View {
+        libraryLayout
         .environmentObject(siteDisplayOrder)
         .sheet(item: $presentedHistory) { scope in
             if let session = model.session {
@@ -756,13 +762,7 @@ private enum LibraryDestination {
             await session.close()
         }
         #if os(macOS)
-        .focusedSceneValue(\.navigateLibrary, choose)
-        .focusedSceneValue(\.searchLibrary, { destination = .search })
-        .focusedSceneValue(\.refreshLibrary, {
-            if group == 0 { homeRefresh += 1 }
-            else { retry += 1 }
-        })
-        .focusedSceneValue(\.backLibrary, destination != nil ? leaveChapter : nil)
+        .focusedSceneValue(\.libraryActions, windowActions)
         #endif
     }
 
@@ -3390,6 +3390,38 @@ private struct AppleSettingsForm<Content: View>: View {
     }
 }
 
+@MainActor private struct SiteProxyField: View {
+    @ObservedObject var access: LibraryAccess
+    @AppStorage(SiteProxy.key) private var saved = ""
+    @State private var draft = ""
+
+    var body: some View {
+        let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let invalid = !value.isEmpty && SiteProxy.parse(value) == nil
+        VStack(alignment: .leading, spacing: 6) {
+            Text(access.tr("HTTP 代理"))
+            HStack {
+                TextField("192.168.1.1:8080", text: $draft)
+                    .disableAutocorrection(true)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    #endif
+                Button(access.tr("保存")) {
+                    saved = value
+                    draft = value
+                }.disabled(invalid || value == saved)
+            }
+            Text(access.tr(invalid ? "代理地址格式无效，请填写主机:端口" : "填写主机:端口，留空跟随系统。"))
+                .font(.footnote).foregroundColor(invalid ? .red : .secondary)
+            if #unavailable(iOS 17.0, macOS 14.0) {
+                Text(access.tr("此系统版本的内置浏览器仍跟随系统代理。"))
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }.onAppear { draft = saved }
+    }
+}
+
 @MainActor private struct AppleSettingsPanel: View {
     @ObservedObject var access: LibraryAccess
     @AppStorage("siteDnsFallback") private var siteDnsFallback = false
@@ -3550,6 +3582,7 @@ private struct AppleSettingsForm<Content: View>: View {
                         get: { access.privacy?.autoSourceUpdates == true },
                         set: { enabled in Task { await access.updatePrivacy("autoSourceUpdates", enabled: enabled) } }
                     ))
+                    SiteProxyField(access: access)
                     Toggle(access.tr("备用 DNS"), isOn: $siteDnsFallback)
                     Text(access.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"))
                         .font(.footnote).foregroundStyle(.secondary)

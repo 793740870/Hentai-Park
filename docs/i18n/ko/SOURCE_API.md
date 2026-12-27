@@ -214,7 +214,7 @@ async filterOptions({scope, feed, filter, keyword, values}) {
 ### 네트워크
 
 - `network.mode: 'auto'` (기본): 먼저 네이티브 HTTP를 사용합니다. 본문이 없는 동일 출처 HTTPS GET / HEAD가 Cloudflare 챌린지, HTTP 403·429 또는 복구 가능한 연결 오류를 받으면 브라우저로 한 번 재시도합니다. DNS, TLS, 시간 초과, 응답 스트림 및 일반 5xx 오류에서는 추가 지연을 피하기 위해 브라우저를 열지 않습니다. 대상은 소스가 선언한 도메인 안에 있어야 하며 동일 출처와 리디렉션 제한을 유지합니다.
-- `network.mode: 'native'`: 영구 Cookie와 설정된 프록시로 네이티브 HTTP를 사용합니다. Cloudflare 감지 시 `CLOUDFLARE`를 반환하고 앱에서 재시도할 수 있습니다. 오류에 사이트 내 인증 URL이 있으면 확인 동작으로 페이지를 열 수 있습니다.
+- `network.mode: 'native'`: 영구 Cookie로 네이티브 HTTP를 사용합니다. 네이티브 앱은 앱에 설정된 프록시를 우선 사용하며, 비워 두면 대상별 시스템 프록시 및 예외 규칙을 따릅니다. 웹은 서버 설정을 사용합니다. Cloudflare 감지 시 `CLOUDFLARE`를 반환하고 앱에서 재시도할 수 있습니다. 오류에 사이트 내 인증 URL이 있으면 확인 동작으로 페이지를 열 수 있습니다.
 
   문서는 선언된 도메인 내에서 동일한 스킴과 포트로 이동합니다. 미지정 요청 `origin`은 대상 사이트 URL에서 결정하며 응답은 최종 `url`을 유지합니다.
 

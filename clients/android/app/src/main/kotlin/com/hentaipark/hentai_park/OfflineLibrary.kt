@@ -88,6 +88,9 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
     var detail by rememberSaveable { mutableStateOf(false) }
     var backups by rememberSaveable { mutableStateOf(false) }
     var settings by rememberSaveable { mutableStateOf<String?>(null) }
+    val configuration = LocalConfiguration.current
+    val wideSettings = configuration.screenWidthDp >= 840 && configuration.smallestScreenWidthDp >= 600
+    val settingsNavigation = remember { SettingsNavigation() }
     var tabletSettingsSection by rememberSaveable { mutableStateOf("外观") }
     var siteOrder by rememberSaveable { mutableStateOf(false) }
     var plugins by rememberSaveable { mutableStateOf(false) }
@@ -246,12 +249,13 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
             openingDownload || detail || chapterId != null -> back()
             history -> history = false
             selectionMode -> if (!bulkWorking) { selectionMode = false; selectedWorks = emptySet(); favoriteAction = "" }
-            tab != 0 -> tab = 0
+            tab != 0 -> settingsNavigation.navigate { tab = 0 }
             homeDomain.isNotEmpty() -> homeDomain = ""
         }
     }
     ClientUpdates(prefs,manualUpdate,appUpdateCheck,homeVisible=!discover && !plugins && !libraryUpdates && !authorPlaylists && !subscriptions && !backups && settings == null && !tavern && session==null && !detail && chapterId==null,
-        pluginsVisible=plugins,aboutVisible=settings=="关于",onReview={incomingChanges=it;plugins=true})
+        pluginsVisible=plugins,aboutVisible=settings=="关于" ||
+            (settings == null && wideSettings && tab == 3 && tabletSettingsSection == "关于" && !siteOrder && !plugins),onReview={incomingChanges=it;plugins=true})
     if (authorPlaylists) {
         SavedAuthorPlaylists(store, prefs) { authorPlaylists = false }
         return
@@ -524,9 +528,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (_: Exception) { null }
             }
-            val configuration=LocalConfiguration.current
             val phoneLibrary=configuration.smallestScreenWidthDp < 600 && tab in 1..2
-            val wideSettings = configuration.screenWidthDp >= 840 && configuration.smallestScreenWidthDp >= 600
             val phoneSelectionBottomBar = phoneLibrary && selectionMode
             val columns = adaptiveGridColumns(configuration.screenWidthDp, configuration.fontScale,
                 prefs.gridColumns, landscape = false)
@@ -659,7 +661,9 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                     tabAlpha.snapTo(1f)
                 }
             }
-            RootNavigation(tab, prefs, { lastBackAt = 0L; tab = it }, badges = listOf(0, unseenChapters, 0, 0), bottomBarOverride = selectionBottomBar) {
+            RootNavigation(tab, prefs, { next ->
+                if (next != tab) settingsNavigation.navigate { lastBackAt = 0L; tab = next }
+            }, badges = listOf(0, unseenChapters, 0, 0), bottomBarOverride = selectionBottomBar) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = tabAlpha.value }) {
                 LoadHomeSites(shelves,prefs,tab != 3 && chapterId == null)
                 if (tab == 1 && shelfUpdates) {
@@ -864,8 +868,10 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                                                     icon = settingsIcon(section),
                                                     selected = section != "站点" && section == tabletSettingsSection,
                                                 ) {
-                                                    if (section == "站点") siteOrder = true
-                                                    else tabletSettingsSection = section
+                                                    if (section != tabletSettingsSection) settingsNavigation.navigate {
+                                                        if (section == "站点") siteOrder = true
+                                                        else tabletSettingsSection = section
+                                                    }
                                                 }
                                             }
                                         }
@@ -875,7 +881,10 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                         }
                         VerticalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            CompositionLocalProvider(LocalEmbeddedSettingsPane provides true) {
+                            CompositionLocalProvider(
+                                LocalEmbeddedSettingsPane provides true,
+                                LocalSettingsNavigation provides settingsNavigation,
+                            ) {
                                 key(tabletSettingsSection) {
                                     when (tabletSettingsSection) {
                                         "存储" -> StoragePage(store, prefs, {

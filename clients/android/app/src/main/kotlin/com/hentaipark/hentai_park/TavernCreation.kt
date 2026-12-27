@@ -60,21 +60,29 @@ internal fun TavernSettings(prefs:ReaderPreferences,leave:()->Unit) {
     var catalogError by remember(base,key,clear) { mutableStateOf("") }
     var retry by remember {mutableIntStateOf(0)}
     var saved by remember { mutableStateOf(emptyList<String>()) }
-    var confirmExit by remember { mutableStateOf(false) }
+    var pendingExit by remember { mutableStateOf<(() -> Unit)?>(null) }
     fun fields() = listOf(base.trim().trimEnd('/'), model.trim(), prompt.ifBlank { "" },
         temperature.trim().toDoubleOrNull()?.toString() ?: temperature,
         maxTokens.trim().toIntOrNull()?.toString() ?: maxTokens,
         contextTokens.trim().toIntOrNull()?.toString() ?: contextTokens)
     val dirty = ready && (key.isNotBlank() || clear || fields() != saved)
-    fun goBack() {
-        if (!busy) {
-            if (dirty) confirmExit = true else leave()
-        }
+    val navigation = LocalSettingsNavigation.current
+    val currentDirty by rememberUpdatedState(dirty)
+    fun requestExit(action: () -> Unit) {
+        if (busy) return
+        if (currentDirty) pendingExit = action else action()
     }
-    if (confirmExit) AlertDialog(onDismissRequest = { confirmExit = false },
-        title = { Text(prefs.tr("放弃未保存的更改？")) },
-        dismissButton = { TextButton(onClick = { confirmExit = false }) { Text(prefs.tr("继续编辑")) } },
-        confirmButton = { TextButton(onClick = { key = ""; confirmExit = false; leave() }) { Text(prefs.tr("放弃更改")) } })
+    fun goBack() = requestExit(leave)
+    DisposableEffect(navigation) {
+        navigation?.beforeLeave = ::requestExit
+        onDispose { navigation?.beforeLeave = null }
+    }
+    pendingExit?.let { action ->
+        AlertDialog(onDismissRequest = { pendingExit = null },
+            title = { Text(prefs.tr("放弃未保存的更改？")) },
+            dismissButton = { TextButton(onClick = { pendingExit = null }) { Text(prefs.tr("继续编辑")) } },
+            confirmButton = { TextButton(onClick = { key = ""; pendingExit = null; action() }) { Text(prefs.tr("放弃更改")) } })
+    }
     LaunchedEffect(retry) {
         try {val config=TavernService.config(context);base=config.optString("baseUrl");model=config.optString("model")
             prompt=config.optString("systemPrompt");temperature=config.optDouble("temperature",0.7).toString()

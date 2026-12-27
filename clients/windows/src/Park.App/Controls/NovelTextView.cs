@@ -29,6 +29,8 @@ internal sealed class NovelTextView : UserControl
     private bool restoring = true;
     private List<SpreadSlice> _spreads = [];
     private int _currentSpread;
+    private ScrollViewer[] _columns = [];
+    private double _autoDistance;
     private double _lastSpreadWidth;
     private double _lastSpreadHeight;
 
@@ -272,6 +274,8 @@ internal sealed class NovelTextView : UserControl
             Margin = new Thickness(0, 4, 0, 4),
         };
 
+        _columns = slice.RightEnd > slice.RightStart ? [leftScroll, rightScroll] : [leftScroll];
+        _autoDistance = 0;
         Grid.SetColumn(leftScroll, 0);
         Grid.SetColumn(spine, 1);
         Grid.SetColumn(rightScroll, 2);
@@ -301,24 +305,39 @@ internal sealed class NovelTextView : UserControl
 
         if (emitSave)
         {
-            int nextOffset = _currentSpread == _spreads.Count - 1
-                ? _chapter.FullText.Length
-                : (slice.LeftStart < starts.Length ? starts[slice.LeftStart] : 0);
-            if (nextOffset != offset)
-            {
-                offset = nextOffset;
-                save(nextOffset);
-            }
+            SaveSpreadOffset(slice.LeftStart < starts.Length ? starts[slice.LeftStart] : 0);
         }
+    }
+
+    private void SaveSpreadOffset(int next)
+    {
+        if (offset == next) return;
+        offset = next;
+        save(next);
     }
 
     internal bool TurnPage(int direction)
     {
         if (_twoColumns)
         {
-            if (_spreads.Count == 0) return false;
+            if (_spreads.Count == 0) return true;
+            _autoDistance = 0;
+            foreach (var pane in direction > 0 ? _columns.AsEnumerable() : _columns.Reverse())
+            {
+                var y = Math.Clamp(pane.VerticalOffset + direction * pane.ViewportHeight * .9, 0, pane.ScrollableHeight);
+                if (Math.Abs(y - pane.VerticalOffset) > .5)
+                {
+                    pane.ChangeView(null, y, null, true);
+                    return true;
+                }
+            }
             var target = _currentSpread + (direction >= 0 ? 1 : -1);
-            if (target < 0 || target >= _spreads.Count) return false;
+            if (target < 0) return false;
+            if (target >= _spreads.Count)
+            {
+                SaveSpreadOffset(_chapter.FullText.Length);
+                return false;
+            }
             RenderSpread(target, emitSave: true);
             return true;
         }
@@ -331,7 +350,23 @@ internal sealed class NovelTextView : UserControl
 
     internal bool Advance(double pixels)
     {
-        if (_twoColumns) return TurnPage(1);
+        if (_twoColumns)
+        {
+            // Consume the visible height of each column at the configured pixels/sec
+            // before paging. A long paragraph can scroll inside its own column.
+            if (_columns.Length == 0 || _columns.Any(p => p.ViewportHeight <= 0)) return true;
+            _autoDistance += pixels;
+            double remaining = _autoDistance;
+            foreach (var pane in _columns)
+            {
+                double height = Math.Max(pane.ViewportHeight, pane.ExtentHeight);
+                double y = Math.Clamp(remaining, 0, pane.ScrollableHeight);
+                if (y > pane.VerticalOffset + .5) pane.ChangeView(null, y, null, true);
+                if (remaining < height) return true;
+                remaining -= height;
+            }
+            return TurnPage(1);
+        }
         if (restoring) return true;
         if (viewer.ScrollableHeight <= viewer.VerticalOffset + .5) return false;
         return viewer.ChangeView(null, viewer.VerticalOffset + pixels, null, true);

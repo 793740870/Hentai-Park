@@ -77,6 +77,18 @@ internal fun ReaderPreferences.sectionSummary(section: String): String = when(se
 
 internal val LocalEmbeddedSettingsPane = compositionLocalOf { false }
 
+// The right pane can defer a navigation until the current editor accepts it.
+internal class SettingsNavigation {
+    var beforeLeave: ((() -> Unit) -> Unit)? = null
+
+    fun navigate(action: () -> Unit) {
+        val guard = beforeLeave
+        if (guard == null) action() else guard(action)
+    }
+}
+
+internal val LocalSettingsNavigation = compositionLocalOf<SettingsNavigation?> { null }
+
 @Composable
 internal fun SettingsLayout(
     prefs: ReaderPreferences,
@@ -85,6 +97,7 @@ internal fun SettingsLayout(
     backEnabled: Boolean = true,
     notices: SnackbarHostState? = null,
     showHeader: Boolean = true,
+    nested: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -100,7 +113,7 @@ internal fun SettingsLayout(
                         .padding(start = if (embedded) ParkGap.page else ParkGap.iconEdge, end = ParkGap.iconEdge),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (!embedded) ParkBackButton(prefs, backEnabled, back)
+                    if (!embedded || nested) ParkBackButton(prefs, backEnabled, back)
                     ParkBarTitle(title)
                     actions()
                 }
@@ -501,9 +514,8 @@ private fun AppLicenses(prefs: ReaderPreferences, dismiss: () -> Unit) {
         }
     }
     fun leave() { if (selected == null) dismiss() else selected = null }
-    val embedded = LocalEmbeddedSettingsPane.current
-    BackHandler(enabled = !embedded, onBack = ::leave)
-    SettingsLayout(prefs, name?.removeSuffix(".txt") ?: prefs.tr("开源许可证"), ::leave) {
+    BackHandler(onBack = ::leave)
+    SettingsLayout(prefs, name?.removeSuffix(".txt") ?: prefs.tr("开源许可证"), ::leave, nested = true) {
         if (name == null) {
             androidx.compose.foundation.lazy.LazyColumn(state = listState,
                 contentPadding = PaddingValues(horizontal = ParkGap.page, vertical = ParkGap.s)) {
@@ -669,6 +681,37 @@ internal fun <T> SettingChoice(title: String, value: T, options: Map<T,String>, 
 
 @Composable
 internal fun NetworkSettingsFields(prefs:ReaderPreferences,enabled:Boolean,save:(suspend ()->Unit)->Unit) {
+    val context = LocalContext.current.applicationContext
+    var proxy by remember { mutableStateOf(AndroidSystemProxy.address) }
+    var editProxy by remember { mutableStateOf(false) }
+    SettingAction(prefs.tr("HTTP 代理"), proxy.ifEmpty { prefs.tr("跟随系统") }, enabled) { editProxy = true }
+    if (editProxy) {
+        var draft by remember { mutableStateOf(proxy) }
+        val value = draft.trim()
+        val invalid = value.isNotEmpty() && AndroidSystemProxy.parse(value) == null
+        AlertDialog(onDismissRequest = { if (enabled) editProxy = false },
+            title = { Text(prefs.tr("HTTP 代理")) },
+            text = {
+                OutlinedTextField(draft, { draft = it }, singleLine = true, enabled = enabled,
+                    isError = invalid, placeholder = { Text("192.168.1.1:8080") },
+                    supportingText = {
+                        Column {
+                            Text(prefs.tr(if (invalid) "代理地址格式无效，请填写主机:端口" else "填写主机:端口，留空跟随系统。"))
+                            if (!AndroidSystemProxy.browserOverridesSupported)
+                                Text(prefs.tr("此系统版本的内置浏览器仍跟随系统代理。"))
+                        }
+                    })
+            },
+            dismissButton = { TextButton(enabled = enabled, onClick = { editProxy = false }) { Text(prefs.tr("取消")) } },
+            confirmButton = { TextButton(enabled = enabled && !invalid, onClick = {
+                save {
+                    withContext(Dispatchers.IO) { AndroidSystemProxy.update(context, value) }
+                    proxy = value
+                    editProxy = false
+                }
+            }) { Text(prefs.tr("保存")) } })
+    }
+    SettingsDivider()
     SettingChoice(prefs.tr("每个站点的图片并发数"),prefs.imageConcurrency,(2..12).associateWith(Int::toString),enabled) {
         save { prefs.changeImageConcurrency(it) }
     }

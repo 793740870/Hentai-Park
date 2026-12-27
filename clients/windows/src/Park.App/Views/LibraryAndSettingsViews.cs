@@ -13,6 +13,7 @@ using Park.Core.Diagnostics;
 using Park.Core.Localization;
 using Park.Core.Models;
 using Park.Engine.Sources;
+using Park.Engine.Network;
 using Park.Library;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage.Pickers;
@@ -315,7 +316,9 @@ public static partial class LibraryAndSettingsViews
                     if (movie.Work.MediaKind == "video") row.Children.Add(share);
                     chapters.Children.Add(row);
                 }
-                if (movie.Available.Count == 0) chapters.Children.Add(new TextBlock { Text = StateLabel(movie.Status) });
+                if (movie.PendingDeletion.HasValue)
+                    chapters.Children.Add(new TextBlock { Text = L.Tr("删除失败，请重试") });
+                else if (movie.Available.Count == 0) chapters.Children.Add(new TextBlock { Text = StateLabel(movie.Status) });
                 if (movie.Next != null)
                 {
                     var resume = movie.Status is DownloadStatus.Failed or DownloadStatus.Paused;
@@ -328,11 +331,16 @@ public static partial class LibraryAndSettingsViews
                     };
                     chapters.Children.Add(change);
                 }
-                var removeNative=ParkKit.TonalButton(L.Tr("删除下载"));
+                var removeNative=ParkKit.TonalButton(movie.PendingDeletion.HasValue ? L.Tr("重试") : L.Tr("删除下载"));
                 removeNative.Click+=async (_,_)=>{
                     if(showingDialog)return;
                     showingDialog=true;
                     try{
+                        if (movie.PendingDeletion.HasValue)
+                        {
+                            await manager.RetryDeletionAsync(movie);
+                            return;
+                        }
                         var prompt=new ContentDialog{XamlRoot=stack.XamlRoot,Title=L.Tr("删除下载？"),Content=movie.Work.Title,
                             PrimaryButtonText=L.Tr("删除下载"),CloseButtonText=L.Tr("取消")};
                         if(await prompt.ShowAsync()==ContentDialogResult.Primary)await manager.RemoveNativeAsync(movie.Work);
@@ -1253,6 +1261,30 @@ public static partial class LibraryAndSettingsViews
         AddSection("AI 服务设置", ParkKit.RowGroupCard(L.Tr("酒馆"), [configure, modelError]));
 
         // Network and subscriptions
+        var proxyField = new TextBox { Header = L.Tr("HTTP 代理"), PlaceholderText = "192.168.1.1:8080",
+            Text = HttpProxy.SavedAddress(), IsSpellCheckEnabled = false };
+        var proxyNote = new TextBlock { TextWrapping = TextWrapping.Wrap,
+            Text = L.Tr("填写主机:端口，留空跟随系统。重启应用后生效。") };
+        var saveProxy = ParkKit.TonalButton(L.Tr("保存"));
+        proxyField.TextChanged += (_, _) => proxyNote.Text = L.Tr("填写主机:端口，留空跟随系统。重启应用后生效。");
+        saveProxy.Click += async (_, _) =>
+        {
+            var address = proxyField.Text.Trim();
+            if (address.Length > 0 && HttpProxy.Parse(address) is null)
+            {
+                proxyNote.Text = L.Tr("代理地址格式无效，请填写主机:端口");
+                return;
+            }
+            saveProxy.IsEnabled = proxyField.IsEnabled = false;
+            try
+            {
+                await HttpProxy.SaveAddressAsync(address);
+                proxyField.Text = address;
+                proxyNote.Text = L.Tr("已保存。重启应用后生效。");
+            }
+            catch (Exception) { proxyNote.Text = L.Tr("保存失败，请重试"); }
+            finally { saveProxy.IsEnabled = proxyField.IsEnabled = true; }
+        };
         var dnsFallback = new ToggleSwitch { IsOn = AppSettings.Instance.SiteDnsFallback,
             Header = L.Tr("备用 DNS"), OnContent = string.Empty, OffContent = string.Empty };
         dnsFallback.Toggled += (_, _) => AppSettings.Instance.SiteDnsFallback = dnsFallback.IsOn;
@@ -1295,6 +1327,7 @@ public static partial class LibraryAndSettingsViews
         var subscriptions = ParkKit.TonalButton(L.Tr("订阅与通知设置"), onClick: hostWindow.OpenSubscriptionSettings);
         AddSection("网络", ParkKit.RowGroupCard(L.Tr("网络"),
         [
+            proxyField, proxyNote, saveProxy,
             dnsFallback,
             new TextBlock { Text = L.Tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
                 TextWrapping = TextWrapping.Wrap },

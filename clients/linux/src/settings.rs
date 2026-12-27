@@ -492,6 +492,14 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     let notify = gtk::CheckButton::with_label(&app.tr("订阅通知"));
     notify.set_active(app.pref_bool("subscriptionNotifications"));
     subscriptions.append(&notify);
+    let proxy = gtk::Entry::new();
+    let saved_proxy = crate::app::saved_proxy();
+    proxy.set_text(&saved_proxy);
+    proxy.set_placeholder_text(Some("192.168.1.1:8080"));
+    stacked_row(&network, &app.tr("HTTP 代理"), &proxy);
+    let proxy_note = gtk::Label::new(Some(&app.tr("填写主机:端口，留空跟随系统。重启应用后生效。")));
+    proxy_note.set_wrap(true);
+    network.append(&proxy_note);
     let dns = gtk::CheckButton::with_label(&app.tr("备用 DNS"));
     dns.set_active(app.pref_bool("siteDnsFallback"));
     network.append(&dns);
@@ -559,7 +567,14 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                 lock_pin_confirmation.grab_focus();
                 return;
             }
-            let needs_restart_note = new_lang != old_lang;
+            let address = proxy.text().trim().to_owned();
+            if crate::app::parse_proxy(&address).is_err() {
+                status.set_label(&app.tr("代理地址格式无效，请填写主机:端口"));
+                proxy.grab_focus();
+                return;
+            }
+            let proxy_changed = address != saved_proxy;
+            let needs_restart_note = new_lang != old_lang || proxy_changed;
 
             let mut prefs: Vec<(String, Value)> = vec![
                 ("keepScreenOn".into(), json!(comic_awake.is_active())),
@@ -683,6 +698,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                         .map_err(|_| "操作失败，请重试")?;
                     park_storage::backup::set_preferences(&root, prefs_for_disk.into_iter())
                         .map_err(|_| "操作失败，请重试")?;
+                    if proxy_changed {
+                        crate::app::save_proxy(&address).map_err(|_| "操作失败，请重试")?;
+                    }
                     Ok(())
                 })
                 .await;
@@ -694,7 +712,7 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                         }
                         app_ref.apply_preferences(prefs);
                         let msg = if needs_restart_note {
-                            app_ref.tr("已保存。语言改动将在下次启动生效。")
+                            app_ref.tr("已保存。重启应用后生效。")
                         } else {
                             app_ref.tr("已保存")
                         };

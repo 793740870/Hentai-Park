@@ -424,6 +424,8 @@ enum HistoryVisible {
     @State private var selecting = false
     @State private var selected = Set<LibraryWorkID>()
     @State private var target: LibraryWork?
+    private enum RemovalScope { case single, selection, all }
+    @State private var removalScope: RemovalScope = .all
     @State private var removal = [LibraryWork]()
     @State private var confirming = false
     @State private var revision = 0
@@ -470,8 +472,9 @@ enum HistoryVisible {
         if !selected.insert(work.libraryID).inserted { selected.remove(work.libraryID) }
     }
 
-    private func propose(_ rows: [LibraryWork]) {
+    private func propose(_ rows: [LibraryWork], scope: RemovalScope) {
         guard !rows.isEmpty else { return }
+        removalScope = scope
         removal = rows
         confirming = true
     }
@@ -492,7 +495,7 @@ enum HistoryVisible {
                             }.buttonStyle(ParkGlassPillButtonStyle()).disabled(ids.isEmpty)
                             let count = selected.intersection(ids).count
                             Button(tr("删除") + " · " + String(count), role: .destructive) {
-                                propose(visible.filter { selected.contains($0.libraryID) })
+                                propose(visible.filter { selected.contains($0.libraryID) }, scope: .selection)
                             }
                             .buttonStyle(ParkGlassPillButtonStyle())
                             .disabled(count == 0)
@@ -507,7 +510,7 @@ enum HistoryVisible {
                                         catch { failed = true }
                                     }
                                 }
-                                Button(tr("清空历史"), role: .destructive) { propose(scoped) }.disabled(scoped.isEmpty)
+                                Button(tr("清空历史"), role: .destructive) { propose(scoped, scope: .all) }.disabled(scoped.isEmpty)
                             } label: {
                                 Image(systemName: "ellipsis")
                             }
@@ -551,7 +554,7 @@ enum HistoryVisible {
                             row(work)
                                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                     if !selecting {
-                                        Button(role: .destructive) { propose([work]) } label: {
+                                        Button(role: .destructive) { propose([work], scope: .single) } label: {
                                             Label(tr("移除记录"), systemImage: "trash")
                                         }
                                         if let chapter = ProgressSession.historyResumeChapter(work, positions[work.libraryID]) {
@@ -591,11 +594,16 @@ enum HistoryVisible {
             } catch { if !Task.isCancelled { failed = true } }
             if !Task.isCancelled { loading = false }
         }
-        .alert(tr(selecting ? "删除选中的历史记录？" : "清空历史记录？"), isPresented: $confirming) {
+        .alert(tr(removalScope == .all ? "清空历史记录？" : "删除选中的历史记录？"), isPresented: $confirming) {
             Button(tr("取消"), role: .cancel) { removal.removeAll() }
             Button(tr("删除"), role: .destructive) {
                 let snapshot = removal
-                let valid = selecting ? visible.filter { selected.contains($0.libraryID) } : scoped
+                let valid: [LibraryWork]
+                switch removalScope {
+                case .single: valid = visible.filter { $0.libraryID == snapshot.first?.libraryID }
+                case .selection: valid = visible.filter { selected.contains($0.libraryID) }
+                case .all: valid = scoped
+                }
                 guard !snapshot.isEmpty, Set(valid.map(\.libraryID)) == Set(snapshot.map(\.libraryID)) else {
                     removal.removeAll()
                     failed = true
@@ -610,7 +618,7 @@ enum HistoryVisible {
             }
         } message: {
             let count = tr("{value0} 部作品").replacingOccurrences(of: "{value0}", with: String(removal.count))
-            let hint = !selecting && !query.isEmpty ? tr("清空范围不受搜索词限制。") + "\n" : ""
+            let hint = removalScope == .all && !query.isEmpty ? tr("清空范围不受搜索词限制。") + "\n" : ""
             Text(count + "\n" + hint + tr("从继续阅读与历史中移除，章节的已读状态会保留。"))
         }
     }

@@ -214,11 +214,16 @@ impl DownloadView {
         name.set_wrap(true);
         name.add_css_class("heading");
         group.append(&name);
-        let state = self.app.tr(status(&row));
+        let pending = row.pending_deletion.is_some();
+        let state = self.app.tr(if pending {
+            "删除失败，请重试"
+        } else {
+            status(&row)
+        });
         let label = gtk::Label::new(None);
         label.set_xalign(0.0);
         group.append(&label);
-        if matches!(row.download_status, Some(0 | 1 | 2 | 4)) {
+        if !pending && matches!(row.download_status, Some(0 | 1 | 2 | 4)) {
             let resume = matches!(row.download_status, Some(2 | 4));
             let key = (row.source.clone(), row.work_id.clone());
             let button = gtk::Button::with_label(&self.app.tr(if resume {
@@ -236,7 +241,8 @@ impl DownloadView {
             });
             group.append(&button);
         }
-        let remove = gtk::Button::with_label(&self.app.tr("删除下载"));
+        let remove =
+            gtk::Button::with_label(&self.app.tr(if pending { "重试" } else { "删除下载" }));
         remove.set_halign(gtk::Align::Start);
         let key = (row.source.clone(), row.work_id.clone());
         if row.media == "comic" && !row.chapters.is_empty() {
@@ -251,7 +257,14 @@ impl DownloadView {
         let parent = window.downgrade();
         remove.connect_clicked(move |_| {
             if let Some(w) = parent.upgrade() {
-                confirm_delete(&w, app.clone(), key.clone(), title.clone(), invalid);
+                confirm_delete(
+                    &w,
+                    app.clone(),
+                    key.clone(),
+                    title.clone(),
+                    invalid,
+                    pending,
+                );
             }
         });
         group.append(&remove);
