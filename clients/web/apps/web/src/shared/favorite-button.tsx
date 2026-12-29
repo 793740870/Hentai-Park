@@ -69,7 +69,7 @@ export function FavoriteButton({ work, navigate, className, disabled }: {
   }
 
   return <>
-    <button ref={trigger} type="button" className={className} aria-pressed={favorite}
+    <button ref={trigger} type="button" className={className} aria-pressed={favorite} title={t(favorite ? '已收藏' : '收藏作品')}
       disabled={disabled || busy || !shared.collectionsReady} onClick={() => void change()}>
       <span className="mobile-browse-only"><NavigationIcon name="favorite" /></span>
       <span className="browse-action-label">{t(favorite ? '已收藏' : '收藏作品')}</span>

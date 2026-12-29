@@ -31,7 +31,8 @@ export function WorkHeading({ source, title, subtitle, children }: { source: str
       </div>
       {children}
       <dialog ref={dialog} className="work-title-dialog" aria-label={title}>
-        <p>{full}</p>
+        <h2>{title}</h2>
+        {subtitle && subtitle !== title && <p className="muted">{subtitle}</p>}
         <form method="dialog"><button className="chip">{t('关闭')}</button></form>
       </dialog>
     </div>
