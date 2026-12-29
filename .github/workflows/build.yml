@@ -18,7 +18,7 @@ jobs:
       matrix: ${{ fromJSON(inputs.matrix) }}
     runs-on: ${{ matrix.os }}
     environment: ${{ inputs.release && 'release' || 'build' }}
-    timeout-minutes: 55
+    timeout-minutes: ${{ matrix.platform == 'apple' && 90 || 55 }}
     defaults:
       run: {shell: bash}
     steps:
