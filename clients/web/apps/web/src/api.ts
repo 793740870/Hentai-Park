@@ -491,6 +491,7 @@ export function requestErrorMessage(code?: string, reason?: unknown) {
     case 'UNAUTHORIZED':
       return t('请登录后重试。');
     case 'VERIFICATION_REQUIRED':
+      return t('站点验证暂未完成');
     case 'CLOUDFLARE':
       return t('请完成站点验证后重试。');
     case 'VERIFICATION_EXPIRED':
@@ -612,7 +613,11 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     }
     // 反向代理可能只返回 HTML。保留 HTTP 状态，站点自己提供的错误码优先。
     const code = shape?.code ?? (search ? ([408, 504].includes(response.status) ? 'TIMEOUT' : 'HTTP') : undefined);
-    throw new ApiError(requestErrorMessage(code, (shape?.details as {reason?: unknown} | undefined)?.reason), response.status, {
+    const info = shape?.details as {reason?: unknown; verificationRetry?: boolean} | undefined;
+    const message = info?.verificationRetry
+      ? t('验证后重新读取时，原站再次要求验证。')
+      : requestErrorMessage(code, info?.reason);
+    throw new ApiError(message, response.status, {
       ...shape,
       code,
       ...(search && !shape?.code ? { details: { status: response.status } } : {}),

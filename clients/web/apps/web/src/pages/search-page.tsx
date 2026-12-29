@@ -491,7 +491,9 @@ function searchFailures(statuses: SearchStatus[]) {
     const code = diagnosticCode(status.code, 'UNKNOWN');
     const details = toPluginError({ code, details: status.details }).details;
     const reason = details?.reason;
-    const message = code === 'UNKNOWN' ? t('未知错误') : requestErrorMessage(code, reason);
+    const message = (status.details as { verificationRetry?: boolean } | undefined)?.verificationRetry
+      ? t('验证后重新读取时，原站再次要求验证。')
+      : code === 'UNKNOWN' ? t('未知错误') : requestErrorMessage(code, reason);
     const label = [code, reason !== code && reason, details?.status].filter(Boolean).join(' · ');
     const errors = failures.get(status.source) ?? new Set<string>();
     errors.add(message + ' (' + label + ')');

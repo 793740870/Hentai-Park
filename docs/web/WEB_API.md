@@ -241,7 +241,8 @@ legacy参数仅在source-runtime单一适配器转换：metadataDetail接收(id,
 - 公开搜索、列表和详情遇到可处理的验证时，错误或搜索结果的单站状态携带 `details.verificationId`。混合搜索或单站多关键词全部失败时仍按首个错误返回 HTTP 状态，验证入口位于 `error.details.sources` 对应项中。验证标识仅在内存中保留，绑定当前实例会话、站点、插件版本和失败地址，最长有效 15 分钟。客户端不能提交目标 URL。标识失效返回 `409 VERIFICATION_EXPIRED`，需重新读取。站点管理可不带标识打开首页。
 - 搜索验证成功后，以失败项的站点为 `source`、`details.retryCursor` 为 `cursor`，保留原关键词列表、站点选择、筛选和页大小，向 `POST /search` 请求一次。服务端只读取本次验证对应的关键词和上游页。再次遇到验证时沿用该位置。成功响应只含此次恢复的结果，`page.nextCursor` 供原查询继续分页，包含其他站点与关键词尚未展示的结果。没有可用重读游标时不签发搜索验证标识。
 - 验证窗口打开后最长可操作 15 分钟。搜索专用重读游标、触发验证的站点列表和音声目录游标从出现验证起保留 30 分钟，以覆盖等待和操作时间。普通分页游标的有效期不变。
-- 人工验证复用 `/source-logins/:id` 的 `frame`、`status`、`control`、`complete` 和 DELETE。拖动使用 `fromX/fromY`、`toX/toY`。完成时检查主文档、站点声明的就绪条件和 Cookie，成功返回 `verification: "completed"`，发送 `account.updated` 事件并标明 `operation: "sources.verify-browser"`。原读取由发起页面恢复一次。取消不导入会话。
+- 人工验证复用 `/source-logins/:id` 的 `frame`、`status`、`control`、`complete` 和 DELETE。`status` 只返回原站来源，`verificationState` 可为 `loading`、`challenge`、`pending`、`ready`、`blocked`、`denied`、`limited`、`login` 或 `failed`。`readyToComplete` 是当前观察结果，提交时仍须重新检查。前端按顺序发送 `down`、`move`、`up` 和画面坐标 `x`、`y`，兼容原有的 `click` 和 `drag`。
+- 完成时检查主文档、站点声明的就绪条件和 Cookie，成功返回 `verification: "completed"`，发送 `account.updated` 事件并标明 `operation: "sources.verify-browser"`。原读取由发起页面恢复一次。重读再次遇到验证时，新的验证入口可带有 `details.verificationRetry: true`。取消不导入会话。
 - GET/PATCH /sources/:key/settings 为实际Host设置，PATCH带settings、version、requestKey。GET /sources/:key/account、POST logout/managed；managed必须confirmed。网页登录使用login-browser及source-logins下的frame/control/complete/DELETE，只导入声明的Cookie和localStorage键。
 - `GET /sources/:source/favorite-folders` 读取原站收藏夹，`GET /sources/:source/favorites` 接收 `folder`、`page` 和 `cursor`，返回原站作品页。需要对应的站点能力和登录会话。
 - `GET /works/:source/:workId/danmaku?episodeId=…` 读取分集的只读时间轴弹幕。仅在用户开启时请求，不用于直播。

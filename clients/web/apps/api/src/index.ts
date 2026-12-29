@@ -24,7 +24,7 @@ import {SourcePackages} from './source-packages.js';
 import {registerSourceManagementRoutes} from './source-management.js';
 import {registerDataRoutes,markContentRead,subscriptionUnread} from './data-service.js';
 import {dirname,join} from 'node:path';
-import {HostError, browserProgress, type BrowserStage} from '@hentai-park/source-host';
+import {HostError, browserProgress, verificationPage, verificationReads, type VerificationPage, type BrowserStage} from '@hentai-park/source-host';
 import {isSourceKey,toPluginError} from '@hentai-park/source-contract';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createHash, randomUUID } from 'node:crypto';
@@ -222,10 +222,14 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
     });
     app.addHook('onSend', async (request, reply, payload) => {reply.header('cross-origin-resource-policy','same-origin').header('x-content-type-options','nosniff').header('referrer-policy','no-referrer').header('x-frame-options','DENY').header('x-request-id',request.id);return payload;});
     // 缓存的搜索结果可能由另一个会话读取，验证标识必须在发送响应时按接收方生成。
+    const verificationDetails = (item: object, verificationId: string) => {
+      const retried = verificationPage in item && (item[verificationPage] as VerificationPage).retried;
+      return { verificationId, ...(retried ? { verificationRetry: true } : {}) };
+    };
     const searchStatuses = (rows: Row[], request: FastifyRequest) => rows.map(row => {
       if (row.status !== 'error' || !logins) return row;
       const verificationId = logins.offer(row, sessions.id(request));
-      return verificationId ? { ...row, details: { ...(row.details as Row), verificationId } } : row;
+      return verificationId ? { ...row, details: { ...(row.details as Row), ...verificationDetails(row, verificationId) } } : row;
     });
     app.setErrorHandler((error:Error&{failedSources?:Row[];statusCode?:number;code?:string;publicError?:boolean;retryable?:boolean;causeCategory?:string;details?:unknown},request,reply)=>{
       const publicInfo=error as {statusCode?:number;retryable?:boolean;causeCategory?:string;details?:unknown};const sqliteConflict=/UNIQUE constraint failed|constraint failed/i.test(error.message),mapped=toPluginError(error),host=error instanceof HostError;
@@ -249,7 +253,7 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
           (search || route === '/api/v1/works' || route === '/api/v1/works/:source/:workId' ||
            route === '/api/v1/works/:source/:workId/chapters')) {
         const verificationId = logins.offer(error, sessions.id(request));
-        if (verificationId) details = { ...(details as Row), verificationId };
+        if (verificationId) details = { ...(details as Row), ...verificationDetails(error, verificationId) };
       }
       const sourceFailure = host || lowLevel || publicInfo.causeCategory === 'source' || publicInfo.causeCategory === 'network';
       if(status>=500 || (sourceFailure && code!=='CANCELLED')){
@@ -271,6 +275,13 @@ export function buildApp(db = new AppDatabase(), media = new MediaProxy(), optio
         // Progress is ephemeral, scoped to this authenticated session and request.
         // The browser only receives a stage enum, never the verification target.
         const steps = new Map<string, Map<string, BrowserStage>>();
+        router.addHook('preHandler', (request, _reply, done) => {
+            const route = request.routeOptions.url;
+            if (!logins || !route || !['/api/v1/search', '/api/v1/works', '/api/v1/works/:source/:workId',
+              '/api/v1/works/:source/:workId/chapters'].includes(route)) return done();
+            const owner = sessions.id(request);
+            verificationReads.run(key => logins?.resume(owner, key), done);
+        });
         router.addHook('preHandler', (request, reply, done) => {
             const id = request.headers['x-request-id'];
             if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id) ||
