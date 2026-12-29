@@ -1596,13 +1596,15 @@ export class SourceHost {
   async rollback(source: string) {
     const previous = this.registry.previous(source);
     if (!previous) throw new HostError('CONFIG', 'no previous plugin version');
-    return this.install(
-      source,
-      previous.packagePath,
-      previous.manifest,
-      sha256(await readFile(previous.packagePath)),
-      previous.origin,
-    );
+    // Match the SDK's projection for older select declarations. Installation still
+    // checks the registered digest and compares the entire inspected manifest.
+    const manifest = structuredClone(previous.manifest);
+    for (const setting of manifest.settings ?? []) {
+      if (setting.type === 'select' && setting.values === undefined && Array.isArray(setting.options)) {
+        setting.values = setting.options;
+      }
+    }
+    return this.install(source, previous.packagePath, manifest, previous.sha256, previous.origin);
   }
 
   async setEnabled(source: string, enabled: boolean) {

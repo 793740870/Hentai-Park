@@ -62,6 +62,11 @@ export class ApiError extends Error {
   }
 }
 
+export function expiredCursor(error: unknown) {
+  return error instanceof ApiError && error.status === 400 && error.code === 'BAD_REQUEST' &&
+    (error.details as {reason?: string} | undefined)?.reason === 'CURSOR_EXPIRED';
+}
+
 export type Session = {
   sessionId: string;
   mode: 'local' | 'server';
@@ -77,6 +82,7 @@ export type SearchSuggestion = { keyword: string; label: string; subtitle?: stri
 export type SuggestionSelection = { sources?: string; category?: string; aggregate?: 'true' };
 
 export type Source = {
+  bundledUpdate?: boolean;
   homeScope?: string;
   source: string;
   enabled: boolean;
@@ -460,7 +466,9 @@ export function getCsrfToken(): string {
   return csrfToken;
 }
 
-export function requestErrorMessage(code?: string) {
+export function requestErrorMessage(code?: string, reason?: unknown) {
+  if (code === 'NETWORK' && reason === 'TLS_CERTIFICATE') return t('站点的 TLS 证书未通过验证，连接已停止。');
+  if (code === 'BLOCKED' && reason === 'FIREWALL_BLOCKED') return t('站点防火墙拒绝了当前网络的访问。');
   switch (code) {
     case 'NETWORK':
       return t('连接失败，请稍后重试。');
@@ -604,7 +612,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     }
     // 反向代理可能只返回 HTML。保留 HTTP 状态，站点自己提供的错误码优先。
     const code = shape?.code ?? (search ? ([408, 504].includes(response.status) ? 'TIMEOUT' : 'HTTP') : undefined);
-    throw new ApiError(requestErrorMessage(code), response.status, {
+    throw new ApiError(requestErrorMessage(code, (shape?.details as {reason?: unknown} | undefined)?.reason), response.status, {
       ...shape,
       code,
       ...(search && !shape?.code ? { details: { status: response.status } } : {}),
@@ -894,6 +902,8 @@ export const api = {
         values: Array<{ value: string | number | boolean; label: string }>;
       }>;
     }>('/api/v1/sources/' + enc(source) + '/rankings/' + enc(board) + '/options', { signal }),
+  workCover: (source: string, workId: string, signal?: AbortSignal) =>
+    request<MediaTokenRequest>('/api/v1/works/' + enc(source) + '/' + enc(workId) + '/cover', { signal }),
   work: (source: string, workId: string, signal?: AbortSignal) =>
     request<ApiWork>('/api/v1/works/' + enc(source) + '/' + enc(workId), { signal }),
   shortVideoSummary: (source: string, workId: string, signal?: AbortSignal) =>

@@ -10,6 +10,8 @@ Web 宿主遵循共享插件协议。`feed` 是合法分类；插件可同时实
 
 API经SourceCatalog/SourceOperations调用SourceHost；source-runner为独立受限Node进程，插件和共享SDK在QuickJS WASM执行。JSON-RPC不注入Node、宿主函数、文件系统、进程或原生网络对象；保留内存、栈、超时、Node permission、请求取消、池上限、空闲回收、崩溃与进程退出释放。可信安装校验SHA、版本、实际inspect manifest，使用不可变包和事务日志恢复/回滚。
 
+启动时 `bootstrapBundled` 只负责首次注册。随后 `SourceOperations.upgradeBundled` 逐个检查已有包。只有没有独立安装来源、候选版本严格高于当前版本、没有新增权限且上一个版本不高于当前版本的包才自动升级。安装沿用原来的摘要、清单、兼容性验证和事务，保留停用状态。主动回滚后，可在站点管理中手动审阅再更新。回滚按已登记的 SHA-256 校验脚本，按共享 SDK 的规则补全旧选择项的 `values`，再完整比较清单。
+
 执行截止由宿主为每个RPC签入deadlineAt，并与宿主取消定时器使用同一预算（上限300秒）；runner校验该字段，执行与pending jobs使用最早在途请求截止，不按任意1秒片段截断合法解析。冷启动通过 `bootstrapBundled` 基于可信 `source-index.json` SHA-256 校验一次性注册内置插件，避免百余次子进程派生。QuickJS 运行时配置 256MiB 堆和 2MiB 栈上限，通过宿主 ICU 桥接完整支持 `TextDecoder` 多字符集（UTF-8、GBK、GB18030、Big5、Shift_JIS、EUC-JP 等）、原生 `atob`/`btoa` 及 `crypto.getRandomValues`/`randomUUID`，并使用安全的参数句柄传递替代字符串拼接 `evalCode`。引擎实际中断事实一旦触发即锁存并回收进程，返回可重试TIMEOUT，不能被SDK捕获后变为PARSE；取消请求通过 `abortInvocation` 即时释放槽位。
 
 网络权限分开处理：
