@@ -836,6 +836,8 @@
 .work-menu-tags > span { overflow-wrap:anywhere; }
 .work-menu-main { display:flex; align-items:stretch; flex-wrap:wrap; gap:10px; margin-block:18px 12px; }
 .work-menu-main > :is(a,button) { flex:1 1 max-content; max-width:100%; min-height:46px; text-align:center; }
+.work-menu-main > .favorite-button-slot { display:flex; flex:1 1 max-content; max-width:100%; }
+.work-menu-main > .favorite-button-slot > button { width:100%; min-height:46px; text-align:center; }
 .work-menu-links { display:grid; }
 .work-menu-links:empty { display:none; }
 .app-shell .work-menu-links > .chip,

@@ -63,6 +63,8 @@ export const WorkCard = memo(function WorkCard({
   const progressState = useProgress(!isLive && incognito !== true ? identity : undefined);
   const categories = collection?.categoryIds ?? [];
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [favoriteSlot, setFavoriteSlot] = useState<HTMLSpanElement | null>(null);
+  const [categoryOpenRequest, setCategoryOpenRequest] = useState(0);
   const menuButton = useRef<HTMLButtonElement>(null);
   const closeMenu = () => {
     setSheetOpen(false);
@@ -265,9 +267,7 @@ export const WorkCard = memo(function WorkCard({
               >
                 {t('打开作品')}
               </a>
-              {!work.capabilities.metadataOnly ? (
-                <FavoriteButton key={identity} work={work} className="secondary-link" navigate={navigate} />
-              ) : null}
+              {!work.capabilities.metadataOnly ? <span className="favorite-button-slot" ref={setFavoriteSlot} /> : null}
             </div>
             <div className="work-menu-links">
               {!work.capabilities.metadataOnly && !compact ? (
@@ -301,11 +301,38 @@ export const WorkCard = memo(function WorkCard({
               ) : null}
             </div>
             {!work.capabilities.metadataOnly && (!compact || collection?.favorite) ? (
-              <CategoryEditor source={work.source} workId={work.workId} title={work.title} />
+              <div className="collection-editor">
+                <button type="button" className="chip" onClick={() => {
+                  setSheetOpen(false);
+                  setCategoryOpenRequest((value) => value + 1);
+                }}>{t('编辑收藏分类')}</button>
+              </div>
             ) : null}
             <HistoryCardActions work={work} />
           </div>
         </AdaptiveSheet>
+      ) : null}
+      {!work.capabilities.metadataOnly ? (
+        <FavoriteButton
+          key={identity}
+          work={work}
+          className="secondary-link"
+          navigate={navigate}
+          portalTarget={favoriteSlot}
+          onBeforeOpenModal={() => setSheetOpen(false)}
+        />
+      ) : null}
+      {categoryOpenRequest > 0 ? (
+        <CategoryEditor
+          source={work.source}
+          workId={work.workId}
+          title={work.title}
+          openRequest={categoryOpenRequest}
+          onFinish={() => {
+            setCategoryOpenRequest(0);
+            requestAnimationFrame(() => menuButton.current?.focus({ preventScroll: true }));
+          }}
+        />
       ) : null}
     </article>
   );

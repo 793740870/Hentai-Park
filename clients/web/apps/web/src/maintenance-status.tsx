@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { request } from './api.js';
+import { AppNavigate, navigateClick } from './app/app-context.js';
 import { t } from './i18n.js';
 
 type Task = {
@@ -9,6 +10,7 @@ type Task = {
 };
 
 export function MaintenanceStatus() {
+  const navigate = useContext(AppNavigate);
   const [value, setValue] = useState<Partial<Record<'backup' | 'library' | 'sources', Task>>>();
   const [error, setError] = useState('');
   const [files, setFiles] = useState<string[]>([]);
@@ -25,9 +27,10 @@ export function MaintenanceStatus() {
       <strong>{t(key === 'backup' ? '备份' : key === 'library' ? '收藏更新' : '站点更新')}</strong>
       <span>{t(item.status === 'completed' ? '已完成' : '失败')}</span>
       {item.at && Number.isFinite(date.valueOf()) && <time dateTime={item.at}>{date.toLocaleString()}</time>}
-      {item.result?.updates?.map(({ entry }) =>
-        <a key={entry.key} href={'/source/' + encodeURIComponent(entry.key)}>{entry.key} · {entry.version}</a>
-      )}
+      {item.result?.updates?.map(({ entry }) => {
+        const href = '/source/' + encodeURIComponent(entry.key);
+        return <a key={entry.key} href={href} onClick={event => navigateClick(event, navigate, href)}>{entry.key} · {entry.version}</a>;
+      })}
     </li>];
   });
   return <details>
