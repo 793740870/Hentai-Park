@@ -2,58 +2,56 @@
 
 ### 新功能
 
-- 聚合搜索可按站点语言自动补充译词，同时保留原词。此选项默认关闭，无痕模式下暂停自动翻译。
-- 发现页可开启“优先最新”。有最新列表的站点会优先展示新作品，其他站点保留原来的入口。
-- 支持原站收藏的站点可在书架切换查看本地收藏和原站收藏。部分点播视频可显示原站弹幕。
-- 网络设置新增自定义 DoH。Windows 需重启应用后生效，Web 管理员可通过 WEB_DOH_URL 配置。
+- Web 启动时可自动更新随镜像提供的内置插件。需要新增权限的更新会留待审阅，手动回滚的版本和自行安装的插件会保留。
+- Apple 端的酒馆会话会自动保存输入中的草稿。无痕模式和临时会话不保存草稿。
 
 ### 改进
 
-- 聚合搜索优先显示精确匹配的作品，再显示标题或标签包含关键词的作品。已隐藏的结果不参与排序。
-- Android 首页预览会沿用对应频道保存的筛选条件，支持记住日期范围和部分目录多选项。
-- Apple 端可从直播详情封面直接播放。Android 横屏打开部分旧版网页游戏时，画面会按屏幕大小缩放。
-- Android 和 Apple 端导入 Cookie 后会显示导入状态，格式错误和保存失败分别提示。
+- 收藏操作更清楚地区分本地书架和原站账号。向原站提交收藏、点赞或评分前，可核对站点、作品和当前账号。
+- Android 改进了窄屏和大字体下的导航、书架与下载页面。Apple 端优化了分栏浏览、图片预览和视频播放控制。
+- Windows 和 Linux 改进了音视频定位、续播和系统媒体控制。长时间播放、暂停和切换曲目时会保存进度。
+- Web 搜索栏在窄屏上更方便操作。列表会等封面接近屏幕时再申请加载，封面授权过期后可重新获取。
 
 ### 修复
 
-- 修复了 iPhone 和 iPad 在全屏、画中画与页面内播放之间切换时可能丢失画面的问题。
-- 修复了 Android 小说阅读时段落间距过大和复制时换行异常的问题。翻译失败时会区分限额和保存错误。
-- 视频下载续传时，同一线路仅更新播放列表签名或过期时间后，仍可复用校验通过的分片。
+- 跨站迁移进度时，只匹配两站都能唯一确定的完整章节标题，避免混淆同章的上、下篇。目录不完整或有进度无法匹配时会保留原收藏。
+- 修复了反复导入备份可能导致较新进度回退、第一页阅读状态丢失或部分章节进度遗漏的问题。
+- 修复了下载过程中追加的章节可能被跳过、暂停的任务被误报为存储错误，以及 Web 重新下载章节后无法再次删除的问题。
+- 修复了 Web 部分视频拖动进度后播放异常的问题，粘贴站点 Cookie 时也能识别末尾或连续出现的分号。
+- 修复了 Android 7 阅读器的兼容性问题，以及音声进度保存失败后可能无法重试的问题。
 
 ### 插件更新
 
-- 每日大赛 0.0.18 适配新版发布页的轮换线路。MissAV 0.0.19 改进登录状态识别。
-- Hanime1 0.0.16 改进标签、日期和时长筛选。Iwara 0.0.9 更新列表、分级筛选和预览图。
-- 91短剧 0.0.15、黄豆短剧 0.0.15 和黄果短剧 0.0.18 改进了线路切换。
-- CamwhoresBay 亚洲录播 0.0.7、Eporner 0.0.14、Pornhub 0.0.19、Rule34Video 0.0.15、XVideos 0.0.15 和 PornPics 0.0.15 增加了榜单或排序选项。
-- EroASMR 0.0.6 新增百强榜，色文网 0.0.14 和 Gamcore 0.0.5 增加了排序选项，itch.io 0.0.6 新增 HTML5 游戏目录。
+- 绅士漫画 0.0.12 修复了部分章节图片无法加载的问题。每日大赛 0.0.20 改进了线路切换和页面重试。
+- E-Hentai 0.0.29 和 Gelbooru 0.0.14 更准确地提示临时访问限制和请求过于频繁的情况。
+- Hanime1 0.0.17 修正了月份筛选，JavDB 0.0.7 修复了评分与投票人数混在一起的问题。
+- Gamcore 0.0.6 在搜索受限时可改用标题查找。TubeSafari 0.0.13 改进了站点要求重新加载时的处理。
 
 ## English
 
 ### New
 
-- Aggregate search can add translated terms for each site's language while keeping your original query. This option is off by default and pauses in incognito mode.
-- Turn on Prefer latest in Discover to see new releases first on sites with a latest feed. Other sites keep their usual starting page.
-- Switch between local and site favorites on the bookshelf where supported. Some on-demand videos can now show timed comments from the site.
-- Network settings now accept a custom DNS over HTTPS endpoint. Restart the app on Windows to apply it. Web administrators can set WEB_DOH_URL.
+- Web can now update bundled plugins at startup. Updates that need new permissions wait for review. Manually rolled-back versions and independently installed plugins stay in place.
+- Tavern chats on Apple devices save drafts as you type. Incognito and temporary sessions keep drafts out of storage.
 
 ### Improvements
 
-- Aggregate search lists exact matches first, followed by titles and tags containing your keywords. Hidden items no longer affect the order.
-- Android home previews use the filters saved for each feed, including date ranges and selections from supported multi-select directories.
-- On Apple devices, tap a live stream's cover to start playback. On Android, older web games with a fixed layout now fit the screen better in landscape.
-- Android and Apple devices now show when cookies have been imported and distinguish invalid input from a failed save.
+- Favorite actions distinguish your local library from your account on the site. Check the site, work and current account before submitting a favorite, like or rating.
+- Android navigation, library and download screens work better on narrow displays and with large text. Apple devices get improved split views, image previews and video controls.
+- Windows and Linux improve seeking, resume playback and system media controls. Progress is saved during long sessions, on pause and when switching tracks.
+- Web search is easier to use on narrow screens. Lists wait until covers approach the screen to request access and can renew expired access.
 
 ### Fixes
 
-- Fixed video disappearing when switching between full screen, picture in picture and inline playback on iPhone and iPad.
-- Fixed excessive paragraph spacing and incorrect line breaks in copied text in the Android novel reader. Translation errors now distinguish quota limits from save failures.
-- Video downloads can reuse verified segments when only the playlist signature or expiry changes on the same stream.
+- Moving progress between sites now requires a unique full chapter title on both sites, keeping chapters with the same number but different parts separate. The original favorite stays in place if the chapter list is incomplete or any progress cannot be matched.
+- Fixed cases where importing a backup repeatedly could overwrite newer progress, lose reading status on the first page or skip progress for some chapters.
+- Fixed downloads skipping chapters added mid-download and reporting paused tasks as storage errors. On Web, chapters can be deleted again after downloading them a second time.
+- Fixed playback after seeking in some Web videos. Web also accepts pasted site cookies with trailing or consecutive semicolons.
+- Fixed a reader compatibility issue on Android 7 and a problem that could prevent the Android audio player from retrying a failed progress save.
 
 ### Plugin updates
 
-- MRDS 0.0.18 recognizes rotating addresses on the new directory page. MissAV 0.0.19 improves sign-in detection.
-- Hanime1 0.0.16 improves tag, date and duration filters. Iwara 0.0.9 updates feeds, content rating filters and preview images.
-- 91 Drama 0.0.15, Huangdou 0.0.15 and Huangguo 0.0.18 improve switching between servers.
-- CamwhoresBay Asian Recordings 0.0.7, Eporner 0.0.14, Pornhub 0.0.19, Rule34Video 0.0.15, XVideos 0.0.15 and PornPics 0.0.15 add rankings or sorting options.
-- EroASMR 0.0.6 adds a top 100 list. Book18 0.0.14 and Gamcore 0.0.5 add sorting options. itch.io 0.0.6 adds an HTML5 game directory.
+- WNACG 0.0.12 fixes missing images in some chapters. MRDS 0.0.20 improves server switching and page retries.
+- E-Hentai 0.0.29 and Gelbooru 0.0.14 give clearer messages for temporary access restrictions and rate limits.
+- Hanime1 0.0.17 corrects the month filter. JavDB 0.0.7 separates ratings from vote counts.
+- Gamcore 0.0.6 can search by title when site search is restricted. TubeSafari 0.0.13 improves handling of pages that require a reload.
