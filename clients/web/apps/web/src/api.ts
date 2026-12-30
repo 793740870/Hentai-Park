@@ -108,6 +108,9 @@ export type WorkReaderMode = { mode: ComicReaderMode | null; version: number };
 export type ApiWork = {
   source: string;
   workId: string;
+  characterCount?: number;
+  interactionAvailable?: boolean;
+  relatedAvailable?: boolean;
   blocked?: boolean;
   previewOnly?: boolean;
   previewBlocked?: boolean;
@@ -354,6 +357,7 @@ export type DomainEvent = Omit<Partial<ModelDomainEvent<Record<string, unknown>>
   eventType: EventType | 'sync.required' | 'download.telemetry';
 };
 export type HistoryEntry = {
+  interactionAvailable?: boolean;
   nodeType?: VoiceNodeType | null;
   source: string;
   workId: string;

@@ -46,6 +46,8 @@ Al iniciar sesión manualmente en PicACG (哔咔漫画), la aplicación conserva
 | Recursos de juegos | KUN Galgame · GalgameX · 次元茶馆 · Juegos Shuishi |
 | Juegos en línea | itch.io · Gamcore |
 
+Abre Pixiv en Comunidades de creadores y elige Novelas, o selecciona Novelas en el filtro Tipo de obra. Web también admite enlaces a novelas individuales de Pixiv. Los favoritos y el progreso se guardan por obra. En la ficha puedes abrir la entrega anterior o siguiente si está disponible. El lector muestra texto sin formato. Consulta las ilustraciones en el original. Se aplican la misma sesión y los permisos de Pixiv.
+
 Rule34Video muestra primero los vídeos mejor valorados. También puedes ver los más recientes, los más populares o explorar por categoría.
 
 CamwhoresBay incluye novedades, más vistos, mejor valorados, categorías, etiquetas y listas. Los rankings abarcan hoy, esta semana, este mes o todo el historial.

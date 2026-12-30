@@ -298,6 +298,10 @@ function SourceFilterFields({
   );
   const [dimension, setDimension] = useState(initialDimension);
   const effectiveValues = Object.fromEntries(declarations.map((item) => [item.key, filters[item.key] ?? item.default]));
+  // 混合站点的纯文本栏目和搜索选项可以单独关闭相册，不影响其他作品。
+  const albumAvailable = (!browse || selectedFeed?.albumAvailable !== false) &&
+    !declarations.some(item => item.values?.some(option =>
+      option.value === effectiveValues[item.key] && option.albumAvailable === false));
   const updateValue = (key: string, value: unknown) =>
     setFilters((current) => {
       const next = { ...current };
@@ -329,6 +333,8 @@ function SourceFilterFields({
     declarations.filter(item => isChoice(item) && !directory?.keys.has(item.key)), effectiveValues, allowedKeyword,
   );
   const [keywordFocused, setKeywordFocused] = useState(false);
+  const resolving = useRef<AbortController | null>(null);
+  useEffect(() => () => resolving.current?.abort(), [source, query]);
   const caps = (manifest.capabilities ?? {}) as Record<string, unknown>;
   const { suggestions } = useSearchSuggestions({
     term: keywordFocused && caps.searchSuggestions === true ? eligibleKeyword : '',
@@ -432,13 +438,36 @@ function SourceFilterFields({
     }
   };
 
+  // 显式提交的站内单作品链接可直达，普通关键词、相册和筛选提交仍使用原搜索流程。
+  const submitForm = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (composing || !canSubmit) return;
+    resolving.current?.abort();
+    const album = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'album';
+    const input = query.trim();
+    if (!browse && !results && !album && caps.resolveContentLink && /^https:\/\/\S+$/.test(input)) {
+      const controller = new AbortController();
+      resolving.current = controller;
+      try {
+        const { items } = await api.resolveSearch(input, source, controller.signal);
+        if (controller.signal.aborted) return;
+        const target = items.length === 1 ? items[0] : undefined;
+        if (target?.type === 'work' && target.href?.startsWith('/work/')) {
+          navigate(target.href);
+          return;
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) showToast(errorMessage(error), 'warning');
+        return;
+      }
+    }
+    submit(query, undefined, album);
+  };
+
   return (
     <form className="source-search-form"
       aria-label={browse ? t('目录筛选与排序') : t('站内搜索与筛选')}
-      onSubmit={event => {
-        event.preventDefault();
-        submit(query, undefined, (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value') === 'album');
-      }}
+      onSubmit={submitForm}
     >
       {browse || results ? null : (
         <div className="site-keyword"
@@ -617,7 +646,7 @@ function SourceFilterFields({
             {t('重置筛选')}
           </button>
         ) : null}
-        {caps.album === true ? (
+        {caps.album === true && albumAvailable ? (
           <button className="chip" value="album" disabled={!canSubmit}>
             {t('浏览相册')}
           </button>
@@ -1338,7 +1367,7 @@ export function SourcePage({
                   {t('打开频道')}
                 </a>
               ) : null}
-              {capabilities.album === true ? (
+              {capabilities.album === true && currentTab?.albumAvailable !== false ? (
                 <a
                   className="secondary-link"
                   href={'/album/' + encodeURIComponent(source)}

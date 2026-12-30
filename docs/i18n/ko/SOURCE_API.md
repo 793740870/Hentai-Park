@@ -427,6 +427,8 @@ WorkItem의 모든 필드에 더해:
 
 ### 소설: `textChapter`
 
+Web에서는 혼합 소스가 기존 유형을 유지하면서 작품의 `mediaKind: 'novel'` 및 `textChapter`로 소설을 제공할 수 있습니다. 매체 간 작품 ID는 중복되지 않아야 합니다. 선택 항목 `characterCount`는 0 이상의 정수인 글자 수입니다. 작품에서 `interactionAvailable: false`로 원본 사이트 상호작용을, `relatedAvailable: false`로 원격 추천을 끌 수 있습니다. 정적 관련 그룹은 유지됩니다. 피드 또는 검색 필터 선택지에서 `albumAvailable: false`로 앨범을 끌 수 있습니다. 생략하면 소스 기능을 따릅니다.
+
 소설 플러그인은 `type: 'novel', category: 'novel'`을 선언하고, `textChapter`를 구현하면 `capabilities.textChapter: true`가 나옵니다. 목록과 상세에는 `mediaKind: 'novel'`과 `language: 'zh'` 또는 `'en'`을 지정합니다. 실제 표지가 없으면 `cover: ''`를 반환하며, 앱은 가짜 이미지를 요청하지 않고 글자 표지를 보여 줍니다.
 
 ```js

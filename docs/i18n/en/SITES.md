@@ -46,6 +46,8 @@ When you sign in to PicACG (哔咔漫画) manually, the app keeps a session toke
 | Game resources | KUN Galgame · GalgameX · 次元茶馆 · Shuishi Games |
 | Online games | itch.io · Gamcore |
 
+Open Pixiv under Creator communities and choose Novels, or select Novels in the Work type search filter. Web also accepts links to individual Pixiv novels. Save and resume each story separately. Return to its details to open the previous or next story when available. The reader shows plain text. Open the original for illustrations. The same Pixiv login and access rules apply.
+
 Rule34Video opens on the ratings chart. You can also browse the latest or most popular videos, or explore by category.
 
 CamwhoresBay offers latest, most viewed, top rated, categories, tags and playlists. Rankings cover today, this week, this month or all time.

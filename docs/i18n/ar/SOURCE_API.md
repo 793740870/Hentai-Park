@@ -429,6 +429,8 @@ async resolveGameResource(workId, resourceId, channelId) {}
 
 ### الروايات: `textChapter`
 
+في Web يمكن للمصدر المختلط الاحتفاظ بنوعه وتقديم الروايات عبر `mediaKind: 'novel'` و `textChapter`. يجب ألا تتكرر معرّفات الأعمال بين أنواع الوسائط. الحقل الاختياري `characterCount` عدد صحيح غير سالب يمثل عدد الأحرف. يعطّل `interactionAvailable: false` التفاعل مع الموقع ويعطّل `relatedAvailable: false` التوصيات البعيدة مع إبقاء المجموعات الثابتة. يمكن تعطيل الألبوم في قسم أو خيار بحث باستخدام `albumAvailable: false`. عند غياب هذه الحقول تُعتمد إمكانات المصدر.
+
 تعلن إضافات الروايات `type: 'novel', category: 'novel'`، وتنفيذ `textChapter` يُخرج `capabilities.textChapter: true`. تحدد القوائم والتفاصيل `mediaKind: 'novel'` و`language: 'zh'` أو `'en'`. بلا غلاف حقيقي أعد `cover: ''` فيعرض التطبيق غلافًا نصيًا بدل طلب صورة وهمية.
 
 ```js
