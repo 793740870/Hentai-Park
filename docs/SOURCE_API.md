@@ -521,7 +521,7 @@ return {
 
 ### 小说：`textChapter`
 
-Web 混合站点可在同一插件中保留原有类型，通过作品的 `mediaKind: 'novel'` 和 `textChapter` 提供小说。不同媒体的作品 ID 必须互不冲突。`characterCount` 是可选的非负整数字符数。作品可用 `interactionAvailable: false` 和 `relatedAvailable: false` 分别关闭原站互动和远程推荐，保留静态关联分组。栏目或搜索筛选值可用 `albumAvailable: false` 关闭相册。省略这些开关时沿用站点能力。
+Web、macOS、Linux 和 Windows 混合站点可在同一插件中保留原有类型，通过作品的 `mediaKind: 'novel'` 和 `textChapter` 提供小说。不同媒体的作品 ID 必须互不冲突。`characterCount` 是可选的非负整数字符数。作品可用 `interactionAvailable: false` 和 `relatedAvailable: false` 分别关闭原站互动和远程推荐，保留静态关联分组。栏目或搜索筛选值可用 `albumAvailable: false` 关闭相册。省略这些开关时沿用站点能力。
 
 小说插件声明 `type: 'novel', category: 'novel'`，实现 `textChapter` 后运行时导出 `capabilities.textChapter: true`。列表和详情填写 `mediaKind: 'novel'` 和 `language: 'zh'` 或 `'en'`。没有真实封面时返回 `cover: ''`，应用显示文字封面，不请求虚构图片。
 

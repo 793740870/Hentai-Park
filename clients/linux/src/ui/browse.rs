@@ -32,7 +32,7 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
         });
         let feeds = rows(&list.manifest["feeds"]);
         if feeds.len() > 1 {
-            let labels: Vec<_> = feeds.iter().map(|f| s.tr(&string(f, "label"))).collect();
+            let labels: Vec<_> = feeds.iter().map(|f| list.option_label(&string(f, "label"))).collect();
             let choices =
                 gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>());
             choices.set_enable_search(feeds.len() > 8);
@@ -107,19 +107,48 @@ fn bind_site_search(list: &Rc<Catalog>, search: &gtk::SearchEntry) {
     search.set_hexpand(true);
     search.set_placeholder_text(Some(&list.shell.tr("在此站点搜索")));
     let c = list.clone();
+    let pending = Scope::default();
+    let request = pending.clone();
     search.connect_activate(move |v| {
         let next = v.text().trim().to_string();
-        if next == *c.query.borrow() {
-            if !next.is_empty() {
-                c.reload();
-            }
+        request.cancel();
+        // 仅在提交时交给当前站点解析所属域名的链接，不把地址转发至其他源。
+        if !c.can_resolve_link(&next) {
+            c.submit_keyword(next);
             return;
         }
-        *c.query.borrow_mut() = next;
-        c.enter_feed();
+        let catalog = c.clone();
+        let field = v.downgrade();
+        read_scoped(
+            c.shell.clone(),
+            request.clone(),
+            string(&c.manifest, "key"),
+            BrowseMethod::ResolveContentLink,
+            json!([next]),
+            true,
+            move |result| {
+                if !field.upgrade().is_some_and(|entry| entry.is_mapped()) {
+                    return;
+                }
+                match result {
+                    Ok(target) if target["type"] == "work" => {
+                        let id = string(&target, "id");
+                        if id.is_empty() || id.len() > 8192 {
+                            catalog.shell.toast(&catalog.shell.tr("站点返回了无效结果"));
+                            return;
+                        }
+                        let item = json!({"id":id,"title":catalog.shell.tr("作品详情")});
+                        detail(catalog.shell.clone(), catalog.manifest.clone(), item);
+                    }
+                    Ok(_) => catalog.submit_keyword(next),
+                    Err(message) => catalog.shell.toast(&catalog.shell.tr(message)),
+                }
+            },
+        );
     });
     let c = list.clone();
     search.connect_changed(move |v| {
+        pending.cancel();
         if v.text().trim().is_empty() && !c.query.borrow().is_empty() {
             c.query.borrow_mut().clear();
             c.enter_feed();
@@ -360,6 +389,8 @@ struct Catalog {
     controls: gtk::Box,
     filter_button: gtk::Button,
     directory_button: gtk::Button,
+    album_button: glib::WeakRef<gtk::Button>,
+    option_copy: park_domain::LocalizedCopy,
     lookup: glib::WeakRef<gtk::SearchEntry>,
     context: gtk::Label,
     empty_hint: gtk::Box,
@@ -396,6 +427,7 @@ impl Catalog {
         explicit_search: bool,
     ) -> Rc<Self> {
         Rc::new(Self {
+            option_copy: park_domain::LocalizedCopy::new(&shell.app.locale(), m["i18n"].clone()),
             shell,
             page,
             list_layout: Cell::new(list_layout(&m)),
@@ -405,6 +437,7 @@ impl Catalog {
             controls: row(6),
             filter_button: gtk::Button::new(),
             directory_button: gtk::Button::new(),
+            album_button: glib::WeakRef::new(),
             lookup: glib::WeakRef::new(),
             context: dim_label(""),
             empty_hint: column(6),
@@ -431,6 +464,42 @@ impl Catalog {
 
     fn searching(&self) -> bool {
         self.explicit_search || !self.query.borrow().is_empty()
+    }
+
+    // 静态筛选词优先采用插件翻译，动态内容保留原文。
+    fn option_label(&self, key: &str) -> String {
+        self.option_copy.text(key, &Default::default())
+    }
+
+    fn submit_keyword(self: &Rc<Self>, next: String) {
+        if next != *self.query.borrow() {
+            *self.query.borrow_mut() = next;
+            self.enter_feed();
+        } else if !next.is_empty() {
+            self.reload();
+        }
+    }
+
+    fn can_resolve_link(&self, input: &str) -> bool {
+        if self.manifest["capabilities"]["resolveContentLink"] != true
+            || !input.starts_with("https://")
+            || input.contains(char::is_whitespace)
+        {
+            return false;
+        }
+        let Ok(url) = url::Url::parse(input) else {
+            return false;
+        };
+        let Some(host) = url.domain() else {
+            return false;
+        };
+        url.username().is_empty()
+            && url.password().is_none()
+            && url.port().is_none()
+            && rows(&self.manifest["domains"])
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|domain| host == domain || host.ends_with(&format!(".{domain}")))
     }
 
     fn channel(&self) -> &Value {
@@ -460,6 +529,15 @@ impl Catalog {
         }
         let f = self.filters.borrow();
         let remote = self.options.borrow();
+        if let Some(album) = self.album_button.upgrade() {
+            let disabled = self.fields().iter().any(|field| {
+                let value = remote.get(string(field, "key")).unwrap_or(&field["default"]);
+                rows(&field["values"]).iter().any(|choice| {
+                    choice["albumAvailable"] == false && choice["value"] == *value
+                })
+            });
+            album.set_visible(self.channel()["albumAvailable"] != false && !disabled);
+        }
         let count = usize::from(f.show_blocked)
             + usize::from(f.hide_previews)
             + usize::from(!f.form.is_empty())
@@ -1683,6 +1761,9 @@ fn render_detail(
         text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         text.set_selectable(true);
         info.append(&text);
+    }
+    if let Some(count) = item["characterCount"].as_u64() {
+        info.append(&dim_label(&format!("{} · {count}", shell.tr("字数"))));
     }
     info.append(&dim_label(&string(&m, "name")));
     header.append(&info);

@@ -381,12 +381,13 @@ public sealed partial class SourceManager
     }
 
     public async Task<(string Kind, string Source, string Target)> ResolveContentLinkAsync(
-        string sourceKey, string address, CancellationToken token, ReviewSitePage? review)
+        string sourceKey, string address, CancellationToken token, ReviewSitePage? review, bool currentSiteOnly = false)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var link) || link.Scheme is not ("http" or "https") || link.UserInfo.Length != 0)
             throw new SourceError("CONFIG", "无法打开原站");
 
-        var sources = AllSources.Where(s => s.Enabled).OrderByDescending(s => s.Key == sourceKey);
+        var sources = AllSources.Where(s => s.Enabled && (!currentSiteOnly || s.Key == sourceKey))
+            .OrderByDescending(s => s.Key == sourceKey);
         foreach (var record in sources)
         {
             // 列表索引仅含启动摘要，当前详情已加载的实际插件才声明作者路由和域名。
@@ -399,19 +400,20 @@ public sealed partial class SourceManager
             if (manifest.Capabilities.ResolveContentLink)
             {
                 var result = await InvokeRawAsync(record, "resolveContentLink", [address], token, review: review) as JsonObject;
-                if (result is null) continue;
-                var type = result["type"]?.ToString();
-                if (type == "work" && result["id"]?.ToString() is { Length: > 0 and <= 8192 } id)
+                var type = result?["type"]?.ToString();
+                if (type == "work" && result?["id"]?.ToString() is { Length: > 0 and <= 8192 } id)
                     return ("work", record.Key, id);
-                if (Uri.TryCreate(result["url"]?.ToString(), UriKind.Absolute, out var target) && Owns(target))
+                if (result != null && Uri.TryCreate(result["url"]?.ToString(), UriKind.Absolute, out var target) && Owns(target))
                 {
                     if (type == "search" && manifest.Capabilities.SearchLink)
                         return (result["authorPlaylist"] is JsonValue flag && flag.TryGetValue<bool>(out var offered) && offered && manifest.Capabilities.Videos
                             ? "author-playlist" : "search", record.Key, target.AbsoluteUri);
                     if (type == "external") return ("external", record.Key, target.AbsoluteUri);
                 }
+                // 插件未识别的链接仍走本站静态规则，避免影响画作直达。
+                if (result != null) continue;
             }
-            else if (manifest.Capabilities.Detail)
+            if (manifest.Capabilities.Detail)
             {
                 foreach (var pattern in manifest.LinkPatterns)
                 {
@@ -712,7 +714,7 @@ public sealed partial class SourceManager
 
         var closed = res["commentsAvailable"] is JsonValue flag && flag.TryGetValue<bool>(out var allowed) && !allowed;
         return new WorkDetail(item, url, desc, tagGroups, chapters, singleChId, thumbs, related, variants, blocks,
-            capabilities.Comments && !closed, capabilities.Related, capabilities.Thumbnails,
+            capabilities.Comments && !closed, capabilities.Related && res["relatedAvailable"]?.GetValue<bool>() != false, capabilities.Thumbnails,
             res["thumbnailsTotal"] is JsonValue total && total.TryGetValue<int>(out var count) && count >= 0 ? count : null,
             manifest.OffersSubscription("filter"),manifest.OffersSubscription("work"))
         {

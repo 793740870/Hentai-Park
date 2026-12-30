@@ -438,7 +438,7 @@ Devuelve `[{ quality: 1080, label: '1080P', url, headers?, format?, preferred?, 
 
 ### Novelas: `textChapter`
 
-En Web, las fuentes mixtas pueden conservar su tipo y ofrecer novelas con `mediaKind: 'novel'` y `textChapter`. Los ID deben ser únicos entre medios. El campo opcional `characterCount` indica el número de caracteres como entero no negativo. Una obra puede desactivar las interacciones con `interactionAvailable: false` y las recomendaciones remotas con `relatedAvailable: false` sin perder los grupos estáticos. Una sección u opción de búsqueda puede desactivar el álbum con `albumAvailable: false`. Si se omiten estos campos se usan las capacidades de la fuente.
+En Web, macOS, Linux y Windows, las fuentes mixtas pueden conservar su tipo y ofrecer novelas con `mediaKind: 'novel'` y `textChapter`. Los ID deben ser únicos entre medios. El campo opcional `characterCount` indica el número de caracteres como entero no negativo. Una obra puede desactivar las interacciones con `interactionAvailable: false` y las recomendaciones remotas con `relatedAvailable: false` sin perder los grupos estáticos. Una sección u opción de búsqueda puede desactivar el álbum con `albumAvailable: false`. Si se omiten estos campos se usan las capacidades de la fuente.
 
 Los plugins de novelas declaran `type: 'novel', category: 'novel'`; implementar `textChapter` exporta `capabilities.textChapter: true`. Listas y detalles indican `mediaKind: 'novel'` y `language: 'zh'` o `'en'`. Sin portada real, devuelve `cover: ''` y la app mostrará una portada de texto en lugar de pedir una imagen inventada.
 

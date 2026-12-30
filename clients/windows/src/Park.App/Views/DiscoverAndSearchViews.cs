@@ -461,6 +461,7 @@ public static class DiscoverAndSearchViews
         bool pageLoading = false;
         CancellationTokenSource? pageRequest = null;
         CancellationTokenSource? randomRequest = null;
+        CancellationTokenSource? linkRequest = null;
         bool completedFirstPage = false;
         Task<bool> Review(SiteVerification uri, CancellationToken ct) => SiteReview.ShowAsync(pageGrid, window, uri, ct);
 
@@ -1500,7 +1501,10 @@ public static class DiscoverAndSearchViews
                     }));
                 feedStrip.Children.Add(jump);
             }
-            if (rec.Manifest.Capabilities.Album)
+            // 仅显示当前栏目或搜索选项支持的相册。
+            if (rec.Manifest.Capabilities.Album && ActiveFeed()?.AlbumAvailable != false &&
+                FilterDefinitions()?.Any(option => option.Values.Any(choice => !choice.AlbumAvailable &&
+                    JsonNode.DeepEquals(choice.Value, preset["filters"]?[option.Key] ?? option.DefaultChoice))) != true)
             {
                 feedStrip.Children.Add(ParkKit.TonalButton(
                     L.Tr("打开相册"), "\uE91B",
@@ -1673,13 +1677,45 @@ public static class DiscoverAndSearchViews
             RebuildFeedTabs();
             _ = LoadPageAsync(append: false);
         }
-        searchBox.QuerySubmitted += (_, e) =>
-            SubmitSearch((e.ChosenSuggestion as SearchSuggestionItem)?.Keyword ?? e.QueryText?.Trim() ?? string.Empty);
+        searchBox.QuerySubmitted += async (_, e) =>
+        {
+            var term = (e.ChosenSuggestion as SearchSuggestionItem)?.Keyword ?? e.QueryText?.Trim() ?? string.Empty;
+            linkRequest?.Cancel();
+            if (!reference && rec.Manifest.Capabilities.ResolveContentLink &&
+                Uri.TryCreate(term, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
+                uri.UserInfo.Length == 0 && uri.IsDefaultPort && !term.Any(char.IsWhiteSpace))
+            {
+                using var request = new CancellationTokenSource();
+                linkRequest = request;
+                try
+                {
+                    var target = await AppHost.Instance.Sources.ResolveContentLinkAsync(
+                        sourceKey, term, request.Token, Review, currentSiteOnly: true);
+                    if (request.IsCancellationRequested) return;
+                    if (target.Kind == "work")
+                    {
+                        var item = WorkItem.FromJson(sourceKey, new JsonObject { ["id"] = target.Target });
+                        callbacks.OpenWork(item, false);
+                        return;
+                    }
+                }
+                catch (Exception) when (request.IsCancellationRequested) { return; }
+                catch (Exception)
+                {
+                    var notice = new Flyout { Content = new TextBlock { Text = L.Tr("站点加载失败，请重试") } };
+                    if (searchBox.IsLoaded) notice.ShowAt(searchBox);
+                    return;
+                }
+                finally { if (linkRequest == request) linkRequest = null; }
+            }
+            SubmitSearch(term);
+        };
         // Clearing the field exits search. Editing a draft never resubmits it.
         var applied = new TextBlock { Foreground = c.OnSurfaceVariant, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         nameCol.Children.Add(applied);
         searchBox.TextChanged += (_, e) =>
         {
+            if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) linkRequest?.Cancel();
             if (searchPrompt != null && ReferenceEquals(resultsScroll.Content, searchPrompt))
                 searchPrompt.Visibility = string.IsNullOrWhiteSpace(searchBox.Text) ? Visibility.Visible : Visibility.Collapsed;
             if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput && searchBox.Text.Length == 0 && currentKeyword.Length > 0)
@@ -1715,6 +1751,7 @@ public static class DiscoverAndSearchViews
             requestGeneration++;
             pageRequest?.Cancel();
             randomRequest?.Cancel();
+            linkRequest?.Cancel();
             pageLoading = false;
         };
         return pageGrid;

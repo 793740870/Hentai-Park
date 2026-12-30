@@ -451,6 +451,9 @@ public struct SiteWork: Decodable, Identifiable, Sendable {
   public let badgeColor: String?
   public let language: String?
   public let mediaKind: String?
+  public let interactionAvailable, relatedAvailable: Bool?
+  private let rawCharacterCount: FlexibleIntValue?
+  public var characterCount: Int? { rawCharacterCount?.value.flatMap { $0 >= 0 ? $0 : nil } }
   public let coverBlurred: Bool?
   public fileprivate(set) var allowsComments = true
   public fileprivate(set) var series: [SiteWork] = []
@@ -516,6 +519,8 @@ public struct SiteWork: Decodable, Identifiable, Sendable {
     case rawCoverAspect = "coverAspect"
     case rawDuration = "duration"
     case rawPageCount = "pages"
+    case rawCharacterCount = "characterCount"
+    case interactionAvailable, relatedAvailable
     case rawRating = "rating"
     case rawViews = "views"
     case badge, badgeColor, language, mediaKind, coverBlurred
@@ -654,7 +659,9 @@ extension ProgressSession {
         let siteMedia = manifest["type"] as? String, let domain = manifest["category"] as? String,
         let capabilities = manifest["capabilities"] as? [String: Any]
       else { throw SiteReadError.malformed }
-      let media = item.subscriptionPost ? "article" : siteMedia
+      // 混合站点的单篇小说使用正文阅读器，订阅帖子仍按文章打开。
+      let workMedia = item.mediaKind == "novel" ? "novel" : siteMedia
+      let media = item.subscriptionPost ? "article" : workMedia
       let readable =
         (media == "novel" && capabilities["textChapter"] as? Bool == true)
         || (media == "comic" && capabilities["chapter"] as? Bool == true)
@@ -681,6 +688,7 @@ extension ProgressSession {
           ?? [:]
         summary["id"] = item.id
         summary["title"] = item.title
+        if let allowed = item.interactionAvailable { summary["interactionAvailable"] = allowed }
         if summary["mediaKind"] == nil { summary["mediaKind"] = media }
         if summary["contentDomain"] == nil { summary["contentDomain"] = domain }
         let json = String(
@@ -978,14 +986,14 @@ extension ProgressSession {
   }
 
   public func contentLink(_ library: SourceLibrary, source: InstalledSite, address: String,
-    confirmation: ManualRead? = nil) async throws -> SiteLinkTarget {
+    confirmation: ManualRead? = nil, currentSiteOnly: Bool = false) async throws -> SiteLinkTarget {
     func webURL(_ value: String) -> URL? {
       guard let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
             url.host != nil, url.user == nil, url.password == nil else { return nil }
       return url
     }
     guard let url = webURL(address) else { throw SiteReadError.malformed }
-    let sites = try await installedSites(library)
+    let sites = currentSiteOnly ? [] : try await installedSites(library)
     let root = directory
     for site in [source] + sites.filter({ $0.key != source.key }) {
       let data = try await run { _, request in
@@ -1005,21 +1013,27 @@ extension ProgressSession {
       if capabilities?["resolveContentLink"] as? Bool == true {
         let args = String(decoding: try JSONEncoder().encode([address]), as: UTF8.self)
         let data = try await siteRead(library, site: site.key, method: .resolveContentLink, arguments: args, confirmation: confirmation)
-        guard let row = try JSONSerialization.jsonObject(with: Data(data.utf8), options: .fragmentsAllowed) as? [String: Any] else { continue }
-        switch row["type"] as? String {
-        case "work":
-          if let id = row["id"] as? String, !id.isEmpty, id.utf8.count <= 8192 { return .work(site, id) }
-        case "search", "external":
-          if let value = row["url"] as? String, let result = webURL(value), owns(result) {
-            if row["type"] as? String == "external" { return .external(result) }
-            if capabilities?["searchLink"] as? Bool == true {
-              if row["authorPlaylist"] as? Bool == true, site.nativeVideo { return .authorPlaylist(site, result) }
-              return .search(site, result)
+        let result = try JSONSerialization.jsonObject(with: Data(data.utf8), options: .fragmentsAllowed)
+        if let row = result as? [String: Any] {
+          switch row["type"] as? String {
+          case "work":
+            if let id = row["id"] as? String, !id.isEmpty, id.utf8.count <= 8192 { return .work(site, id) }
+          case "search", "external":
+            if let value = row["url"] as? String, let result = webURL(value), owns(result) {
+              if row["type"] as? String == "external" { return .external(result) }
+              if capabilities?["searchLink"] as? Bool == true {
+                if row["authorPlaylist"] as? Bool == true, site.nativeVideo { return .authorPlaylist(site, result) }
+                return .search(site, result)
+              }
             }
+          default: break
           }
-        default: break
+          continue
         }
-      } else if site.detail {
+        // 插件返回 null 时仍可用同站静态规则识别画作。
+        guard result is NSNull else { throw SiteReadError.malformed }
+      }
+      if site.detail {
         for pattern in manifest["linkPatterns"] as? [String] ?? [] {
           guard let regex = try? NSRegularExpression(pattern: pattern),
                 let hit = regex.firstMatch(in: address, range: NSRange(address.startIndex..., in: address)),

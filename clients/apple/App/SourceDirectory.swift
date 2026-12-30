@@ -1027,6 +1027,7 @@ private struct FirstSiteWork: PreferenceKey {
   @StateObject private var directoryPrompt = SitePrompt()
   @State private var returnWorkID: String?
   @State private var selected: SiteWork?
+  @State private var linkRequest: String?
   @State private var randomTarget: String?
   @State private var randomRequest: UUID?
   @State private var randomError: String?
@@ -1086,6 +1087,7 @@ private struct FirstSiteWork: PreferenceKey {
         clearLabel: tr("清空"), accessibilityID: "site-keyword", focus: $inputFocused, onSubmit: submit)
         .modifier(SearchComposition(focused: inputFocused, marked: $composing))
         .onChange(of: input) { value in
+          if linkRequest != value.trimmingCharacters(in: .whitespacesAndNewlines) { linkRequest = nil }
           if !composing && value.isEmpty && !keyword.isEmpty { submit() }
         }
         .submitLabel(.search)
@@ -1148,6 +1150,15 @@ private struct FirstSiteWork: PreferenceKey {
   private var channel: SiteBrowseOptions.Feed? {
     guard !searching, referenceDomain == nil else { return nil }
     return catalog?.feeds.first { $0.key == feed }
+  }
+
+  // 相册按当前栏目或搜索条件判断，不影响站点的其他栏目。
+  private var offersAlbum: Bool {
+    guard site.album, channel?.albumAvailable != false else { return false }
+    return !definitions.contains { option in
+      let value = filters[scope]?[option.key] ?? option.defaultValue
+      return option.values?.contains { $0.value == value && $0.albumAvailable == false } == true
+    }
   }
 
   private var localFilters: SiteResultFilters {
@@ -1306,7 +1317,7 @@ private struct FirstSiteWork: PreferenceKey {
             Label(tr("站点设置"), systemImage: "gearshape")
           }
         }
-        if directoryStage != .choosing, rejectedPreset[scope] == nil, site.album, catalog != nil, startingLink == nil, !awaitingSearch, searching || feed != nil {
+        if directoryStage != .choosing, rejectedPreset[scope] == nil, offersAlbum, catalog != nil, startingLink == nil, !awaitingSearch, searching || feed != nil {
           Button { openAlbum() } label: {
             Label(tr("相册"), systemImage: "photo.on.rectangle")
           }
@@ -1338,6 +1349,21 @@ private struct FirstSiteWork: PreferenceKey {
       Button(tr("继续")) {
         revealBlocked = true
         refreshResults()
+      }
+    }
+    .task(id: linkRequest) {
+      guard let address = linkRequest else { return }
+      do {
+        let target = try await randomPrompt.perform { ticket in
+          try await session.contentLink(library, source: site, address: address,
+                                        confirmation: ticket, currentSiteOnly: true)
+        }
+        try Task.checkCancellation()
+        linkRequest = nil
+        if case .work(_, let id) = target { randomTarget = id }
+        else { searchKeyword(address) }
+      } catch {
+        if !Task.isCancelled { randomError = siteMessage(error); linkRequest = nil }
       }
     }
     .task(id: randomRequest) {
@@ -1889,6 +1915,15 @@ private struct FirstSiteWork: PreferenceKey {
     leaveDirectory()
     inputFocused = false
     suggestions = []
+    randomError = nil
+    if referenceDomain == nil, next.hasPrefix("https://"), !next.contains(where: \.isWhitespace) {
+      linkRequest = next
+      return
+    }
+    searchKeyword(next)
+  }
+
+  private func searchKeyword(_ next: String) {
     if next != keyword, let catalog, var values = filters["search"] {
       let dependent = Set(catalog.searchFilters.filter { $0.keywordDependent == true }.map(\.key))
       SiteBrowseOptions.reset(dependent, in: catalog.searchFilters, values: &values)
@@ -2471,7 +2506,7 @@ private enum DetailDestination: Hashable, Identifiable {
           favoriteReadFailed = false
         } catch { if !Task.isCancelled { favoriteReadFailed = true } }
       }
-      if site.favorites && site.interaction {
+      if site.favorites && site.interaction && detail.interactionAvailable != false {
         SiteFavoriteButton(work: work, site: site, session: session, library: library, tr: tr, login: { showLogin = true })
           .id(work.libraryID)
           .buttonStyle(ParkGlassPillButtonStyle())
@@ -2485,7 +2520,7 @@ private enum DetailDestination: Hashable, Identifiable {
           SiteDownload(session: session, library: library, detail: detail, work: work, tr: tr)
         }
       }
-      if site.interaction {
+      if site.interaction && detail.interactionAvailable != false {
         Button { showInteractions = true } label: {
           Label(tr("原站互动"), systemImage: "bubble.left.and.bubble.right")
         }
@@ -2525,6 +2560,9 @@ private enum DetailDestination: Hashable, Identifiable {
                 TavernResourceActions(session: session, library: library, site: site.key, item: detail, tr: tr)
                   .id(work.libraryID)
               }
+            }
+            if let count = detail.characterCount {
+              Text("\(tr("字数")) · \(count)").foregroundStyle(.secondary)
             }
             if let description = detail.description, !description.isEmpty {
               remote(description).font(.body).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
@@ -2632,11 +2670,11 @@ private enum DetailDestination: Hashable, Identifiable {
             }
             ForEach(detail.relatedSections) { section in
               VStack(alignment: .leading, spacing: 10) {
-                Text(section.title.isEmpty ? tr("相关作品") : section.title).font(.headline)
+                Text(tr(section.title.isEmpty ? "相关作品" : section.title)).font(.headline)
                 recommendationCards(section.items, width: width)
               }
             }
-            if site.related || !detail.recommendations.isEmpty {
+            if (site.related && detail.relatedAvailable != false) || !detail.recommendations.isEmpty {
               DetailEntriesPanel(session: session, library: library, site: site, work: detail, kind: .related,
                 locale: locale, incognito: incognito, tr: tr, select: { relatedWork = $0 },
                 width: width, translationPage: translationPage)
@@ -3445,7 +3483,7 @@ private struct AuthorPlayRequest: Identifiable {
     if kind == .related && delivered == nil {
       var seen = Set<String>()
       entries = work.recommendations.filter { seen.insert($0.id).inserted }.map(DetailEntry.work)
-      if !site.related { nextPage = nil; delivered = attempt; return }
+      if !site.related || work.relatedAvailable == false { nextPage = nil; delivered = attempt; return }
     }
     loading = true
     problem = nil

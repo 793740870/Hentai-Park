@@ -296,10 +296,31 @@ extension NovelScrollingText:NSViewRepresentable {
     var owner:NovelScrollingText;var style:NovelScrollStyle?;var identity:NSString?
     var gate=NovelScrollAnchorGate();var width:CGFloat=0
     private let autoClock=NovelScrollClock()
-    func stop(){autoClock.stop()}
+    private var delivery: Task<Void, Never>?
+    private var seeking = false
+    func stop(){autoClock.stop();delivery?.cancel()}
+
+    // 键盘、滚动条及辅助功能移动视口时，AppKit 不一定发出实时滚动结束通知。
+    // 合并连续变化，程序恢复位置或自动滚动时由原有逻辑处理。
+    @objc func viewportChanged(_ note: Notification) {
+      guard !seeking, let view = note.object as? NSView,
+            let scroll = view.enclosingScrollView else { return }
+      if width != scroll.contentSize.width {
+        seek(scroll)
+        return
+      }
+      guard view === scroll.contentView, scroll.window != nil, owner.autoSpeed == nil else { return }
+      delivery?.cancel()
+      delivery = Task { @MainActor [weak self, weak scroll] in
+        do { try await Task.sleep(nanoseconds: 150_000_000) } catch { return }
+        guard let scroll, scroll.window != nil else { return }
+        self?.stopped(Notification(name: NSScrollView.didEndLiveScrollNotification, object: scroll))
+      }
+    }
     @objc func manualScroll(_ n:Notification){if owner.autoSpeed != nil{autoClock.stop();owner.stopAuto()}}
     init(_ owner:NovelScrollingText){self.owner=owner}
     @objc func stopped(_ n:Notification){
+      delivery?.cancel()
       guard let scroll=n.object as? NSScrollView,let v=scroll.documentView as? NSTextView,let lm=v.layoutManager,let tc=v.textContainer,lm.numberOfGlyphs>0 else{return}
       let p=CGPoint(x:1,y:max(0,scroll.contentView.bounds.minY-v.textContainerOrigin.y+0.5))
       let g=min(lm.numberOfGlyphs-1,lm.glyphIndex(for:p,in:tc))
@@ -339,15 +360,33 @@ extension NovelScrollingText:NSViewRepresentable {
         if report{self.stopped(note)}
         return true
       },ended:{[weak self] in self?.owner.stopAuto()})
-      guard let v=s.documentView as? NSTextView,let lm=v.layoutManager else{return}
+      guard let v=s.documentView as? NSTextView else{return}
+      seeking = true
+      defer { seeking = false }
       let changed=identity !== next.text || style != next.style
       if changed {
         identity=next.text;style=next.style
         v.textStorage?.setAttributedString(NSAttributedString(string:next.text as String,attributes:next.style.attributes(next.ink)))
         v.backgroundColor=NSColor(cgColor:next.paper) ?? .textBackgroundColor
       }
-      let w=s.contentSize.width;guard w>1 else{return};let resized=width != w;width=w
-      guard gate.shouldSeek(next.anchor,reflow:changed || resized),next.text.length>0 else{return}
+      // SwiftUI 首次更新时滚动区可能还没有实际宽度。等 AppKit 完成布局，
+      // 再按最终列宽把保存的字符偏移映射到对应行，避免被裁到文首。
+      if changed { width = 0 }
+      seek(s)
+    }
+    private func seek(_ s: NSScrollView) {
+      guard let v = s.documentView as? NSTextView, let lm = v.layoutManager else { return }
+      let next = owner
+      let w = s.contentSize.width
+      guard w > 1, v.bounds.width > 1, next.text.length > 0 else { return }
+      let resized = width != w
+      let wasSeeking = seeking
+      seeking = true
+      defer { seeking = wasSeeking }
+      if resized, let container = v.textContainer { lm.ensureLayout(for: container) }
+      width = w
+      guard gate.shouldSeek(next.anchor, reflow: resized) else { return }
+      delivery?.cancel()
       let rg=lm.glyphRange(forCharacterRange:NSRange(location:min(next.text.length-1,max(0,Int(next.anchor))),length:1),actualCharacterRange:nil)
       lm.ensureLayout(forGlyphRange:rg)
       let rect=lm.lineFragmentRect(forGlyphAt:rg.location,effectiveRange:nil)
@@ -362,6 +401,12 @@ extension NovelScrollingText:NSViewRepresentable {
     s.setAccessibilityIdentifier("novel-native-scroll")
     let click=NSClickGestureRecognizer(target:context.coordinator,action:#selector(Coordinator.tapped(_:)))
     click.delaysPrimaryMouseButtonEvents=false;s.addGestureRecognizer(click)
+    v.postsFrameChangedNotifications = true
+    NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.viewportChanged(_:)),
+                                           name: NSView.frameDidChangeNotification, object: v)
+    s.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.viewportChanged(_:)),
+                                           name: NSView.boundsDidChangeNotification, object: s.contentView)
     NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.stopped(_:)),name:NSScrollView.didEndLiveScrollNotification,object:s)
     NotificationCenter.default.addObserver(context.coordinator,selector:#selector(Coordinator.manualScroll(_:)),name:NSScrollView.willStartLiveScrollNotification,object:s)
     return s
