@@ -726,7 +726,7 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
-يسجّل Pixiv الدالتين `searchAuthors` و`searchLink` ويفعّل روابط المؤلفين فقط عندما يوفّر مضيف Web القيمة `Park.__native.authorSearch === true`. استخدم `{keyword, page}` للبحث أو `{url}` للحصول على مؤلف واحد وتبويباته. تُفصل بيانات المؤلفين عن الأعمال ويُميّز بينهم بمعرّف الموقع. تخضع صورهم لتفويض الجلسة.
+يسجّل Pixiv الدالتين `searchAuthors` و`searchLink` ويفعّل روابط المؤلفين فقط عندما يوفّر المضيف (Web أو macOS أو Linux أو Windows) القيمة `Park.__native.authorSearch === true`. استخدم `{keyword, page}` للبحث أو `{url}` للحصول على مؤلف واحد وتبويباته. تُفصل بيانات المؤلفين عن الأعمال ويُميّز بينهم بمعرّف الموقع. تخضع صورهم لتفويض الجلسة.
 
 `searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 

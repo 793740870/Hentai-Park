@@ -392,18 +392,14 @@ public sealed partial class SourceManager
         {
             // 列表索引仅含启动摘要，当前详情已加载的实际插件才声明作者路由和域名。
             var manifest = record.Key == sourceKey ? await ReadPluginManifestAsync(record, token) : record.Manifest;
-            bool Owns(Uri url) => url.Scheme == "https" && url.IsDefaultPort && url.UserInfo.Length == 0 &&
-                manifest.Domains.Any(domain => !string.IsNullOrWhiteSpace(domain) &&
-                    (url.IdnHost.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
-                     url.IdnHost.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)));
-            if (!Owns(link)) continue;
+            if (!OwnsContentUrl(manifest, link)) continue;
             if (manifest.Capabilities.ResolveContentLink)
             {
                 var result = await InvokeRawAsync(record, "resolveContentLink", [address], token, review: review) as JsonObject;
                 var type = result?["type"]?.ToString();
                 if (type == "work" && result?["id"]?.ToString() is { Length: > 0 and <= 8192 } id)
                     return ("work", record.Key, id);
-                if (result != null && Uri.TryCreate(result["url"]?.ToString(), UriKind.Absolute, out var target) && Owns(target))
+                if (result != null && Uri.TryCreate(result["url"]?.ToString(), UriKind.Absolute, out var target) && OwnsContentUrl(manifest, target))
                 {
                     if (type == "search" && manifest.Capabilities.SearchLink)
                         return (result["authorPlaylist"] is JsonValue flag && flag.TryGetValue<bool>(out var offered) && offered && manifest.Capabilities.Videos
@@ -426,6 +422,13 @@ public sealed partial class SourceManager
         }
         return ("external", sourceKey, link.AbsoluteUri);
     }
+
+    // 作者主页、栏目与普通内容链接都必须指向插件声明的本站 HTTPS 地址。
+    private static bool OwnsContentUrl(SourceManifest manifest, Uri url) =>
+        url.Scheme == "https" && url.IsDefaultPort && url.UserInfo.Length == 0 &&
+        manifest.Domains.Any(domain => !string.IsNullOrWhiteSpace(domain) &&
+            (url.IdnHost.Equals(domain, StringComparison.OrdinalIgnoreCase) ||
+             url.IdnHost.EndsWith("." + domain, StringComparison.OrdinalIgnoreCase)));
 
     public async Task<WorkItem> RandomWorkAsync(string source, CancellationToken ct, ReviewSitePage review)
     {

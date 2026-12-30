@@ -1,4 +1,10 @@
 {
+  "作品": "Obras",
+  "浏览作者主页": "Navegar por la página de inicio del autor",
+  "作者昵称、UID 或主页链接": "Apodo, UID o enlace al perfil",
+  "无法识别作者主页链接": "No se reconoce el enlace al perfil del autor",
+  "昵称搜索需要登录，仍可输入 UID 或主页链接。": "Inicia sesión para buscar por apodo. Puedes seguir usando el UID o el enlace al perfil.",
+  "没有找到匹配的作者": "No se encontraron autores",
   "字数": "Número de caracteres",
   "上一篇": "Entrega anterior",
   "下一篇": "Entrega siguiente",

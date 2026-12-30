@@ -733,7 +733,7 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
-Pixiv registra `searchAuthors` y `searchLink` y activa los enlaces de autor solo si el entorno Web ofrece `Park.__native.authorSearch === true`. Usa `{keyword, page}` para obtener candidatos o `{url}` para un autor y sus pestañas. Los autores se identifican por su ID en el sitio y se gestionan aparte de las obras. Los avatares usan la autorización de sesión.
+Pixiv registra `searchAuthors` y `searchLink` y activa los enlaces de autor solo si el entorno (Web, macOS, Linux o Windows) ofrece `Park.__native.authorSearch === true`. Usa `{keyword, page}` para obtener candidatos o `{url}` para un autor y sus pestañas. Los autores se identifican por su ID en el sitio y se gestionan aparte de las obras. Los avatares usan la autorización de sesión.
 
 `searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 

@@ -722,7 +722,7 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
-Pixiv регистрирует `searchAuthors` и `searchLink` и включает ссылки на авторов, только если среда Web предоставляет `Park.__native.authorSearch === true`. Для поиска передайте `{keyword, page}`, для профиля и вкладок — `{url}`. Авторы отделены от произведений и различаются по ID сайта. Доступ к аватарам привязан к сеансу.
+Pixiv регистрирует `searchAuthors` и `searchLink` и включает ссылки на авторов, только если клиент (Web, macOS, Linux или Windows) предоставляет `Park.__native.authorSearch === true`. Для поиска передайте `{keyword, page}`, для профиля и вкладок — `{url}`. Авторы отделены от произведений и различаются по ID сайта. Доступ к аватарам привязан к сеансу.
 
 `searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 

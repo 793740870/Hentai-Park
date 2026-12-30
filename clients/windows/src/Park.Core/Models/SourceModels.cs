@@ -132,7 +132,8 @@ public sealed record SourceCapabilities(
     bool ResolveLink = false,
     bool MetadataSearch = false,
     bool MetadataDetail = false, bool Interaction = false,
-    bool SearchSuggestions = false);
+    bool SearchSuggestions = false,
+    bool SearchAuthors = false);
 
 public sealed record SiteInteraction(string Type, bool? Enabled, double? Rating, bool CanUnset);
 
@@ -290,7 +291,8 @@ public sealed record SourceManifest(
             ResolveContentLink: Cap("resolveContentLink"), SearchLink: Cap("searchLink"),
             Thumbnails: Cap("thumbnails"), Random: Cap("random"), ResolveLink: Cap("resolveLink"),
             MetadataSearch: Cap("metadataSearch"), MetadataDetail: Cap("metadataDetail"), Interaction: Cap("interaction"),
-            SearchSuggestions: Cap("searchSuggestions"));
+            SearchSuggestions: Cap("searchSuggestions"),
+            SearchAuthors: Cap("searchAuthors"));
 
         var i18n = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
         if (obj["i18n"] is JsonObject i18nObj)

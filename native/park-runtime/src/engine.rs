@@ -305,6 +305,9 @@ impl SourceRuntime {
             let timers:Function = ctx.eval(include_str!("host.js"))?;
             ctx.eval::<(),_>(browser_apis)?;
             ctx.eval::<(),_>(include_str!("../../../assets/runtime/park_runtime.js"))?;
+            // 仅已接入作者浏览的宿主在插件注册前声明能力。
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            ctx.eval::<(),_>("Park.__native.authorSearch = true;")?;
             ctx.eval::<(),_>(script)?;
             let value=if let Some(wait)=install {
                 let setup:Function=ctx.eval("(key,state,install) => { if (Park.__pending?.key !== key) throw Error(); return Park.setup(key, JSON.parse(state), {waitForInit:install}).then(JSON.stringify) }")?;

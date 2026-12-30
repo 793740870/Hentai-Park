@@ -973,6 +973,193 @@ private struct FirstSiteWork: PreferenceKey {
   }
 }
 
+#if os(macOS)
+/// 按站点用户 ID 展示身份。头像沿用站点图片加载器和封面隐私设置。
+@MainActor private struct SiteAuthorRow: View {
+  let session: ProgressSession
+  let site: InstalledSite
+  let author: SiteAuthorPage.Author
+
+  var body: some View {
+    HStack {
+      ParkCoverImage(session: session, source: site.key, address: author.avatar ?? "",
+                     aspect: 1, placeholder: "person.fill")
+        .frame(width: 42, height: 42).clipShape(Circle())
+      VStack(alignment: .leading) {
+        Text(author.name).font(.headline).lineLimit(1)
+        Text("UID " + author.id).font(.caption).foregroundStyle(.secondary)
+      }
+      Spacer()
+    }.contentShape(Rectangle())
+  }
+}
+
+/// 作者查询独立于作品筛选。主页只维护栏目，作品和详情由原结果页负责。
+@MainActor private struct SiteAuthors: View {
+  let session: ProgressSession
+  let library: SourceLibrary
+  let site: InstalledSite
+  let locale: String
+  let incognito: Bool
+  let tr: (String) -> String
+  let initial: URL?
+  let close: () -> Void
+  @StateObject private var prompt = SitePrompt()
+  @State private var input = ""
+  @State private var keyword = ""
+  @State private var authors: [SiteAuthorPage.Author] = []
+  @State private var page = 1
+  @State private var more = false
+  @State private var profile: URL?
+  @State private var owner: SiteAuthorPage.Author?
+  @State private var labels: SiteBrowseOptions?
+  @State private var tabs: [SiteAuthorPage.Tab] = []
+  @State private var selected: URL?
+  @State private var problem: String?
+  @State private var login = false
+  @State private var loading = false
+  @State private var request: UUID? = UUID()
+  @FocusState private var focused: Bool
+
+  private func submit() {
+    keyword = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    authors = []
+    more = false
+    page = 1
+    problem = nil
+    request = UUID()
+  }
+
+  private func back() {
+    if initial != nil || profile == nil { close(); return }
+    request = nil
+    if keyword.contains("://") { keyword = "" }
+    profile = nil
+    owner = nil
+    selected = nil
+    problem = nil
+    loading = false
+  }
+
+  var body: some View {
+    VStack(spacing: ParkGap.s) {
+      if let owner, let selected {
+        HStack {
+          SiteAuthorRow(session: session, site: site, author: owner)
+          Picker(tr("作品"), selection: Binding(get: { selected }, set: { self.selected = $0 })) {
+            ForEach(tabs, id: \.url) { tab in Text(labels?.localized(tab.label) ?? tab.label).tag(tab.url) }
+          }.pickerStyle(.segmented).labelsHidden().fixedSize()
+        }.padding(.horizontal)
+        AnyView(SourceResults(session: session, library: library, site: site, locale: locale,
+          incognito: incognito, tr: tr, startingLink: selected, close: back)).id(selected)
+      } else {
+        HStack {
+          Button(action: back) { Image(systemName: "arrow.left") }
+            .buttonStyle(ParkCircleGlassButtonStyle()).accessibilityLabel(Text(tr("返回")))
+          if initial == nil && profile == nil {
+            ParkSearchCapsule(text: $input, placeholder: tr("作者昵称、UID 或主页链接"),
+              clearLabel: tr("清空"), accessibilityID: "author-keyword", focus: $focused, onSubmit: submit)
+              .onAppear { focused = true }
+              .onChange(of: input) { value in
+                if value.trimmingCharacters(in: .whitespacesAndNewlines) != keyword {
+                  request = nil
+                  loading = false
+                  keyword = ""
+                  problem = nil
+                  authors = []
+                  more = false
+                }
+              }
+            Button(tr("搜索"), action: submit)
+          } else { Text(tr("浏览作者主页")).font(.headline); Spacer() }
+        }.padding(.horizontal)
+        if let problem {
+          Text(tr(problem)).foregroundStyle(.secondary)
+          if problem == "昵称搜索需要登录，仍可输入 UID 或主页链接。" {
+            Button(tr("去登录")) { login = true }
+          } else if problem != "无法识别作者主页链接" {
+            Button(tr("重试")) { request = UUID() }
+          }
+        }
+        if loading { ProgressView() }
+        if initial == nil && profile == nil {
+          if !loading && problem == nil && !keyword.isEmpty && authors.isEmpty {
+            Text(tr("没有找到匹配的作者"))
+          }
+          List {
+            ForEach(authors) { author in
+              Button {
+                profile = author.url
+                request = UUID()
+              } label: {
+                SiteAuthorRow(session: session, site: site, author: author)
+              }.buttonStyle(.plain).disabled(loading)
+            }
+            if more && !loading && problem == nil {
+              Button(tr("加载更多")) { page += 1; request = UUID() }
+            }
+          }
+        } else { Spacer() }
+      }
+    }
+    .padding(.vertical).frame(minWidth: 440, idealWidth: 700, minHeight: 340, idealHeight: 580)
+    .siteConfirmation(prompt, tr: tr)
+    .task(id: request) { if request != nil { await load() } }
+    .sheet(isPresented: $login) {
+      SiteSettingsPage(session: session, library: library, site: site, locale: locale, tr: tr,
+                       changed: {}, signedIn: { login = false; request = UUID() })
+    }
+  }
+
+  /// 粘贴的链接先走同站解析。每次提交取消上一次读取，翻页仅追加新的 UID。
+  private func load() async {
+    loading = true
+    defer { if !Task.isCancelled { loading = false } }
+    problem = nil
+    do {
+      var address = initial ?? profile
+      guard address != nil || !keyword.isEmpty else { return }
+      if initial == nil && (profile != nil || keyword.contains("://")) {
+        let link = profile?.absoluteString ?? keyword
+        guard link.hasPrefix("https://"), !link.contains(where: \.isWhitespace) else {
+          problem = "无法识别作者主页链接"
+          return
+        }
+        let target = try await prompt.perform { ticket in
+          try await session.contentLink(library, source: site, address: link,
+                                        confirmation: ticket, currentSiteOnly: true)
+        }
+        try Task.checkCancellation()
+        guard case .search(_, let url) = target else { problem = "无法识别作者主页链接"; return }
+        address = url
+        profile = url
+      }
+      let result = try await prompt.perform { ticket in
+        try await session.siteAuthors(library, site: site, keyword: keyword, profile: address,
+                                      page: page, confirmation: ticket)
+      }
+      try Task.checkCancellation()
+      if address != nil {
+        let options = try await session.browseOptions(library, site: site.key, locale: locale)
+        try Task.checkCancellation()
+        tabs = result.tabs ?? []
+        owner = result.items.first
+        selected = result.selected
+        labels = options
+      } else {
+        let previous = authors.count
+        authors = SourceResultsMerge.page(authors, result.items, replace: page == 1, id: \.id)
+        more = result.hasNext && authors.count > previous && (result.total.map { authors.count < $0 } ?? true)
+      }
+    } catch {
+      guard !Task.isCancelled else { return }
+      problem = (error as? SourceFailure) == .LoginRequired && initial == nil && profile == nil
+        ? "昵称搜索需要登录，仍可输入 UID 或主页链接。" : siteMessage(error)
+    }
+  }
+}
+#endif
+
 @MainActor struct SourceResults: View {
   @Environment(\.dataSavingMode) private var savingMode
   @Environment(\.onlineSearchSuggestions) private var suggestionsEnabled
@@ -1028,6 +1215,10 @@ private struct FirstSiteWork: PreferenceKey {
   @State private var returnWorkID: String?
   @State private var selected: SiteWork?
   @State private var linkRequest: String?
+  #if os(macOS)
+  @State private var showAuthors = false
+  @State private var authorProfile: URL?
+  #endif
   @State private var randomTarget: String?
   @State private var randomRequest: UUID?
   @State private var randomError: String?
@@ -1360,8 +1551,15 @@ private struct FirstSiteWork: PreferenceKey {
         }
         try Task.checkCancellation()
         linkRequest = nil
-        if case .work(_, let id) = target { randomTarget = id }
-        else { searchKeyword(address) }
+        if case .work(_, let id) = target { randomTarget = id; return }
+        #if os(macOS)
+        if site.searchAuthors, case .search(_, let url) = target {
+          authorProfile = url
+          showAuthors = true
+          return
+        }
+        #endif
+        searchKeyword(address)
       } catch {
         if !Task.isCancelled { randomError = siteMessage(error); linkRequest = nil }
       }
@@ -1591,8 +1789,23 @@ private struct FirstSiteWork: PreferenceKey {
         VStack(alignment: .leading, spacing: ParkGap.s) {
           headerBar
           if directoryStage != .choosing && (site.search == true || referenceDomain != nil && site.metadataSearch) && startingLink == nil {
-            searchField.onAppear {
-              if startInSearch && input.isEmpty && !filterSearch { inputFocused = true }
+            HStack(spacing: 0) {
+              searchField.onAppear {
+                if startInSearch && input.isEmpty && !filterSearch { inputFocused = true }
+              }
+              #if os(macOS)
+              if site.searchAuthors && referenceDomain == nil {
+                Button {
+                  authorProfile = nil
+                  showAuthors = true
+                } label: { Label(tr("作者"), systemImage: "person.crop.circle") }
+                .padding(.trailing)
+                .sheet(isPresented: $showAuthors) {
+                  SiteAuthors(session: session, library: library, site: site, locale: locale,
+                    incognito: incognito, tr: tr, initial: authorProfile, close: { showAuthors = false })
+                }
+              }
+              #endif
             }
           }
           controlsBar
@@ -2242,8 +2455,10 @@ private enum DetailDestination: Hashable, Identifiable {
   private func groups(_ detail: SiteWork) -> [TagGroup] {
     var result: [TagGroup] = []
     let entries = detail.searchTags
+    // 精确主页和同名标签指向不同目标，不能因标签已存在就隐藏作者。
+    let hasProfile = site.searchAuthors && detail.authorSearch?.url != nil
     if !selectingTags, let authors = detail.authors, !authors.isEmpty,
-       !entries.contains(where: { authors.contains($0.name) }) {
+       hasProfile || !entries.contains(where: { authors.contains($0.name) }) {
       result.append(TagGroup(name: tr("作者"), author: true, tags: authors.map {
         DetailSearchTag(name: $0, keyword: detail.authorSearch?.keyword, filters: detail.authorSearch?.filters ?? [:])
       }))
@@ -2992,6 +3207,11 @@ private enum DetailDestination: Hashable, Identifiable {
   @State private var attempt = 0
   @StateObject private var prompt = SitePrompt()
 
+  private func linkedResults(_ source: InstalledSite, _ url: URL) -> some View {
+    SourceResults(session: session, library: library, site: source, locale: locale,
+      incognito: incognito, tr: tr, startingLink: url, close: close)
+  }
+
   var body: some View {
     Group {
       switch target {
@@ -2999,8 +3219,16 @@ private enum DetailDestination: Hashable, Identifiable {
         SiteDetails(session: session, library: library, site: source, workId: id, preview: nil,
           locale: locale, incognito: incognito, tr: tr, close: close)
       case .search(let source, let url):
-        SourceResults(session: session, library: library, site: source, locale: locale,
-          incognito: incognito, tr: tr, startingLink: url, close: close)
+        #if os(macOS)
+        if source.searchAuthors {
+          SiteAuthors(session: session, library: library, site: source, locale: locale,
+            incognito: incognito, tr: tr, initial: url, close: close)
+        } else {
+          linkedResults(source, url)
+        }
+        #else
+        linkedResults(source, url)
+        #endif
       case .authorPlaylist(let source, let url):
         AuthorVideoDestination(session: session, library: library, site: source, url: url,
           author: authorLabel ?? url.lastPathComponent, locale: locale, incognito: incognito, tr: tr, close: close)

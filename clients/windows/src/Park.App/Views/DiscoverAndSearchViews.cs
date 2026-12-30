@@ -354,6 +354,9 @@ public static class DiscoverAndSearchViews
         if (rec is null)
             return ParkKit.EmptyState("\uE783", L.Tr("内容不存在"), sourceKey);
 
+        var canBrowseAuthors = rec.Manifest.Capabilities is { SearchAuthors: true, SearchLink: true, ResolveContentLink: true };
+        var authorView = canBrowseAuthors && link is not null;
+        AuthorDirectoryPage? profile = null;
         var pageGrid = new Grid { Padding = new Thickness(24, 18, 24, 18), RowSpacing = 14 };
         pageGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         pageGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -449,7 +452,8 @@ public static class DiscoverAndSearchViews
             saved["common"] = CommonDimension.Restore(Dimensions(), saved["common"] as JsonObject);
             return saved;
         }
-        var preset = directoryPreset?.DeepClone() as JsonObject ?? (initialPage == null ? LoadPreset() : new JsonObject());
+        // 作者作品仅由插件返回的栏目地址限定，不能带入此前的关键词筛选或日期范围。
+        var preset = directoryPreset?.DeepClone() as JsonObject ?? (initialPage == null && !authorView ? LoadPreset() : new JsonObject());
         if (initialFilters is { Count: > 0 })
         {
             preset = (JsonObject)preset.DeepClone();
@@ -856,6 +860,20 @@ public static class DiscoverAndSearchViews
             else UpdateFooter();
             try
             {
+                if (authorView && profile is null)
+                {
+                    // 先让插件确定默认栏目，再固定当前链接，避免后续翻页落入别的作品类型。
+                    var directory = await AppHost.Instance.Sources.SearchAuthorsAsync(
+                        sourceKey, null, 1, link, request.Token, Review);
+                    if (request.IsCancellationRequested || generation != requestGeneration) return;
+                    profile = directory;
+                    link = directory.Selected;
+                    identity = Identity();
+                    brandStack.Children.Clear();
+                    brandStack.ColumnDefinitions.Clear();
+                    brandStack.Children.Add(AuthorDirectoryView.Identity(rec.Manifest, directory.Items[0]));
+                    RebuildFeedTabs();
+                }
                 if (!searching && !rec.Manifest.Capabilities.Feed)
                 {
                     resultsScroll.Content = rec.Manifest.Capabilities.Subscription
@@ -1472,10 +1490,46 @@ public static class DiscoverAndSearchViews
             ToolTipService.SetToolTip(directoryTitle, title);
             var hasList = searching || rec.Manifest.Capabilities.Feed || initialPage != null;
             layoutTools.Visibility = hasList && !directoryOpen ? Visibility.Visible : Visibility.Collapsed;
+            if (profile is { } directory)
+            {
+                var author = directory.Items[0];
+                feedLine.Visibility = Visibility.Visible;
+                header.SetActions(true, true, false, isListLayout, $"{author.Name} · UID {author.Id}");
+                foreach (var tab in directory.Tabs)
+                {
+                    var label = L.TranslatePlugin(rec.Manifest.I18n, tab.Label);
+                    feedStrip.Children.Add(ParkKit.TabButton(label, tab.Url == link, () =>
+                    {
+                        if (tab.Url == link) return;
+                        link = tab.Url;
+                        RebuildFeedTabs();
+                        // 非续页请求会取消旧请求并清掉上一栏的游标与去重集。
+                        _ = LoadPageAsync(false);
+                    }));
+                }
+                var original = ParkKit.TonalButton(L.Tr("打开原站"), "\uE8A7");
+                original.Click += async (_, _) =>
+                {
+                    try
+                    {
+                        if (await Windows.System.Launcher.LaunchUriAsync(new Uri(author.Url))) return;
+                    }
+                    catch (Exception) { /* 系统未能启动浏览器，与返回 false 共用错误提示。 */ }
+                    if (original.IsLoaded)
+                        new Flyout { Content = new TextBlock { Text = L.Tr("无法打开原站") } }.ShowAt(original);
+                };
+                feedStrip.Children.Add(original);
+                return;
+            }
             feedLine.Visibility = hasList && link is null ? Visibility.Visible : Visibility.Collapsed;
             header.SetActions(hasList && !reference && !directoryOpen, feedLine.Visibility == Visibility.Visible,
                 !directoryOpen, isListLayout, searching ? currentKeyword : title);
             if (!hasList || link is not null) return;
+            if (canBrowseAuthors)
+            {
+                feedStrip.Children.Add(ParkKit.TonalButton(L.Tr("作者"), "\uE77B", onClick: () =>
+                    window.NavigatePrimary(() => AuthorDirectoryView.Create(rec, window), true, pageGrid)));
+            }
             if (!directoryOpen)
             {
                 var keys = SourceDirectoryView.Fields(ActiveFeed()).Select(field => field.Key).ToHashSet();
@@ -1696,6 +1750,11 @@ public static class DiscoverAndSearchViews
                     {
                         var item = WorkItem.FromJson(sourceKey, new JsonObject { ["id"] = target.Target });
                         callbacks.OpenWork(item, false);
+                        return;
+                    }
+                    if (canBrowseAuthors && target.Kind == "search")
+                    {
+                        window.OpenSource(sourceKey, link: target.Target, returnView: pageGrid);
                         return;
                     }
                 }

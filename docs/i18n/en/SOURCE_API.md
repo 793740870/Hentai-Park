@@ -733,7 +733,7 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
-Pixiv registers `searchAuthors` and `searchLink` and enables profile links only when the Web host provides `Park.__native.authorSearch === true`. Pass `{keyword, page}` for candidates or `{url}` for one author and their tabs. Authors are separate from works and identified by site ID. Avatars use session authorization.
+Pixiv registers `searchAuthors` and `searchLink` and enables profile links only when the host (Web, macOS, Linux or Windows) provides `Park.__native.authorSearch === true`. Pass `{keyword, page}` for candidates or `{url}` for one author and their tabs. Authors are separate from works and identified by site ID. Avatars use session authorization.
 
 `searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 

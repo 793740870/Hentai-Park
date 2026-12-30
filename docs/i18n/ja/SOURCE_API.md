@@ -733,7 +733,7 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
-Pixiv は Web ホストが `Park.__native.authorSearch === true` を提供する場合に限り、`searchAuthors` と `searchLink` を登録し作者リンクを有効にします。候補には `{keyword, page}`、作者とタブの取得には `{url}` を渡します。作者は作品と別にサイト内 ID で識別し、アバターにはセッション認可を使います。
+Pixiv はホスト（Web、macOS、Linux、Windows）が `Park.__native.authorSearch === true` を提供する場合に限り、`searchAuthors` と `searchLink` を登録し作者リンクを有効にします。候補には `{keyword, page}`、作者とタブの取得には `{url}` を渡します。作者は作品と別にサイト内 ID で識別し、アバターにはセッション認可を使います。
 
 `searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 

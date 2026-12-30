@@ -349,11 +349,13 @@ public static class WorkDetailAndReadersViews
                         hostWindow.OpenSource(source, keyword, filters, returnView: stageHost), tagLabels, TranslateGroup) is { } multiTag)
                         overview.Children.Add(multiTag);
                     var tagList = DetailTagSearch.Groups();
-                    if (detail.Item.Authors.Count > 0 && !detail.TagGroups.SelectMany(group => group.Tags)
-                        .Any(tag => detail.Item.Authors.Contains(tag.Name)))
+                    // 同名标签只检索作品，不能替代插件提供的精确作者主页。
+                    var authorSearch = detail.Item.RawJson["authorSearch"] as System.Text.Json.Nodes.JsonObject;
+                    var hasProfile = srcRec?.Manifest.Capabilities.SearchAuthors == true && authorSearch?["url"] is not null;
+                    if (detail.Item.Authors.Count > 0 && (hasProfile || !detail.TagGroups.SelectMany(group => group.Tags)
+                        .Any(tag => detail.Item.Authors.Contains(tag.Name))))
                     {
                         var authors = DetailTagSearch.AddGroup(tagList, L.Tr("作者"));
-                        var authorSearch = detail.Item.RawJson["authorSearch"] as System.Text.Json.Nodes.JsonObject;
                         foreach (var author in detail.Item.Authors)
                         {
                             var authorButton = DetailTagSearch.Chip(author);

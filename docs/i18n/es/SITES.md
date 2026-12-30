@@ -48,7 +48,7 @@ Al iniciar sesión manualmente en PicACG (哔咔漫画), la aplicación conserva
 
 Abre Pixiv en Comunidades de creadores y elige Novelas, o selecciona Novelas en el filtro Tipo de obra. En Web, macOS, Linux y Windows, pega el enlace de una novela en el buscador de Pixiv para abrir su ficha. Los favoritos y el progreso se guardan por obra. En la ficha puedes abrir la entrega anterior o siguiente si está disponible. El lector muestra texto sin formato. Consulta las ilustraciones en el original. Se aplican la misma sesión y los permisos de Pixiv.
 
-En Web, selecciona Autor en la búsqueda de Pixiv. Para buscar por apodo debes iniciar sesión en Pixiv. Puedes usar un UID numérico o pegar un enlace a un perfil público sin iniciar sesión. Pulsa el nombre del autor en la ficha de una obra para abrir la pestaña correspondiente y explorar por páginas sus ilustraciones, mangas y novelas. En instalaciones existentes, revisa la actualización de Pixiv en Sitios.
+En Web, macOS, Linux y Windows, selecciona Autor en Pixiv para buscar por autor. Para buscar por apodo debes iniciar sesión en Pixiv. Puedes usar un UID numérico o pegar un enlace a un perfil público sin iniciar sesión. Pulsa el nombre del autor en la ficha de una obra para abrir la pestaña correspondiente y explorar por páginas sus ilustraciones, mangas y novelas. En instalaciones existentes, revisa la actualización de Pixiv en Sitios.
 
 Rule34Video muestra primero los vídeos mejor valorados. También puedes ver los más recientes, los más populares o explorar por categoría.
 

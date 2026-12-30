@@ -722,7 +722,7 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
-Web 호스트가 `Park.__native.authorSearch === true`를 제공할 때만 Pixiv가 `searchAuthors`와 `searchLink`를 등록하고 작가 링크를 활성화합니다. 후보는 `{keyword, page}`, 작가 한 명과 탭은 `{url}`로 조회합니다. 작가는 작품과 구분하고 사이트 ID로 식별합니다. 아바타는 세션 권한을 사용합니다.
+호스트(Web, macOS, Linux, Windows)가 `Park.__native.authorSearch === true`를 제공할 때만 Pixiv가 `searchAuthors`와 `searchLink`를 등록하고 작가 링크를 활성화합니다. 후보는 `{keyword, page}`, 작가 한 명과 탭은 `{url}`로 조회합니다. 작가는 작품과 구분하고 사이트 ID로 식별합니다. 아바타는 세션 권한을 사용합니다.
 
 `searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 

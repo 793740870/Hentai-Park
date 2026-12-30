@@ -123,6 +123,7 @@ public struct InstalledSite: Identifiable, Sendable {
   public let entryFeed: Feed?
   public let search: Bool?
   public let searchSuggestions: Bool
+  public let searchAuthors: Bool
   public let searchEnabled: Bool
   let workIDPattern: String?
   public let detail: Bool
@@ -176,6 +177,7 @@ public struct InstalledSite: Identifiable, Sendable {
     searchEnabled = site["enabled"] as? Bool != false
     workIDPattern = site["idPattern"] as? String
     searchSuggestions = site["searchSuggestions"] as? Bool == true
+    searchAuthors = site["searchAuthors"] as? Bool == true
     detail = site["detail"] as? Bool == true
     comments = site["comments"] as? Bool == true
     related = site["related"] as? Bool == true
@@ -356,6 +358,26 @@ public struct AuthorSearch: Decodable, Sendable {
   public let filters: [String: PluginOptionValue]?
   public let url: String?
 }
+
+#if os(macOS)
+/// 候选与主页共用作者卡片，作者 ID 与作品 ID 各自独立。
+public struct SiteAuthorPage: Decodable, Sendable {
+  public struct Author: Decodable, Identifiable, Sendable {
+    public let id, name: String
+    public let url: URL
+    public let avatar: String?
+  }
+  public struct Tab: Decodable, Sendable {
+    public let label: String
+    public let url: URL
+  }
+  public let items: [Author]
+  public let hasNext: Bool
+  public let total: Int?
+  public let tabs: [Tab]?
+  public let selected: URL?
+}
+#endif
 
 public enum SiteLinkTarget: Sendable {
   case work(InstalledSite, String)
@@ -984,6 +1006,36 @@ extension ProgressSession {
       throw error
     }
   }
+
+  #if os(macOS)
+  /// 关键词查询候选，已识别的主页地址查询分类。继续由站点服务处理会话与确认。
+  public func siteAuthors(_ library: SourceLibrary, site: InstalledSite, keyword: String,
+    profile: URL?, page: Int, confirmation: ManualRead?) async throws -> SiteAuthorPage {
+    guard site.searchAuthors else { throw SourceFailure.Unsupported }
+    let input: [String: Any]
+    if let profile { input = ["url": profile.absoluteString] }
+    else { input = ["keyword": keyword, "page": page] }
+    let data = try JSONSerialization.data(withJSONObject: [input])
+    let raw = try await siteRead(library, site: site.key, method: .searchAuthors,
+      arguments: String(decoding: data, as: UTF8.self), confirmation: confirmation)
+    let result = try JSONDecoder().decode(SiteAuthorPage.self, from: Data(raw.utf8))
+    func validAddress(_ url: URL) -> Bool {
+      url.scheme == "https" && url.host != nil && (url.port ?? 443) == 443 &&
+        url.user == nil && url.password == nil
+    }
+    guard result.items.count <= 100, result.items.allSatisfy({
+      !$0.id.isEmpty && !$0.name.isEmpty && validAddress($0.url)
+    }) else { throw SiteReadError.malformed }
+    if let profile {
+      guard result.items.count == 1, let tabs = result.tabs, (1...32).contains(tabs.count),
+            let selected = result.selected, tabs.contains(where: { $0.url == selected }),
+            Set(tabs.map(\.url)).count == tabs.count,
+            tabs.allSatisfy({ validAddress($0.url) && $0.url.host == profile.host && !$0.label.isEmpty })
+      else { throw SiteReadError.malformed }
+    }
+    return result
+  }
+  #endif
 
   public func contentLink(_ library: SourceLibrary, source: InstalledSite, address: String,
     confirmation: ManualRead? = nil, currentSiteOnly: Bool = false) async throws -> SiteLinkTarget {

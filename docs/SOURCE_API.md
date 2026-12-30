@@ -827,7 +827,7 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
-仅当 Web 宿主提供 `Park.__native.authorSearch === true` 时，Pixiv 才注册 `searchAuthors` 和 `searchLink` 并扩展作者链接。用 `{keyword, page}` 查询候选，或用 `{url}` 读取单个作者及分类。作者独立于作品，按站内 ID 区分，头像使用会话授权。
+仅当宿主（Web、macOS、Linux、Windows）提供 `Park.__native.authorSearch === true` 时，Pixiv 才注册 `searchAuthors` 和 `searchLink` 并扩展作者链接。用 `{keyword, page}` 查询候选，或用 `{url}` 读取单个作者及分类。作者独立于作品，按站内 ID 区分，头像使用会话授权。
 
 `searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 

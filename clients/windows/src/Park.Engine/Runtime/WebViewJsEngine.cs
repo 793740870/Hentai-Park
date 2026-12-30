@@ -428,6 +428,7 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
             window.chrome.webview.postMessage(JSON.stringify({ id: '', name, payload }));
           }
           window.Park = { __native: {
+            authorSearch: true,
             preferDocumentNavigation: true,
             request: (o) => call('park_request', o),
             chatRequest: (o) => call('park_chat_request', o),

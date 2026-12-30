@@ -2,6 +2,8 @@ use super::*;
 use park_ffi::{BrowseMethod, DownloadBook, OfflineChapter};
 use std::{cell::Cell, collections::VecDeque};
 
+// 作者候选和主页交给独立面板，作者的作品仍使用当前目录和分页器。
+mod authors;
 mod comments;
 mod community;
 pub(super) mod covers;
@@ -20,9 +22,16 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
             .or_else(|| m["feeds"][0]["key"].as_str())
             .unwrap_or("")
             .to_string();
-        let list = Catalog::new(s.clone(), p.clone(), Rc::new(m), feed, false);
+        // 作者和作品的输入互斥显示。单独容纳作品区，切换时不销毁已加载的目录。
+        let author_mode = authors::enabled(&m);
+        let mut works = p.clone();
+        if author_mode {
+            works.body = column(14);
+        }
+        let list = Catalog::new(s.clone(), works, Rc::new(m), feed, false);
         let search = gtk::SearchEntry::new();
         let toolbar = row(8);
+        let work_tools = if author_mode { row(8) } else { toolbar.clone() };
         let can_search = list.manifest["capabilities"]["search"] == true;
         let target = Rc::downgrade(&list);
         let search_works = button(&s.tr("搜索作品"), move || {
@@ -55,7 +64,7 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
                     c.enter_feed();
                 }
             });
-            toolbar.append(&choices);
+            work_tools.append(&choices);
         }
         p.body.append(&toolbar);
         if can_search {
@@ -63,8 +72,8 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
             search.set_visible(!directory);
             search_works.set_visible(directory);
             bind_site_search(&list, &search);
-            toolbar.append(&search);
-            toolbar.append(&search_works);
+            work_tools.append(&search);
+            work_tools.append(&search_works);
         } else {
             bind_directory_focus(&list, &p);
         }
@@ -97,6 +106,9 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
         more.set_halign(gtk::Align::End);
         toolbar.append(&more);
         list.mount();
+        if author_mode {
+            authors::bind_search(&list, &p, &toolbar, &work_tools);
+        }
         if !list.feed.borrow().is_empty() {
             list.enter_feed();
         }
@@ -139,6 +151,9 @@ fn bind_site_search(list: &Rc<Catalog>, search: &gtk::SearchEntry) {
                         }
                         let item = json!({"id":id,"title":catalog.shell.tr("作品详情")});
                         detail(catalog.shell.clone(), catalog.manifest.clone(), item);
+                    }
+                    Ok(target) if target["type"] == "search" && authors::enabled(&catalog.manifest) => {
+                        authors::open(catalog.shell.clone(), catalog.manifest.clone(), string(&target, "url"));
                     }
                     Ok(_) => catalog.submit_keyword(next),
                     Err(message) => catalog.shell.toast(&catalog.shell.tr(message)),
@@ -407,6 +422,8 @@ struct Catalog {
     shell: Rc<Shell>,
     page: Page,
     manifest: Rc<Value>,
+    // 有值时由插件的作者栏目地址决定请求，不叠加站内搜索或推荐筛选。
+    author_link: RefCell<Option<String>>,
     feed: RefCell<String>,
     query: RefCell<String>,
     options: RefCell<Value>,
@@ -432,6 +449,7 @@ impl Catalog {
             page,
             list_layout: Cell::new(list_layout(&m)),
             manifest: m,
+            author_link: RefCell::default(),
             feed: RefCell::new(feed),
             filters: Default::default(),
             controls: row(6),
@@ -481,25 +499,8 @@ impl Catalog {
     }
 
     fn can_resolve_link(&self, input: &str) -> bool {
-        if self.manifest["capabilities"]["resolveContentLink"] != true
-            || !input.starts_with("https://")
-            || input.contains(char::is_whitespace)
-        {
-            return false;
-        }
-        let Ok(url) = url::Url::parse(input) else {
-            return false;
-        };
-        let Some(host) = url.domain() else {
-            return false;
-        };
-        url.username().is_empty()
-            && url.password().is_none()
-            && url.port().is_none()
-            && rows(&self.manifest["domains"])
-                .iter()
-                .filter_map(Value::as_str)
-                .any(|domain| host == domain || host.ends_with(&format!(".{domain}")))
+        self.manifest["capabilities"]["resolveContentLink"] == true
+            && authors::data::site_url(&self.manifest, input)
     }
 
     fn channel(&self) -> &Value {
@@ -888,6 +889,7 @@ impl Catalog {
         if self.shell.app.data_saving()
             || !self.shell.window.is_active()
             || !self.page.scroll.is_mapped()
+            || !self.page.body.is_mapped()
             || self.jump.get().is_some()
             || self.loading_page.get().is_some()
             || *self.filters.borrow() != LocalFilters::default()
@@ -907,7 +909,7 @@ impl Catalog {
     fn reload(self: &Rc<Self>) {
         self.jump.set(None);
         *self.cursors.borrow_mut() = vec![Value::Null];
-        if self.displayed.borrow().is_null() {
+        if self.author_link.borrow().is_none() && self.displayed.borrow().is_null() {
             filters::load_restored(self.clone());
         } else {
             self.load(0);
@@ -961,7 +963,12 @@ impl Catalog {
         } else {
             self.cursors.borrow()[index].clone()
         };
-        let (method, args) = if query.is_empty() && !self.explicit_search {
+        let (method, args) = if let Some(url) = self.author_link.borrow().as_deref() {
+            (
+                BrowseMethod::SearchLink,
+                json!([url, {"page":index+1,"cursor":cursor}]),
+            )
+        } else if query.is_empty() && !self.explicit_search {
             (
                 BrowseMethod::Feed,
                 json!([*self.feed.borrow(),{"page":index+1,"cursor":cursor,"options":*self.options.borrow(),"common":*self.common.borrow()}]),
@@ -980,10 +987,10 @@ impl Catalog {
             clear(&self.out);
         }
         let next_args = args.clone();
-        let short_method = if matches!(method, BrowseMethod::Feed) {
-            "feed"
-        } else {
-            "search"
+        let short_method = match method {
+            BrowseMethod::Feed => "feed",
+            BrowseMethod::SearchLink => "searchLink",
+            _ => "search",
         };
         read(
             self.shell.clone(),
@@ -1934,8 +1941,13 @@ fn render_detail(
                     author_lists::collect(s.clone(), source.clone(), url.clone(), name.clone())
                 }));
             }
+            let manifest = m.clone();
             let chip = button(author, move || {
-                open_site(s.clone(), p.clone(), source.clone(), url.clone())
+                if authors::enabled(&manifest) {
+                    authors::open(s.clone(), manifest.clone(), url.clone());
+                } else {
+                    open_site(s.clone(), p.clone(), source.clone(), url.clone());
+                }
             });
             chip.add_css_class("park-action-tag");
             authors.insert(&chip, -1);
