@@ -722,6 +722,10 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
+只有 Web 宿主提供 `Park.__native.authorSearch === true` 時，Pixiv 才會註冊 `searchAuthors` 和 `searchLink` 並擴充作者連結。用 `{keyword, page}` 搜尋候選，或用 `{url}` 讀取單一作者與分類。作者獨立於作品，按站內 ID 區分，頭像使用工作階段授權。
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
+
 - `WorkItem`、`WorkDetail` 和 `SubscriptionPost` 的頂層欄位 `commentsAvailable?: boolean` 表示該作品是否開放留言。嚴格布林值 `false` 隱藏留言入口；`true` 仍要求來源支援 `capabilities.comments`；省略或非布林值表示未知，依來源能力顯示。留言數為 0 不代表關閉留言。讀取時若發現原貼文已關閉留言，拋出 `UNSUPPORTED`，不得以空清單掩蓋。
 - `workId` 使用來源的作品識別；`context` 攜帶原頁面、分集或排行榜脈絡。分集留言須依作品與集數隔離，不得混入其他集。
 - `id` 是來源內穩定、非空的字串；`author.name` 可為空，不得捏造暱稱。正文至少包含非空文字或有效圖片，純圖片留言也須保留。`date` 保留原站顯示文字或 ISO 時間；`likes`、`replyCount` 為非負數，`rating` 為 0–5，`spoiler` 標記劇透。

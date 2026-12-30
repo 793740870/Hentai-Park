@@ -733,6 +733,10 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
+Pixiv は Web ホストが `Park.__native.authorSearch === true` を提供する場合に限り、`searchAuthors` と `searchLink` を登録し作者リンクを有効にします。候補には `{keyword, page}`、作者とタブの取得には `{url}` を渡します。作者は作品と別にサイト内 ID で識別し、アバターにはセッション認可を使います。
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
+
 - `WorkItem`、`WorkDetail`、`SubscriptionPost` の任意のトップレベルフィールド `commentsAvailable?: boolean` は、その作品でコメントが有効かを示します。厳密な真偽値 `false` はコメント入口を非表示にし、`true` でもソースの `capabilities.comments` が必要です。省略または真偽値以外は不明として、ソースの能力に従って表示します。件数 0 はコメントの無効化を意味しません。読み取り時に元投稿のコメントが無効だと判明した場合は、空の一覧で隠さず `UNSUPPORTED` を送出します。
 - `workId` はソース内の作品識別子です。`context` は元のページ、エピソード、ランキングの情報を保持します。コメントを作品とエピソードごとに分離してください。
 - `id` は安定した空でない文字列です。`author.name` は空でも構いませんが、名前を作らないでください。本文には空でないテキストまたは有効な画像が必要です。画像だけのコメントも保持します。`date` は原サイトの表示または ISO 時刻、`likes` と `replyCount` は非負数、`rating` は 0–5、`spoiler` はネタバレの印です。

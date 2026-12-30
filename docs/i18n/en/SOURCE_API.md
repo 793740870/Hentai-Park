@@ -733,6 +733,10 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
+Pixiv registers `searchAuthors` and `searchLink` and enables profile links only when the Web host provides `Park.__native.authorSearch === true`. Pass `{keyword, page}` for candidates or `{url}` for one author and their tabs. Authors are separate from works and identified by site ID. Avatars use session authorization.
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
+
 - The optional top-level `commentsAvailable?: boolean` field on `WorkItem`, `WorkDetail` and `SubscriptionPost` indicates whether comments are enabled for that work. Strict boolean `false` hides the comment entry; `true` still requires the source's `capabilities.comments`. An omitted or non-boolean value means unknown, so source capabilities determine visibility. A count of 0 does not mean comments are disabled. If a read discovers that the original post has disabled comments, throw `UNSUPPORTED` instead of hiding that state behind an empty list.
 - `workId` identifies the source work; `context` carries the original page, episode or ranking board. Keep episode comments separate by work and episode.
 - `id` is a stable, nonempty source-local string. `author.name` may be empty; never invent names. Preserve comments containing only images; each body needs nonempty text or a valid image. `date` retains the original display text or ISO time. `likes` and `replyCount` are nonnegative, `rating` is 0–5, and `spoiler` flags spoilers.

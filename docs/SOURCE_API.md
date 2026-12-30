@@ -827,6 +827,10 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
+仅当 Web 宿主提供 `Park.__native.authorSearch === true` 时，Pixiv 才注册 `searchAuthors` 和 `searchLink` 并扩展作者链接。用 `{keyword, page}` 查询候选，或用 `{url}` 读取单个作者及分类。作者独立于作品，按站内 ID 区分，头像使用会话授权。
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
+
 - `WorkItem`、`WorkDetail` 和 `SubscriptionPost` 的顶层字段 `commentsAvailable?: boolean` 表示该作品是否开放评论。严格布尔值 `false` 隐藏评论入口；`true` 仍要求源支持 `capabilities.comments`；缺省或非布尔值表示未知，按源能力显示。评论数为 0 不代表关闭评论。读取时若发现原帖已关闭评论，抛出 `UNSUPPORTED`，不能用空列表掩盖。
 - `workId` 使用该源的作品身份；`context` 携带原页面、分集或榜单上下文。分集评论必须按作品与分集隔离，不能把其他集的评论拼入当前列表。
 - `id` 是源内稳定、非空字符串；`author.name` 可为空，不得造昵称。正文至少有非空文字或有效图片，纯图片评论也要保留。`date` 保留原站显示文本或 ISO 时间；`likes` 和 `replyCount` 为非负数，`rating` 为 0–5，`spoiler` 标记剧透。

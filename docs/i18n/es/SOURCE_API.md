@@ -733,6 +733,10 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
+Pixiv registra `searchAuthors` y `searchLink` y activa los enlaces de autor solo si el entorno Web ofrece `Park.__native.authorSearch === true`. Usa `{keyword, page}` para obtener candidatos o `{url}` para un autor y sus pestañas. Los autores se identifican por su ID en el sitio y se gestionan aparte de las obras. Los avatares usan la autorización de sesión.
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
+
 - El campo opcional de nivel superior `commentsAvailable?: boolean` de `WorkItem`, `WorkDetail` y `SubscriptionPost` indica si la obra tiene comentarios habilitados. El booleano estricto `false` oculta la entrada; `true` sigue requiriendo `capabilities.comments` de la fuente. Un valor omitido o no booleano indica un estado desconocido, por lo que la capacidad de la fuente determina su visibilidad. Un recuento de 0 no significa que estén desactivados. Si durante la lectura se descubre que la publicación original desactivó los comentarios, lanza `UNSUPPORTED` en lugar de ocultar ese estado con una lista vacía.
 - `workId` identifica la obra en la fuente; `context` conserva la página original, el episodio o la clasificación. Separe los comentarios por obra y episodio.
 - `id` es una cadena estable y no vacía de la fuente. `author.name` puede estar vacío; no invente nombres. El cuerpo necesita texto no vacío o una imagen válida; conserve los comentarios que solo contienen imágenes. `date` conserva el texto original o la hora ISO. `likes` y `replyCount` no son negativos, `rating` va de 0 a 5 y `spoiler` marca revelaciones.

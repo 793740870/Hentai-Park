@@ -722,6 +722,10 @@ resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {
 searchLink(url, request) // WorkPage
 ```
 
+Web 호스트가 `Park.__native.authorSearch === true`를 제공할 때만 Pixiv가 `searchAuthors`와 `searchLink`를 등록하고 작가 링크를 활성화합니다. 후보는 `{keyword, page}`, 작가 한 명과 탭은 `{url}`로 조회합니다. 작가는 작품과 구분하고 사이트 ID로 식별합니다. 아바타는 세션 권한을 사용합니다.
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
+
 - `WorkItem`, `WorkDetail`, `SubscriptionPost`의 선택적 최상위 필드 `commentsAvailable?: boolean`은 해당 작품의 댓글 활성화 여부를 나타냅니다. 엄격한 불리언 값 `false`이면 댓글 진입 버튼을 숨기며, `true`여도 소스의 `capabilities.comments`가 필요합니다. 생략하거나 불리언이 아니면 알 수 없는 상태로 보고 소스 기능에 따라 표시합니다. 댓글 수 0은 댓글이 비활성화되었다는 뜻이 아닙니다. 읽는 중 원본 게시물의 댓글이 비활성화된 것으로 확인되면 빈 목록으로 감추지 말고 `UNSUPPORTED`를 발생시킵니다.
 - `workId`는 소스의 작품 식별자이며 `context`는 원본 페이지, 회차 또는 순위 정보를 담습니다. 작품과 회차별 댓글을 분리하세요.
 - `id`는 소스 내에서 안정적인 비어 있지 않은 문자열입니다. `author.name`은 비워 둘 수 있지만 이름을 지어내면 안 됩니다. 본문에는 비어 있지 않은 텍스트나 유효한 이미지가 필요하며 이미지 전용 댓글도 보존합니다. `date`는 원본 표시 또는 ISO 시각, `likes`와 `replyCount`는 음수가 아닌 수, `rating`은 0–5, `spoiler`는 스포일러 표시입니다.

@@ -1,5 +1,5 @@
 /* Pixiv 插画、漫画和小说。按栏目、搜索条件及已有账号读取原站 JSON。
- * 画作保留数字 ID，小说按篇独立编号。先读作品转换和正文解析，再看列表、详情及阅读分流。
+ * 画作保留数字 ID，小说按篇独立编号。先读作品转换和正文解析，再看 Web 作者目录、列表与阅读分流。
  */
 (function () {
   'use strict';
@@ -138,7 +138,119 @@
     return works.filter(w => w && !w.isMasked && !w.isAdContainer && !w.isUnlisted &&
       /^[1-9]\d{0,11}$/.test(String(w.id)));
   }
+  // 只有支持作者目录的宿主才注册新方法。旧宿主仍按原有的作品契约处理作者。
+  const authorEnabled = Park.__native?.authorSearch === true;
+  const uidPattern = /^[1-9]\d{0,11}$/;
+  const categories = [
+    {path: 'illustrations', key: 'illusts', label: '插画'},
+    {path: 'manga', key: 'manga', label: '漫画'},
+    {path: 'novels', key: 'novels', label: '小说'},
+  ];
+  function profileUrl(uid, category) {
+    return HOME + '/users/' + uid + (category ? '/' + category : '');
+  }
+  // 只接受作者首页和已实现的栏目，不能把收藏、标签筛选或分页链接误当作完整主页。
+  function profileTarget(value) {
+    let url;
+    try { url = new URL(value); } catch (_) { return null; }
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
+        !['www.pixiv.net', 'pixiv.net'].includes(url.hostname) ||
+        [...url.searchParams.keys()].some(key => !['utm_source', 'utm_medium', 'utm_campaign'].includes(key))) return null;
+    const match = /^\/(?:[a-z]{2}\/)?users\/([1-9]\d{0,11})(?:\/(illustrations|manga|novels))?\/?$/.exec(url.pathname);
+    return match ? {uid: match[1], category: match[2], url: profileUrl(match[1], match[2])} : null;
+  }
+  function authorLink(work, category) {
+    if (!authorEnabled || !uidPattern.test(String(work.userId))) return {};
+    return {authorSearch: {url: profileUrl(work.userId, category)}};
+  }
+  function authorCard(user, uid) {
+    if (!uidPattern.test(uid) || String(user?.userId) !== uid || !user.name) throw Park.error('PARSE', PARSE);
+    return {id: uid, name: String(user.name), url: profileUrl(uid),
+      ...(user.image ? {avatar: imageUrl(user.image)} : {})};
+  }
+  async function loadAuthor(site, uid) {
+    const user = await site.request('/ajax/user/' + uid, {full: 0, lang: 'zh'});
+    return authorCard(user, uid);
+  }
+  // 索引只含作品编号。正式翻页按编号降序批量取卡片，不逐条请求详情。
+  async function authorIndex(site, uid) {
+    const data = await site.request('/ajax/user/' + uid + '/profile/all', {lang: 'zh'});
+    for (const {key} of categories) {
+      if (!data?.[key] || typeof data[key] !== 'object') throw Park.error('PARSE', PARSE);
+    }
+    return data;
+  }
+  function selectCategory(target, index) {
+    if (target.category) return categories.find(c => c.path === target.category);
+    return categories.find(c => Object.keys(index[c.key]).length) || categories[0];
+  }
+  const authorMethods = {
+    // 主页请求返回可选栏目，纯数字精确匹配 UID。昵称查询必须有有效的 Pixiv 会话。
+    async searchAuthors({keyword, url, page = 1}) {
+      if (url) {
+        const target = profileTarget(url);
+        if (!target) throw Park.error('CONFIG', 'Pixiv 筛选参数无效');
+        const [author, index] = await Promise.all([loadAuthor(this, target.uid), authorIndex(this, target.uid)]);
+        const selected = profileUrl(target.uid, selectCategory(target, index).path);
+        const tabs = categories.map(c => ({label: c.label, url: profileUrl(target.uid, c.path)}));
+        return {items: [author], tabs, selected, hasNext: false};
+      }
+      const nick = String(keyword || '').trim();
+      if (!nick) throw Park.error('CONFIG', 'Pixiv 筛选参数无效');
+      if (uidPattern.test(nick)) return {items: [await loadAuthor(this, nick)], hasNext: false};
+      if (/^\d+$/.test(nick)) throw Park.error('CONFIG', 'Pixiv 筛选参数无效');
+      await this.requireLogin();
+      const data = await this.request('/ajax/search/users',
+        {nick, s_mode: 's_usr', i: 1, p: pageNumber(page), lang: 'zh'});
+      const ids = data?.page?.userIds;
+      if (!Array.isArray(ids) || ids.length > 100) throw Park.error('PARSE', PARSE);
+      // 仅按原站结果中的 UID 排序、去重，绝不从作品标题或昵称反推身份。
+      const users = new Map(thumbnailList(data.users).map(user => [String(user.userId), user]));
+      const items = [];
+      for (const uid of new Set(ids.map(String))) {
+        if (!uidPattern.test(uid)) throw Park.error('PARSE', PARSE);
+        const user = users.get(uid);
+        items.push(user?.name ? authorCard(user, uid) : await loadAuthor(this, uid));
+      }
+      // 原站给出末页时优先采用。未提供时允许手动续查，空页或累计达到总量后停止。
+      const last = Number(data.page.lastPage);
+      const total = Number(data.page.total);
+      let hasNext = items.length > 0;
+      if (Number.isSafeInteger(last) && last > 0) hasNext = hasNext && page < last;
+      else if (page === 1 && Number.isSafeInteger(total)) hasNext = hasNext && items.length < total;
+      return {items, hasNext, ...(Number.isSafeInteger(total) && total >= 0 ? {total} : {})};
+    },
+    async searchLink(url, {page = 1, cursor} = {}) {
+      const target = profileTarget(url);
+      if (!target) throw Park.error('CONFIG', 'Pixiv 筛选参数无效');
+      const index = await authorIndex(this, target.uid);
+      const category = selectCategory(target, index);
+      const ids = Object.keys(index[category.key]).sort((a, b) => Number(b) - Number(a));
+      if (ids.some(id => !uidPattern.test(id))) throw Park.error('PARSE', PARSE);
+      // 上次最后一个编号是排他上界，作者期间发新作品不会挤掉或重复下一页内容。
+      const number = pageNumber(page);
+      if (cursor != null && !uidPattern.test(String(cursor))) throw Park.error('CONFIG', PARSE);
+      const remaining = cursor == null ? ids.slice((number - 1) * 24) : ids.filter(id => Number(id) < Number(cursor));
+      const batch = remaining.slice(0, 24);
+      if (!batch.length) return {items: [], page: number, hasNext: false};
+      const novels = category.key === 'novels';
+      const content = category.key === 'manga' ? 'manga' : 'illust';
+      // SDK 的普通 params 不支持重复键，编号已限定为纯数字。
+      const path = '/ajax/user/' + target.uid + '/profile/' + (novels ? 'novels' : 'illusts') +
+        '?' + batch.map(id => 'ids%5B%5D=' + id).join('&');
+      const data = await this.request(path, {lang: 'zh', is_first_page: number === 1 ? 1 : 0,
+        ...(novels ? {} : {work_category: content})});
+      if (!data?.works || typeof data.works !== 'object') throw Park.error('PARSE', PARSE);
+      const works = batch.map(id => data.works[id]).filter(w => w && !w.isUnlisted && !w.isMasked);
+      if (works.some(w => String(w.userId) !== target.uid || !batch.includes(String(w.id)))) throw Park.error('PARSE', PARSE);
+      const items = novels ? visibleNovels(works).map(novelItem) :
+        works.filter(w => isVisible(w, content)).map(w => toItem(w));
+      const hasNext = remaining.length > batch.length;
+      return {items, page: number, hasNext, cursor: hasNext ? batch[batch.length - 1] : null};
+    },
+  };
   Park.register({
+    ...(authorEnabled ? authorMethods : {}),
     i18n: {
       "zh-Hant": {"Pixiv Cookie 格式无效":"Pixiv Cookie 格式無效","Pixiv 作品编号无效":"Pixiv 作品編號無效","Pixiv 动图暂不支持，请在站点查看":"Pixiv 動圖暫不支援，請在站點查看","Pixiv 筛选参数无效":"Pixiv 篩選參數無效","Pixiv 请求失败，请检查网络后重试":"Pixiv 請求失敗，請檢查網路後重試","Pixiv 账号":"Pixiv 帳號","Pixiv 返回的数据无效，请稍后重试":"Pixiv 傳回的資料無效，請稍後重試","作品类型":"作品類型","内容分级":"內容分級","匹配方式":"比對方式","插画":"插畫","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"插畫、漫畫與小說社群，支援推薦、排行、搜尋、原圖與小說閱讀","标签完全匹配":"標籤完全比對","标签部分匹配":"標籤部分比對","标题与简介":"標題與簡介","每日":"每日","站点默认":"站點預設","粘贴 Pixiv 的 PHPSESSID 值":"貼上 Pixiv 的 PHPSESSID 值","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"請登入 Pixiv；Cookie 可能已過期，R-18 內容還需在站點開啟顯示權限","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"輸入關鍵字或標籤，可篩選漫畫、插畫、小說與 R-18 內容","默认作品类型":"預設作品類型","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"登入可獲得個人化推薦、按讚與收藏；R-18 內容需開啟顯示權限。Cookie 僅儲存在本機。","作者其他作品":"作者其他作品","原站不支持取消点赞":"原站不支援取消按讚","上一篇":"上一篇","下一篇":"下一篇","此功能仅支持插画和漫画":"此功能僅支援插畫和漫畫"},
       "ja": {"Pixiv Cookie 格式无效":"Pixiv Cookie の形式が無効です","Pixiv 作品编号无效":"Pixiv の作品 ID が無効です","Pixiv 动图暂不支持，请在站点查看":"Pixiv のうごイラは未対応です。サイトでご覧ください","Pixiv 筛选参数无效":"Pixiv の絞り込み条件が無効です","Pixiv 请求失败，请检查网络后重试":"Pixiv へのリクエストに失敗しました。ネットワークを確認して再試行してください","Pixiv 账号":"Pixiv アカウント","Pixiv 返回的数据无效，请稍后重试":"Pixiv の応答データが無効です。後でもう一度お試しください","作品类型":"作品種別","内容分级":"対象年齢","匹配方式":"一致方式","插画":"イラスト","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"イラスト・漫画・小説のコミュニティ。おすすめ、ランキング、検索、原寸画像と小説の閲覧に対応","标签完全匹配":"タグの完全一致","标签部分匹配":"タグの部分一致","标题与简介":"タイトルと説明","每日":"毎日","站点默认":"サイトの既定値","粘贴 Pixiv 的 PHPSESSID 值":"Pixiv の PHPSESSID の値を貼り付け","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Pixiv にログインしてください。Cookie の期限が切れた可能性があります。R-18 はサイト側でも表示を有効にしてください","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"キーワードやタグを入力。漫画、イラスト、小説、R-18 で絞り込めます","默认作品类型":"既定の作品種別","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"ログインすると個別のおすすめ、いいね、ブックマークを利用できます。R-18 は表示設定が必要です。Cookie は端末のみに保存されます。","作者其他作品":"作者の他の作品","原站不支持取消点赞":"このサイトではいいねを取り消せません","上一篇":"前の話","下一篇":"次の話","此功能仅支持插画和漫画":"この機能はイラストと漫画のみ対応しています"},
@@ -148,7 +260,7 @@
       "ru": {"Pixiv Cookie 格式无效":"Некорректный формат Cookie Pixiv","Pixiv 作品编号无效":"Некорректный ID произведения Pixiv","Pixiv 动图暂不支持，请在站点查看":"Анимации Pixiv пока не поддерживаются. Смотрите их на сайте","Pixiv 筛选参数无效":"Некорректные параметры фильтра Pixiv","Pixiv 请求失败，请检查网络后重试":"Запрос Pixiv не удался. Проверьте сеть и повторите","Pixiv 账号":"Аккаунт Pixiv","Pixiv 返回的数据无效，请稍后重试":"Pixiv вернул некорректные данные. Повторите позже","作品类型":"Тип произведения","内容分级":"Возрастной рейтинг","匹配方式":"Режим совпадения","插画":"Иллюстрация","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"Сообщество иллюстраторов и авторов манги и романов. Рекомендации, рейтинги, поиск, оригиналы изображений и чтение романов","标签完全匹配":"Точное совпадение тега","标签部分匹配":"Частичное совпадение тега","标题与简介":"Название и описание","每日":"Ежедневно","站点默认":"По умолчанию на сайте","粘贴 Pixiv 的 PHPSESSID 值":"Вставьте значение PHPSESSID Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Войдите в Pixiv. Возможно, Cookie истёк; для R-18 также разрешите показ на сайте","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"Введите слово или тег. Фильтры по манге, иллюстрациям, романам и материалам R-18","默认作品类型":"Тип произведений по умолчанию","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"Войдите для персональных рекомендаций, отметок «Нравится» и закладок. Включите показ R-18 в настройках. Cookie хранятся только на устройстве.","作者其他作品":"Другие работы автора","原站不支持取消点赞":"Сайт не поддерживает отмену отметки «Нравится»","上一篇":"Предыдущая часть","下一篇":"Следующая часть","此功能仅支持插画和漫画":"Доступно только для иллюстраций и манги"},
       "ar": {"Pixiv Cookie 格式无效":"تنسيق Cookie الخاص بـ Pixiv غير صالح","Pixiv 作品编号无效":"معرّف عمل Pixiv غير صالح","Pixiv 动图暂不支持，请在站点查看":"رسوم Pixiv المتحركة غير مدعومة حالياً. شاهدها في الموقع","Pixiv 筛选参数无效":"معلمات تصفية Pixiv غير صالحة","Pixiv 请求失败，请检查网络后重试":"فشل طلب Pixiv. تحقّق من الشبكة وحاول مجدداً","Pixiv 账号":"حساب Pixiv","Pixiv 返回的数据无效，请稍后重试":"أعاد Pixiv بيانات غير صالحة. حاول لاحقاً","作品类型":"نوع العمل","内容分级":"تصنيف المحتوى","匹配方式":"طريقة المطابقة","插画":"رسوم","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"مجتمع للرسوم والمانغا والروايات يدعم التوصيات والتصنيفات والبحث وعرض الصور الأصلية وقراءة الروايات","标签完全匹配":"مطابقة تامة للوسم","标签部分匹配":"مطابقة جزئية للوسم","标题与简介":"العنوان والوصف","每日":"يومي","站点默认":"الإعداد الافتراضي للموقع","粘贴 Pixiv 的 PHPSESSID 值":"الصق قيمة PHPSESSID من Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"سجّل الدخول إلى Pixiv. قد تكون صلاحية Cookie انتهت؛ يجب أيضاً تفعيل عرض R-18 في الموقع","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"أدخل كلمة أو وسمًا وصفّ النتائج حسب المانغا أو الرسوم أو الروايات أو محتوى R-18","默认作品类型":"نوع العمل الافتراضي","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"سجّل الدخول للتوصيات الشخصية والإعجابات والمفضلة. فعّل عرض R-18 في إعدادات الحساب. تُحفظ ملفات Cookie على الجهاز فقط.","作者其他作品":"أعمال أخرى للمبدع","原站不支持取消点赞":"لا يدعم الموقع إلغاء الإعجاب","上一篇":"الجزء السابق","下一篇":"الجزء التالي","此功能仅支持插画和漫画":"متاح للرسوم والمانغا فقط"},
     },
-    key: 'pixiv', name: 'Pixiv', version: '0.0.17', minAppVersion: '0.9.2', type: 'comic', category: 'other',
+    key: 'pixiv', name: 'Pixiv', version: '0.0.18', minAppVersion: '0.9.2', type: 'comic', category: 'other',
     color: '#0096FA', icon: 'https://www.pixiv.net/favicon.ico',
     description: '插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读',
     homepage: HOME, domains: ['pixiv.net'], language: 'multi',
@@ -232,8 +344,10 @@
       const selected = options && options.content;
       return choice(!selected || selected === '@setting' ? this.config.content : selected, ['manga', 'illust'], 'manga');
     },
-    // 仅处理小说分享地址，画作链接和裸数字继续交给原来的匹配规则。
+    // 仅 Web 增加作者路径。画作链接和裸数字仍交给原来的匹配规则。
     resolveContentLink(value) {
+      const target = authorEnabled && profileTarget(value);
+      if (target) return {type: 'search', url: target.url};
       let url;
       try { url = new URL(value); } catch (_) { return null; }
       if (url.protocol !== 'https:' || url.username || url.password || url.port ||
@@ -554,7 +668,7 @@
           id: 'novel-' + idValue(other.id), title: other.title, mediaKind: 'novel', cover: '',
         }]});
       }
-      return {...item, subtitle: '', description: Park.html.strip(data.description),
+      return {...item, ...authorLink(data, 'novels'), subtitle: '', description: Park.html.strip(data.description),
         tags: [{namespace: 'tag', label: '标签', tags}], relatedSections, chapters: null};
     },
     async detail(id) {
@@ -565,6 +679,7 @@
         id: String(data.id), title: String(data.title || data.illustTitle || ''), mediaKind: 'comic',
         cover: imageUrl(data.urls.small || data.urls.regular || data.urls.original),
         coverAspect: Number(data.width) && Number(data.height) ? Number(data.width) / Number(data.height) : null,
+        ...authorLink(data, workType(data) === 1 ? 'manga' : 'illustrations'),
         url: HOME + '/artworks/' + data.id, authors: [String(data.userName || '')].filter(Boolean),
         description: Park.html.strip(String(data.description || data.illustComment || '').replace(/<br\s*\/?\s*>/gi, '\n')),
         category: Number(data.illustType) === 1 ? '漫画' : '插画', pages: Number(data.pageCount) || 0,
