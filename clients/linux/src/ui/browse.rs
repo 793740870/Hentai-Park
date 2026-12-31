@@ -1892,7 +1892,7 @@ fn render_detail(
                 let label = s.tr(if blocked { "取消屏蔽" } else { "屏蔽作者" });
                 let toggle = gtk::Button::with_label(&format!("{label} · {name}"));
                 let update = refresh.clone();
-                toggle.connect_clicked(move |_| {
+                toggle.connect_clicked(move |b| {
                     s.toggle_author_block(src.clone(), name.clone(), &id, b, update.clone());
                 });
                 management.append(&toggle);
