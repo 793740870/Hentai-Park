@@ -1,4 +1,7 @@
 {
+  "订阅更新通知": "Notificaciones de suscripciones",
+  "搜索设置": "Buscar ajustes",
+  "没有匹配的设置": "No se encontraron ajustes",
   "作者昵称、UID 或主页链接": "Apodo, UID o enlace al perfil",
   "无法识别作者主页链接": "No se reconoce el enlace al perfil del autor",
   "昵称搜索需要登录，仍可输入 UID 或主页链接。": "Inicia sesión para buscar por apodo. Puedes seguir usando el UID o el enlace al perfil.",

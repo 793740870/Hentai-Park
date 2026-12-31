@@ -956,6 +956,8 @@ extension View {
     @State private var savedAnchors: [Int: NovelReaderAnchor] = [:]
     @State private var subscriptionParent: LibraryDestination?
     @State private var searchPresented = false
+    @State private var settingsQuery = ""
+    @FocusState private var settingsSearchFocused: Bool
     @State private var interactionSources = Set<String>()
     @StateObject private var siteDisplayOrder = SiteDisplayOrder()
     @Binding var group: Int
@@ -1211,6 +1213,7 @@ extension View {
     private func choose(_ index: Int) {
         if index != group {
             searchPresented = false
+            settingsQuery = ""
             if access.privacy?.incognito == false {
                 savedRoutes[group] = destination
                 savedAnchors[group] = novelAnchor
@@ -1387,17 +1390,118 @@ extension View {
         }.padding(.top, ParkGap.s)
     }
 
-    @ViewBuilder private func profileRow(icon: String, title: String, subtitle: String, selected: Bool = false, action: @escaping () -> Void) -> some View {
-        Button {
+    private struct ProfileItem: Identifiable {
+        let icon: String
+        let title: String
+        var subtitle: String
+        var labels: [String] = []
+        var selected = false
+        let action: () -> Void
+        var id: String { title }
+    }
+
+    private struct ProfileGroup: Identifiable {
+        let title: String
+        let rows: [ProfileItem]
+        var id: String { title }
+    }
+
+    private var profileGroups: [ProfileGroup] {
+        func setting(_ section: AppleSettingsSection, _ subtitle: String, _ labels: [String]) -> ProfileItem {
+            ProfileItem(icon: section.symbol, title: section.title, subtitle: subtitle,
+                        labels: labels, selected: isSettingsSelected(section)) {
+                destination = .settings(section)
+            }
+        }
+
+        let theme = ["跟随系统", "浅色", "深色"][min(max(access.privacy?.themeMode ?? 0, 0), 2)]
+        var usage = [
+            setting(.appearance, theme, ["主题", "强调色", "界面语言", "首页兴趣", "每行封面数", "每行预览数",
+                                         "优先最新", "相册列数", "收起同一作品的媒体"]),
+            setting(.reading, "漫画、小说阅读与图片加载设置", [
+                "默认阅读模式", "预加载页数", "双页显示", "首页单独显示", "拆分宽页", "页间距", "翻页动画", "裁剪白边",
+                "点击翻页", "点击区域", "左右反转点击区域", "上下反转点击区域", "屏幕方向", "背景颜色", "显示页码",
+                "保持屏幕常亮", "调暗", "护眼（暖色）", "灰度", "反色", "重置滤镜", "字号", "阅读模式", "朗读速度",
+                "自动滚动速度", "显示阅读状态", "亮度遮罩", "字体", "粗体", "两端对齐", "字距", "行距", "段间距",
+                "首行缩进", "阅读主题", "页边距", "亮度跟随系统"
+            ]),
+            setting(.playback, "弹幕显示区域", ["音声", "后台播放", "直播弹幕"]),
+            setting(.shortVideo, "预加载与缓存保留设置", ["预加载视频数", "保留已看视频数",
+                "提前加载后续视频，保留最近看过的视频及缓冲。仅在当前页面有效；设为 0 可关闭，数量越多占用的内存和流量越多。"]),
+            setting(.shelf, "更新策略", ["下载并发设置", "同时下载站点数", "每站同时下载作品数", "每个下载任务的并发页数",
+                "仅在 Wi-Fi 下下载", "显示", "收藏", "下载", "浏览历史", "站点图标", "未读数徽标", "已下载徽标",
+                "导出 PDF", "每个文件最多页数", "读完后删除", "章节被标记为已读后删除它的下载（本地导入的作品除外）"]),
+            setting(.searchTranslation, "多语言搜索、内容翻译与词包", ["参与搜索的站点", "在线搜索联想",
+                "开启后，输入中的关键词可能发送给多个站点。无痕模式下暂停。", "目标语言", "自动翻译搜索关键词",
+                "按站点语言补充译词，无痕模式下暂停", "自动翻译可见内容", "官方标签翻译包", "翻译包管理"])
+        ]
+        if model.session != nil {
+            usage.append(ProfileItem(icon: "sparkles", title: "AI 服务设置", subtitle: "酒馆",
+                labels: ["接口地址", "模型名称", "API 密钥", "系统 Prompt", "温度", "最大输出 Token 数", "上下文 Token 数", "获取模型"]) {
+                showServiceSettings = true
+            })
+        }
+        usage.append(ProfileItem(icon: "person.text.rectangle", title: "角色卡与世界书", subtitle: "本地酒馆角色与世界书管理") {
+            destination = .localTavern
+        })
+
+        let groups = [
+            ProfileGroup(title: "", rows: [
+                ProfileItem(icon: "clock.arrow.circlepath", title: "浏览历史", subtitle: "查看最近看过的作品并继续播放") {
+                    presentedHistory = .all
+                }
+            ]),
+            ProfileGroup(title: "使用", rows: usage),
+            ProfileGroup(title: "连接与隐私", rows: [
+                setting(.network, "省流量模式", ["启动时检查插件更新", "HTTP 代理", "自定义 DoH", "备用 DNS",
+                    "原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。", "每个站点的图片并发数"]),
+                setting(.privacySecurity, access.privacy?.incognito == true ? "无痕模式" : "应用锁、模糊封面、安全屏幕",
+                    ["无痕模式", "暂停记录历史、阅读进度与已读状态", "应用锁", "模糊封面", "安全屏幕", "离开多久后重新锁定",
+                     "回复解锁并获取链接", "这个站点不再询问"]),
+                setting(.subscriptions, access.privacy?.subscriptionNotifications == true ? "已启用" : "已关闭",
+                    ["订阅通知", "通知显示预览", "订阅与通知设置"]),
+                setting(.filter, "管理屏蔽的作品、作者和标签", ["屏蔽词", "预设屏蔽", "普通规则", "扩大范围规则",
+                    "编辑屏蔽规则", "多语言别名（每行一个）"])
+            ]),
+            ProfileGroup(title: "数据", rows: [
+                ProfileItem(icon: "slider.horizontal.3", title: "站点", subtitle: "启用、排序、测速与添加站点") {
+                    destination = .manageSites
+                },
+                setting(.storage, "缓存、下载、数据库占用与清理", ["主页数据缓存", "媒体缓存", "删除已读章节的下载", "清除某个站点的 Cookie"]),
+                setting(.backup, "导出、恢复与自动备份", ["创建备份", "从文件恢复", "保留份数", "本机备份", "备份内容",
+                    "书库", "应用设置", "站点列表与站点设置", "站点登录与确认状态", "密码加密", "备份密码"]),
+                setting(.about, "运行日志与版本信息", ["HentaiPark"])
+            ])
+        ]
+        let term = settingsQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return groups }
+        func matches(_ key: String) -> Bool { access.tr(key).localizedCaseInsensitiveContains(term) }
+        return groups.compactMap { group in
+            if !group.title.isEmpty && matches(group.title) { return group }
+            let rows = group.rows.compactMap { item -> ProfileItem? in
+                if matches(item.title) || matches(item.subtitle) { return item }
+                guard let label = item.labels.first(where: matches) else { return nil }
+                var result = item
+                result.subtitle = label
+                return result
+            }
+            return rows.isEmpty ? nil : ProfileGroup(title: group.title, rows: rows)
+        }
+    }
+
+    private func profileRow(_ item: ProfileItem) -> some View {
+        let selected = item.selected
+        return Button {
+            settingsSearchFocused = false
             ParkHaptics.light()
-            action()
+            item.action()
         } label: {
             HStack(spacing: 12) {
-                ParkSettingsIconBadge(systemName: icon)
+                ParkSettingsIconBadge(systemName: item.icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(access.tr(title)).font(.body.weight(selected ? .semibold : .medium))
+                    Text(access.tr(item.title)).font(.body.weight(selected ? .semibold : .medium))
                         .foregroundStyle(selected ? Color.accentColor : Color.primary)
-                    Text(access.tr(subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilityCategory ? nil : 2)
+                    Text(access.tr(item.subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilityCategory ? nil : 2)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -1405,8 +1509,8 @@ extension View {
             .padding(.vertical, 2)
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
-        .background(LibraryRowMarker(area: .profile, section: title))
-        .id(title)
+        .background(LibraryRowMarker(area: .profile, section: item.title))
+        .id(item.id)
     }
 
     private func isSettingsSelected(_ section: AppleSettingsSection) -> Bool {
@@ -1416,7 +1520,7 @@ extension View {
 
     @ViewBuilder private func section(_ index: Int) -> some View {
         if index == 3 {
-            let themeLabel = ["跟随系统", "浅色", "深色"][min(max(access.privacy?.themeMode ?? 0, 0), 2)]
+            let groups = profileGroups
             VStack(alignment: .leading, spacing: 0) {
                 Text(access.tr("我的")).font(.largeTitle.bold())
                     .accessibilityAddTraits(.isHeader)
@@ -1424,69 +1528,22 @@ extension View {
                 .padding(.top, 10)
                 .padding(.bottom, 6)
 
+                ParkSearchCapsule(text: $settingsQuery, placeholder: access.tr("搜索设置"),
+                                  clearLabel: access.tr("清空"), focus: $settingsSearchFocused) {}
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 6)
+                    .task(id: group) {
+                        guard group == 3 else { return }
+                        await Task.yield()
+                        if !Task.isCancelled { settingsSearchFocused = true }
+                    }
                 List {
-                    Section {
-                        profileRow(icon: "clock.arrow.circlepath", title: "浏览历史", subtitle: "查看最近看过的作品并继续播放") {
-                            presentedHistory = .all
-                        }
-                    }
-
-                    Section(header: Text(access.tr("使用"))) {
-                        profileRow(icon: "paintpalette", title: "外观", subtitle: themeLabel, selected: isSettingsSelected(.appearance)) {
-                            destination = .settings(.appearance)
-                        }
-                        profileRow(icon: "book", title: "阅读", subtitle: "漫画、小说阅读与图片加载设置", selected: isSettingsSelected(.reading)) {
-                            destination = .settings(.reading)
-                        }
-                        profileRow(icon: "speaker.wave.2", title: "播放设置", subtitle: "弹幕显示区域", selected: isSettingsSelected(.playback)) {
-                            destination = .settings(.playback)
-                        }
-                        profileRow(icon: "play.rectangle.on.rectangle", title: "短视频", subtitle: "预加载与缓存保留设置", selected: isSettingsSelected(.shortVideo)) {
-                            destination = .settings(.shortVideo)
-                        }
-                        profileRow(icon: "books.vertical", title: "书架与下载", subtitle: "更新策略", selected: isSettingsSelected(.shelf)) {
-                            destination = .settings(.shelf)
-                        }
-                        profileRow(icon: "character.book.closed", title: "搜索与翻译", subtitle: "多语言搜索、内容翻译与词包", selected: isSettingsSelected(.searchTranslation)) {
-                            destination = .settings(.searchTranslation)
-                        }
-                        if model.session != nil {
-                            profileRow(icon: "sparkles", title: "AI 服务设置", subtitle: "酒馆") {
-                                showServiceSettings = true
-                            }
-                        }
-                        profileRow(icon: "person.text.rectangle", title: "角色卡与世界书", subtitle: "本地酒馆角色与世界书管理") {
-                            destination = .localTavern
-                        }
-                    }
-
-                    Section(header: Text(access.tr("连接与隐私"))) {
-                        profileRow(icon: "wifi", title: "网络", subtitle: "省流量模式", selected: isSettingsSelected(.network)) {
-                            destination = .settings(.network)
-                        }
-                        profileRow(icon: "checkmark.shield", title: "隐私与安全", subtitle: access.privacy?.incognito == true ? "无痕模式" : "应用锁、模糊封面、安全屏幕", selected: isSettingsSelected(.privacySecurity)) {
-                            destination = .settings(.privacySecurity)
-                        }
-                        profileRow(icon: "bell", title: "订阅与通知", subtitle: access.privacy?.subscriptionNotifications == true ? "已启用" : "已关闭", selected: isSettingsSelected(.subscriptions)) {
-                            destination = .settings(.subscriptions)
-                        }
-                        profileRow(icon: "line.3.horizontal.decrease.circle", title: "内容过滤", subtitle: "管理屏蔽的作品、作者和标签", selected: isSettingsSelected(.filter)) {
-                            destination = .settings(.filter)
-                        }
-                    }
-
-                    Section(header: Text(access.tr("数据"))) {
-                        profileRow(icon: "slider.horizontal.3", title: "站点", subtitle: "启用、排序、测速与添加站点") {
-                            destination = .manageSites
-                        }
-                        profileRow(icon: "internaldrive", title: "存储", subtitle: "缓存、下载、数据库占用与清理", selected: isSettingsSelected(.storage)) {
-                            destination = .settings(.storage)
-                        }
-                        profileRow(icon: "icloud.and.arrow.up", title: "备份", subtitle: "导出、恢复与自动备份", selected: isSettingsSelected(.backup)) {
-                            destination = .settings(.backup)
-                        }
-                        profileRow(icon: "info.circle", title: "关于", subtitle: "运行日志与版本信息", selected: isSettingsSelected(.about)) {
-                            destination = .settings(.about)
+                    if groups.isEmpty { Text(access.tr("没有匹配的设置")).foregroundStyle(.secondary) }
+                    ForEach(groups) { group in
+                        Section {
+                            ForEach(group.rows) { item in profileRow(item) }
+                        } header: {
+                            if !group.title.isEmpty { Text(access.tr(group.title)) }
                         }
                     }
                 }

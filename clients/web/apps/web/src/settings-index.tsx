@@ -1,6 +1,7 @@
-import { useId, type MouseEventHandler } from 'react';
-import { preferenceDefinitions as defaults } from '@hentai-park/domain-model';
-import { settingsSectionTitles as titles } from './app/app-context.js';
+import { useContext, useId, useLayoutEffect, useRef, useState, type MouseEventHandler } from 'react';
+import { preferenceDefinitions as defaults, type PreferenceKey } from '@hentai-park/domain-model';
+import { preferenceLabels } from './preference-fields.js';
+import { ActiveRoot, settingsSectionTitles as titles } from './app/app-context.js';
 import { languageNames, t } from './i18n.js';
 import { PageHeader } from './page-ui.js';
 
@@ -24,7 +25,29 @@ const symbols: Record<Section | 'sites', string> = {
   about: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 11v6m0-10v.5',
 };
 
-export function SettingsIndex({section, active, settings, link, unsaved}: {
+// The directory stays mounted while editors change. Use the same labels as
+// PreferenceFields, plus the controls and descriptions rendered by custom editors.
+const editorText: Partial<Record<Section, string[]>> = {
+  appearance: ['主题', '主题强调色', '自定义强调色', '界面语言', '首页内容与顺序', '站点顺序', '选择展示站点', '测速并自动排序'],
+  reading: ['漫画阅读', '重置滤镜', '小说阅读', '朗读速度'],
+  shelf: ['管理分类', '查看后台下载与进度', '同时下载站点数', '每站同时下载任务数', '每任务同时下载资源数'],
+  search: ['启用内容和多语言搜索翻译', '搜索翻译目标语言', '排除聚合搜索站点', '标签词包', '按站点语言补充译词，无痕模式下暂停',
+    '手动或自动翻译时，文字会发送至 Google 翻译。若遇限流或连接故障，文字会发送至微软翻译。原文始终保留。'],
+  tavern: ['已保存模型连接', '新连接', '服务地址', 'API密钥', '模型', '系统提示词（可选）', '拉取模型列表'],
+  network: ['管理站点与验证状态', '访问边界由各站点声明和宿主校验；代理、数据路径和下载根目录由部署配置管理，重启生效。'],
+  privacy: ['无痕模式', '暂停记录历史、阅读进度与已读状态', '暂停在线联想和自动联网检查。酒馆临时会话不会保存。',
+    '在线搜索联想', '开启后，输入中的关键词、链接或编号会发送给本实例，并可能发送给站点。无痕模式下暂停。',
+    '模糊封面', '启用应用锁', '应用锁 PIN', '立即锁定', '退出会话'],
+  subscriptions: ['启用后台订阅检查', '订阅检查周期（分钟）', '订阅更新通知'],
+  filter: ['隐藏仅预览内容', '近期屏蔽更改', '屏蔽词（每行一个）', '屏蔽作者（每行一个）', '屏蔽作品（每行一个source:id）',
+    '新增屏蔽规则', '屏蔽词别名', '作者关联作品', '启用预设', '同时匹配标题', '启用强规则'],
+  storage: ['浏览器缓存', '清除主页数据缓存', '清除封面缓存', '实例下载', '删除已读章节的下载', '清除某个站点的 Cookie', '书库数据库', '全部下载', '备份文件'],
+  backup: ['加密备份', '备份密码', '导出 .parkbak 备份', '导出 JSON 备份', '导入备份', '备份合并预览', '下载元数据', '站点Cookie（敏感）'],
+  about: ['运行与诊断日志', '开源许可与声明', '关于与诊断'],
+};
+
+export function SettingsIndex({section, active, settings, link, unsaved, fields}: {
+  fields: Record<string, string[]>;
   unsaved: string[];
   section?: Section;
   active: Section;
@@ -84,12 +107,38 @@ export function SettingsIndex({section, active, settings, link, unsaved}: {
     },
   ];
   const indexId = useId();
+  const visible = useContext(ActiveRoot);
+  const search = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState('');
+  useLayoutEffect(() => {
+    if (visible) search.current?.focus();
+    else setQuery('');
+  }, [visible]);
+
+  const term = query.trim().toLowerCase();
+  const matches = (text: string) => text.toLowerCase().includes(term);
+  const results = groups.flatMap(group => {
+    const all = matches(t(group.title));
+    const items = group.items.flatMap(item => {
+      const key = item.key;
+      const preview = summary[key];
+      if (all || matches(t(item.title)) || matches(preview ?? '')) return [{ ...item, preview }];
+      const labels = (fields[key] ?? []).map(field => preferenceLabels[field as PreferenceKey]);
+      const match = [...labels, ...(editorText[key as Section] ?? [])].find(label => label && matches(t(label)));
+      return match ? [{ ...item, preview: t(match) }] : [];
+    });
+    return items.length ? [{ ...group, items }] : [];
+  });
   const Group = section ? 'div' : 'section';
   const Label = section ? 'strong' : 'h2';
   return (
     <nav className="settings-index" aria-label={t('设置分组')}>
       {section ? <strong>{t('设置')}</strong> : <PageHeader title={t('设置')} />}
-      {groups.map((group, index) => (
+      <input ref={search} className="settings-search" type="search" autoComplete="off"
+        aria-label={t('搜索设置')} placeholder={t('搜索设置')}
+        value={query} onChange={event => setQuery(event.target.value)} />
+      {!results.length && <p role="status">{t('没有匹配的设置')}</p>}
+      {results.map((group, index) => (
         <Group className="settings-index-group" key={group.title}
           role={section ? 'group' : undefined} aria-labelledby={section ? indexId + index : undefined}>
           <Label className="settings-group-label" id={indexId + index}>{t(group.title)}</Label>
@@ -107,8 +156,10 @@ export function SettingsIndex({section, active, settings, link, unsaved}: {
               </svg>
               <span>
                 <strong>{t(item.title)}</strong>
-                {unsaved.includes(item.key) ? <small>{t('尚未保存')}</small>
-                  : summary[item.key] ? <small className="setting-preview">{summary[item.key]}</small> : null}
+                {unsaved.includes(item.key) && <small>{t('尚未保存')}</small>}
+                {item.preview && (term || !unsaved.includes(item.key)) && (
+                  <small className={term ? 'setting-match' : 'setting-preview'}>{item.preview}</small>
+                )}
               </span>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                 <path d="m9 5 7 7-7 7" />

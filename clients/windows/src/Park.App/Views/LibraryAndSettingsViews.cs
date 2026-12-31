@@ -1267,20 +1267,49 @@ public static partial class LibraryAndSettingsViews
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
 
+        var index = ParkKit.TonalButton(L.Tr("目录"), "\uE8FD");
         var contents = new MenuFlyout();
-        var sectionEntries = new List<(string Label, FrameworkElement Target)>();
-        void AddSection(string title, FrameworkElement target)
+        index.Flyout = contents;
+        var search = new TextBox
         {
+            PlaceholderText = L.Tr("搜索设置"),
+            IsSpellCheckEnabled = false,
+            IsTextPredictionEnabled = false,
+            Margin = new Thickness(24, 0, 24, 8),
+            MaxWidth = 712,
+        };
+        AutomationProperties.SetName(search, search.PlaceholderText);
+        search.Loaded += (_, _) => search.Focus(FocusState.Programmatic);
+        var empty = new TextBlock { Text = L.Tr("没有匹配的设置"), TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetLiveSetting(empty, AutomationLiveSetting.Polite);
+        var header = new Grid { MaxWidth = 760, Padding = new Thickness(24, 16, 24, 8), ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Left };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.Children.Add(ParkKit.SerifHeader(L.Tr("设置"), 28));
+        Grid.SetColumn(index, 1);
+        header.Children.Add(index);
+
+        var navList = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.Single,
+            Padding = new Thickness(12, 8, 12, 24),
+        };
+        var followingScroll = false;
+        var scroll = new ScrollViewer { Content = body };
+
+        var sections = new List<(string Label, StackPanel Target, List<SettingsBlock> Blocks)>();
+        void AddBlock(SettingsBlock block)
+        {
+            var section = sections[^1];
+            section.Blocks.Add(block);
+            section.Target.Children.Add(block.View);
+        }
+        void AddSection(string title, SettingsBlock block)
+        {
+            var target = new StackPanel { Spacing = body.Spacing };
             body.Children.Add(target);
-            var label = L.Tr(title);
-            sectionEntries.Add((label, target));
-            var entry = new MenuFlyoutItem { Text = label };
-            entry.Click += (_, _) => target.StartBringIntoView(new BringIntoViewOptions
-            {
-                VerticalAlignmentRatio = 0,
-                AnimationDesired = motion.AnimationsEnabled,
-            });
-            contents.Items.Add(entry);
+            sections.Add((L.Tr(title), target, []));
+            AddBlock(block);
         }
 
         // 1. Appearance & Accent Colors
@@ -1396,7 +1425,7 @@ public static partial class LibraryAndSettingsViews
         var displayControls = new StackPanel { Spacing = 4 };
         displayControls.Children.Add(displaySettings);
         displayControls.Children.Add(displayError);
-        AddSection("外观", ParkKit.RowGroupCard(L.Tr("主题"),
+        AddSection("外观", new SettingsBlock(L.Tr("主题"),
         [
             MakeSettingRow(L.Tr("主题"), themeCombo),
             MakeSettingRow(L.Tr("界面语言"), langCombo),
@@ -1406,24 +1435,24 @@ public static partial class LibraryAndSettingsViews
             MakeSettingRow(L.Tr("屏幕刷新率"), displayControls),
         ]));
 
-        body.Children.Add(DiscoveryInterests());
-        AddDisplayAndReadingSettings(body, AddSection);
+        AddBlock(new SettingsBlock(DiscoveryInterests()));
+        AddDisplayAndReadingSettings(body, AddSection, AddBlock);
         var translateSearch = new ToggleSwitch { IsOn = AppSettings.Instance.AutoTranslateSearch, OnContent = "", OffContent = "" };
         translateSearch.Toggled += (_, _) => AppSettings.Instance.AutoTranslateSearch = translateSearch.IsOn;
         var autoTranslate = new ToggleSwitch { IsOn = AppSettings.Instance.AutoTranslateContent, OnContent = "", OffContent = "" };
         autoTranslate.Toggled += (_, _) => AppSettings.Instance.AutoTranslateContent = autoTranslate.IsOn;
-        AddSection("搜索与翻译", ParkKit.RowGroupCard(L.Tr("内容翻译"),
+        AddSection("搜索与翻译", new SettingsBlock(L.Tr("内容翻译"),
         [
-            MakeSettingRow(L.Tr("自动翻译搜索关键词"), translateSearch),
-            new TextBlock { Text = L.Tr("按站点语言补充译词，无痕模式下暂停"), TextWrapping = TextWrapping.Wrap },
-            MakeSettingRow(L.Tr("自动翻译可见内容"), autoTranslate),
-            new TextBlock { Text = L.Tr("内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。"), TextWrapping = TextWrapping.Wrap }
+            RelatedControls(MakeSettingRow(L.Tr("自动翻译搜索关键词"), translateSearch),
+            new TextBlock { Text = L.Tr("按站点语言补充译词，无痕模式下暂停"), TextWrapping = TextWrapping.Wrap }),
+            RelatedControls(MakeSettingRow(L.Tr("自动翻译可见内容"), autoTranslate),
+            new TextBlock { Text = L.Tr("内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。"), TextWrapping = TextWrapping.Wrap })
         ]));
 
         var dictionaries = new Expander { Header = L.Tr("翻译包管理"), HorizontalAlignment = HorizontalAlignment.Stretch };
         dictionaries.Expanding += (_,_) => dictionaries.Content = new DictionarySettings();
         dictionaries.Collapsed += (_,_) => dictionaries.Content = null;
-        body.Children.Add(dictionaries);
+        AddBlock(new SettingsBlock(dictionaries));
         var configure = ParkKit.TonalButton(L.Tr("AI 服务设置"));
         var modelError = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         configure.Click += async (_, _) =>
@@ -1432,7 +1461,7 @@ public static partial class LibraryAndSettingsViews
             try { await TavernSessionView.ConfigureModelAsync(configure.XamlRoot, CancellationToken.None); }
             catch (Exception) { modelError.Text = L.Tr("保存失败，请重试"); modelError.Visibility = Visibility.Visible; }
         };
-        AddSection("AI 服务设置", ParkKit.RowGroupCard(L.Tr("酒馆"), [configure, modelError]));
+        AddSection("AI 服务设置", new SettingsBlock(L.Tr("酒馆"), [RelatedControls(configure, modelError)]));
 
         // Network and subscriptions
         var proxyField = new TextBox { Header = L.Tr("HTTP 代理"), PlaceholderText = "192.168.1.1:8080",
@@ -1493,7 +1522,7 @@ public static partial class LibraryAndSettingsViews
         var backgroundVoice = new ToggleSwitch { Header = L.Tr("后台播放"),
             IsOn = AppSettings.Instance.VoiceBackgroundPlayback };
         backgroundVoice.Toggled += (_, _) => AppSettings.Instance.VoiceBackgroundPlayback = backgroundVoice.IsOn;
-        AddSection("音声", ParkKit.RowGroupCard(L.Tr("音声"), [backgroundVoice]));
+        AddSection("音声", new SettingsBlock(L.Tr("音声"), [backgroundVoice]));
         var prefsForUpdates = AppSettings.Instance;
         var periods = new[] { 0, 6, 12, 24, 48, 72, 168, prefsForUpdates.LibraryUpdateHours }.Distinct().Order().ToArray();
         var period = new ComboBox
@@ -1509,7 +1538,7 @@ public static partial class LibraryAndSettingsViews
         };
         var autoDownload = new ToggleSwitch { Header = L.Tr("自动下载新章节"), IsOn = prefsForUpdates.AutoDownloadNew };
         autoDownload.Toggled += (_, _) => prefsForUpdates.AutoDownloadNew = autoDownload.IsOn;
-        AddSection("书库更新", ParkKit.RowGroupCard(L.Tr("书库更新"), [period, autoDownload]));
+        AddSection("书库更新", new SettingsBlock(L.Tr("书库更新"), [period, autoDownload]));
         var subscriptionChecks = new ToggleSwitch { IsOn = AppSettings.Instance.SubscriptionUpdateHours > 0,
             Header = L.Tr("自动检查订阅更新"), OnContent = string.Empty, OffContent = string.Empty };
         subscriptionChecks.Toggled += (_, _) => AppSettings.Instance.SubscriptionUpdateHours = subscriptionChecks.IsOn ? 6 : 0;
@@ -1522,16 +1551,16 @@ public static partial class LibraryAndSettingsViews
         subscriptionNotifications.Toggled += (_, _) => subscriptionPreview.IsEnabled = subscriptionNotifications.IsOn;
         subscriptionPreview.Toggled += (_, _) => AppSettings.Instance.SubscriptionNotificationPreview = subscriptionPreview.IsOn;
         var subscriptions = ParkKit.TonalButton(L.Tr("订阅与通知设置"), onClick: hostWindow.OpenSubscriptionSettings);
-        AddSection("网络", ParkKit.RowGroupCard(L.Tr("网络"),
+        AddSection("网络", new SettingsBlock(L.Tr("网络"),
         [
-            proxyField, proxyNote, saveProxy,
-            doh, dohNote, saveDoh,
-            dnsFallback,
+            RelatedControls(proxyField, proxyNote, saveProxy),
+            RelatedControls(doh, dohNote, saveDoh),
+            RelatedControls(dnsFallback,
             new TextBlock { Text = L.Tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
-                TextWrapping = TextWrapping.Wrap },
+                TextWrapping = TextWrapping.Wrap }),
             MakeSettingRow(L.Tr("省流量模式"), saving),
         ]));
-        AddSection("订阅与通知", ParkKit.RowGroupCard(L.Tr("订阅与通知"),
+        AddSection("订阅与通知", new SettingsBlock(L.Tr("订阅与通知"),
         [
             subscriptionChecks,
             subscriptionNotifications,
@@ -1627,7 +1656,7 @@ public static partial class LibraryAndSettingsViews
             LoadIdentities();
         };
         identities.Unloaded += (_, _) => AppSettings.Instance.Changed -= OnRulesChanged;
-        AddSection("内容过滤", ParkKit.RowGroupCard(L.Tr("内容过滤"),
+        AddSection("内容过滤", new SettingsBlock(L.Tr("内容过滤"),
         [
             MakeSettingRow(L.Tr("屏蔽标签与规则"), blockInput),
             PresetRules.Create(),
@@ -1722,7 +1751,7 @@ public static partial class LibraryAndSettingsViews
             }
         };
 
-        AddSection("隐私与安全", ParkKit.RowGroupCard(L.Tr("隐私与安全"),
+        AddSection("隐私与安全", new SettingsBlock(L.Tr("隐私与安全"),
         [
             MakeSettingRow(L.Tr("无痕模式"), incognitoSwitch),
             MakeSettingRow(L.Tr("在线搜索联想"), onlineSuggestionsSwitch),
@@ -1733,7 +1762,8 @@ public static partial class LibraryAndSettingsViews
         ]));
 
         var permissions = new StackPanel { Spacing = 8 };
-        var permissionCard = ParkKit.RowGroupCard(L.Tr("回复解锁并获取链接"), [permissions], L.Tr("这个站点不再询问"));
+        var privacy = sections[^1];
+        var permissionCard = new SettingsBlock(L.Tr("回复解锁并获取链接"), [permissions], L.Tr("这个站点不再询问"));
         foreach (var source in AppSettings.Instance.GameReplyPermissions)
         {
             var revoke = ParkKit.TonalButton(L.Tr("撤销"));
@@ -1742,14 +1772,20 @@ public static partial class LibraryAndSettingsViews
             {
                 AppSettings.Instance.RevokeGameReply(source);
                 permissions.Children.Remove(row);
-                if (permissions.Children.Count == 0) body.Children.Remove(permissionCard);
+                if (permissions.Children.Count == 0)
+                {
+                    privacy.Blocks.Remove(permissionCard);
+                    privacy.Target.Children.Remove(permissionCard.View);
+                    FilterSettings();
+                }
             };
             permissions.Children.Add(row);
         }
-        if (permissions.Children.Count > 0) body.Children.Add(permissionCard);
+        if (permissions.Children.Count > 0) AddBlock(permissionCard);
 
         // 5. Cross-Platform .parkbak Backup & Restore (Android <-> Windows bidirectional)
-        AddSection("存储", StorageSettings.Create());
+        var storageRows = StorageSettings.CreateRows(out var storageStatus);
+        AddSection("存储", new SettingsBlock(L.Tr("存储空间"), storageRows, status: storageStatus));
         var includeCredsCheck = new CheckBox { Content = L.Tr("包含站点登录与确认状态") };
         var backupCatalog=new LocalBackupCatalog(hostWindow);
         bool exporting=false,picking=false;
@@ -1858,12 +1894,12 @@ public static partial class LibraryAndSettingsViews
         frequency.SelectionChanged+=(_,_)=>{if(frequency.SelectedItem is ComboBoxItem choice)AppSettings.Instance.AutoBackupHours=(int)choice.Tag;};
         var keep=new ComboBox {Header=L.Tr("保留份数"),ItemsSource=new[]{1,2,3,5,10,AppSettings.Instance.AutoBackupKeep}.Distinct().Order().ToArray(),SelectedItem=AppSettings.Instance.AutoBackupKeep};
         keep.SelectionChanged+=(_,_)=>{if(keep.SelectedItem is int count)AppSettings.Instance.AutoBackupKeep=count;};
-        backupRow.Children.Add(frequency);backupRow.Children.Add(keep);
-        backupRow.Children.Add(new TextBlock{Text=L.Tr("仅清理自动备份，手工备份保留"),TextWrapping=TextWrapping.Wrap});
-        backupRow.Children.Add(new TextBlock{Text=L.Tr("打开应用或回到前台时检查备份间隔；应用关闭时不会执行后台定时备份"),TextWrapping=TextWrapping.Wrap});
+        var automatic = RelatedControls(frequency, keep);
+        automatic.Children.Add(new TextBlock{Text=L.Tr("仅清理自动备份，手工备份保留"),TextWrapping=TextWrapping.Wrap});
+        automatic.Children.Add(new TextBlock{Text=L.Tr("打开应用或回到前台时检查备份间隔；应用关闭时不会执行后台定时备份"),TextWrapping=TextWrapping.Wrap});
         if(AppHost.Instance.Backups.LastAutomaticFailed)backupFeedback.Text=L.Tr("导出失败，请重试");
 
-        AddSection("备份", ParkKit.RowGroupCard(".parkbak (Android ⇄ Windows)", [backupRow]));
+        AddSection("备份", new SettingsBlock(".parkbak (Android ⇄ Windows)", [backupRow, automatic]));
 
         // 6. Sanitized Diagnostics Log Viewer
         var redactedCheck = new CheckBox { Content = L.Tr("脱敏模式"), IsChecked = AppSettings.Instance.RedactDiagnosticLog };
@@ -1994,43 +2030,17 @@ public static partial class LibraryAndSettingsViews
             };
             await dialog.ShowAsync();
         };
-        AddSection("关于", ParkKit.RowGroupCard($"HentaiPark Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
+        AddSection("关于", new SettingsBlock($"HentaiPark Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
         [
             licenses,
             debugMode,
             retained,
             redactedCheck,
-            diagHeader,
-            logBox,
-            logStatus,
+            RelatedControls(diagHeader, logBox, logStatus),
         ]));
 
         RefreshLogs();
-        var index = ParkKit.TonalButton(L.Tr("目录"), "\uE8FD");
-        index.Flyout = contents;
-        var header = new Grid { MaxWidth = 760, Padding = new Thickness(24, 16, 24, 8), ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Left };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(ParkKit.SerifHeader(L.Tr("设置"), 28));
-        Grid.SetColumn(index, 1);
-        header.Children.Add(index);
-
-        var navList = new ListView
-        {
-            SelectionMode = ListViewSelectionMode.Single,
-            Padding = new Thickness(12, 8, 12, 24),
-        };
-        foreach (var (label, target) in sectionEntries)
-        {
-            navList.Items.Add(new ListViewItem
-            {
-                Content = new TextBlock { Text = label, FontFamily = ParkTheme.SansFont, FontSize = 13.5 },
-                Tag = target,
-                MinHeight = 36,
-            });
-        }
-        if (navList.Items.Count > 0) navList.SelectedIndex = 0;
-        var followingScroll = false;
+        body.Children.Add(empty);
         navList.SelectionChanged += (_, _) =>
         {
             if (followingScroll) return;
@@ -2051,16 +2061,58 @@ public static partial class LibraryAndSettingsViews
             Child = navList,
         };
 
-        var scroll = new ScrollViewer { Content = body };
+        void FilterSettings()
+        {
+            var term = search.Text.Trim();
+            followingScroll = true;
+            try
+            {
+                navList.Items.Clear();
+                contents.Items.Clear();
+                foreach (var (label, target, blocks) in sections)
+                {
+                    var query = label.Contains(term, StringComparison.CurrentCultureIgnoreCase) ? "" : term;
+                    var visible = false;
+                    foreach (var block in blocks) visible |= block.Filter(query);
+                    target.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                    if (!visible) continue;
+
+                    navList.Items.Add(new ListViewItem
+                    {
+                        Content = new TextBlock { Text = label, FontFamily = ParkTheme.SansFont, FontSize = 13.5 },
+                        Tag = target,
+                        MinHeight = 36,
+                    });
+                    var entry = new MenuFlyoutItem { Text = label };
+                    entry.Click += (_, _) => target.StartBringIntoView(new BringIntoViewOptions
+                    {
+                        VerticalAlignmentRatio = 0,
+                        AnimationDesired = motion.AnimationsEnabled,
+                    });
+                    contents.Items.Add(entry);
+                }
+                index.IsEnabled = navList.Items.Count > 0;
+                empty.Visibility = index.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+                if (index.IsEnabled) navList.SelectedIndex = 0;
+                if (scroll.IsLoaded) scroll.ChangeView(null, 0, null, true);
+            }
+            finally { followingScroll = false; }
+        }
+        var composing = false;
+        search.TextCompositionStarted += (_, _) => composing = true;
+        search.TextCompositionEnded += (_, _) => { composing = false; FilterSettings(); };
+        search.TextChanged += (_, _) => { if (!composing) FilterSettings(); };
+        FilterSettings();
+
         // Keep the rail in sync after wheel, touchpad, and keyboard scrolling.
         // Programmatic selection must not trigger another animated jump.
         void FollowSection()
         {
-            if (!scroll.IsLoaded || scroll.ViewportHeight <= 0 || sectionEntries.Count == 0) return;
+            if (followingScroll || !scroll.IsLoaded || scroll.ViewportHeight <= 0 || navList.Items.Count == 0) return;
             var current = 0;
-            for (int i = 0; i < sectionEntries.Count; i++)
+            for (int i = 0; i < navList.Items.Count; i++)
             {
-                var section = sectionEntries[i].Target;
+                var section = (FrameworkElement)((ListViewItem)navList.Items[i]).Tag;
                 if (!section.IsLoaded || section.ActualHeight < 1) continue;
                 var offset = section.TransformToVisual(scroll).TransformPoint(new Windows.Foundation.Point()).Y;
                 if (offset > 24) break;
@@ -2069,7 +2121,7 @@ public static partial class LibraryAndSettingsViews
             if (scroll.ScrollableHeight > 0 && scroll.VerticalOffset >= scroll.ScrollableHeight - 1)
             {
                 // More than one short section may fit at the bottom.
-                current = navList.SelectedIndex >= current ? navList.SelectedIndex : sectionEntries.Count - 1;
+                current = navList.SelectedIndex >= current ? navList.SelectedIndex : navList.Items.Count - 1;
             }
             if (current == navList.SelectedIndex) return;
             followingScroll = true;
@@ -2090,9 +2142,12 @@ public static partial class LibraryAndSettingsViews
 
         var page = new Grid();
         page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         page.Children.Add(header);
-        Grid.SetRow(split, 1);
+        Grid.SetRow(search, 1);
+        page.Children.Add(search);
+        Grid.SetRow(split, 2);
         page.Children.Add(split);
         page.SizeChanged += (_, e) =>
         {

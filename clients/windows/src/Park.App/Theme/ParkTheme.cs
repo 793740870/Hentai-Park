@@ -670,7 +670,8 @@ public static class ParkKit
         sb.Begin();
     }
 
-    public static Border RowGroupCard(string? sectionTitle, IEnumerable<UIElement> rows, string? footer = null)
+    public static Border RowGroupCard(string? sectionTitle, IEnumerable<UIElement> rows, string? footer = null,
+        Action<Border, Border?>? rowCreated = null)
     {
         var c = ParkTheme.Current;
         var outer = new StackPanel { Spacing = 8 };
@@ -691,20 +692,24 @@ public static class ParkKit
         var list = rows.ToList();
         for (var i = 0; i < list.Count; i++)
         {
+            Border? divider = null;
             if (i > 0)
             {
-                cardStack.Children.Add(new Border
+                divider = new Border
                 {
                     Height = 1,
                     Background = c.OutlineVariant,
                     Margin = new Thickness(16, 0, 16, 0),
-                });
+                };
+                cardStack.Children.Add(divider);
             }
-            cardStack.Children.Add(new Border
+            var row = new Border
             {
                 Padding = new Thickness(16, 12, 16, 12),
                 Child = list[i],
-            });
+            };
+            cardStack.Children.Add(row);
+            rowCreated?.Invoke(row, divider);
         }
 
         var card = new Border

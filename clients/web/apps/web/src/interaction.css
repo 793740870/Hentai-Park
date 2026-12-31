@@ -310,6 +310,9 @@
 .history-header-arrows .chip { inline-size: 44px; block-size: 44px; padding: 0; display: grid; place-items: center; }
 [dir='rtl'] .history-header-arrows svg { transform: scaleX(-1); }
 
+.settings-index .settings-search { width:100%; min-width:0; min-height:44px; font-size:1rem; }
+.settings-index .settings-index-link .setting-match { white-space:normal; overflow-wrap:anywhere; color:var(--browse-muted); }
+
 /* Keep navigation and the page title on one line when the visible route owns a header. */
 @media (max-width: 839px) {
   /* Keep the drawer on the trailing edge during lazy loading and error states too. */

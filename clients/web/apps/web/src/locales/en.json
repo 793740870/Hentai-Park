@@ -1,4 +1,7 @@
 {
+  "订阅更新通知": "Subscription notifications",
+  "搜索设置": "Search settings",
+  "没有匹配的设置": "No matching settings",
   "作者昵称、UID 或主页链接": "Author nickname, UID or profile link",
   "无法识别作者主页链接": "Unrecognized author profile link",
   "昵称搜索需要登录，仍可输入 UID 或主页链接。": "Sign in to search by nickname. You can still use a UID or profile link.",

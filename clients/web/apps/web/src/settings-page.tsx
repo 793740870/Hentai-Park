@@ -825,7 +825,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
                 ) : null}
               </div>
             ) : null}
-          <SettingsIndex unsaved={unsaved} section={section} active={active} settings={settings} link={link} />
+            <SettingsIndex fields={settingsKeyGroups} unsaved={unsaved} section={section} active={active} settings={settings} link={link} />
             <div className="settings-section-content">
               {section ? <PageHeader title={t(titles[active])} /> : <h2 className="settings-default-title">{t(titles[active])}</h2>}
               {content}
