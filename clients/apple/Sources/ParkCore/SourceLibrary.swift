@@ -260,11 +260,13 @@ extension ProgressSession {
     }
   }
 
-  public func translateTag(_ name: String, locale: String, library: SourceLibrary) async throws -> String {
+  public func translateTag(_ name: String, locale: String, library: SourceLibrary, novelPassage: Bool = false) async throws -> String {
     let root = directory
     let target = ["zh-Hans":"zh-CN","zh-Hant":"zh-TW"][locale] ?? locale
     return try await run { _, request in
-      try library.service(directory: root, request: request).translateText(text: name, target: target, request: request)
+      let service = try library.service(directory: root, request: request)
+      if novelPassage { return try service.translateNovelPassage(text: name, target: target, request: request) }
+      return try service.translateText(text: name, target: target, request: request)
     }
   }
 
@@ -295,12 +297,12 @@ extension ProgressSession {
     try await run { store, _ in _ = try store.addBlockedTag(tag: value) }
   }
 
-  public func subscribeToTag(_ tag: DetailSearchTag, source: String, library: SourceLibrary) async throws {
+  public func subscribeToTag(_ tag: DetailSearchTag, source: String, library: SourceLibrary) async throws -> Bool {
     struct Filter: Encodable { let keyword: String; let filters: [String: PluginOptionValue] }
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
     let input = try encoder.encode(Filter(keyword: tag.keyword, filters: tag.filters))
-    _ = try await saveSubscription(library, original: nil, source: source, dimension: "filter",
+    return try await saveSubscription(library, original: nil, source: source, dimension: "filter",
       input: String(decoding: input, as: UTF8.self), label: tag.name)
   }
 }
@@ -477,6 +479,8 @@ public struct SiteWork: Decodable, Identifiable, Sendable {
   private let rawCharacterCount: FlexibleIntValue?
   public var characterCount: Int? { rawCharacterCount?.value.flatMap { $0 >= 0 ? $0 : nil } }
   public let coverBlurred: Bool?
+  public let previewOnly: Bool?
+  public let locked: Bool?
   public fileprivate(set) var allowsComments = true
   public fileprivate(set) var series: [SiteWork] = []
   public fileprivate(set) var relatedSections: [SiteWorkPage.Section] = []
@@ -545,7 +549,7 @@ public struct SiteWork: Decodable, Identifiable, Sendable {
     case interactionAvailable, relatedAvailable
     case rawRating = "rating"
     case rawViews = "views"
-    case badge, badgeColor, language, mediaKind, coverBlurred
+    case badge, badgeColor, language, mediaKind, coverBlurred, previewOnly, locked
     case tagGroups = "tags", tagSearchMaxTerms, tagSearchMaxLength
     case workCode, editions, authors, authorSearch
     case thumbnails, thumbnailsTotal

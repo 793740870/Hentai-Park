@@ -54,7 +54,7 @@ internal static class AuthorDirectoryView
     /// <summary>作者搜索独立于作品搜索，数字在本页交给插件按 UID 解释。</summary>
     internal static FrameworkElement Create(InstalledSourceRecord source, MainWindow window)
     {
-        var root = new Grid { Padding = new Thickness(24, 18, 24, 18), RowSpacing = 12, Tag = MainWindow.LocalSearchPage };
+        var root = new Grid { Padding = new Thickness(24, 18, 24, 18), RowSpacing = 12 };
         root.RowDefinitions.Add(new() { Height = GridLength.Auto });
         root.RowDefinitions.Add(new());
         var heading = new StackPanel { Spacing = 12 };
@@ -64,6 +64,7 @@ internal static class AuthorDirectoryView
             PlaceholderText = L.Tr("作者昵称、UID 或主页链接"),
             QueryIcon = new SymbolIcon(Symbol.Find),
         };
+        root.Tag = new MainWindow.LocalSearchPage(() => input.Focus(FocusState.Keyboard));
         AutomationProperties.SetName(input, input.PlaceholderText);
         heading.Children.Add(input);
         root.Children.Add(heading);
