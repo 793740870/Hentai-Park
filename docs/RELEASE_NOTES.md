@@ -16,6 +16,8 @@
 - Windows 和 Linux 可调整双击快进或快退的秒数和长按播放倍速。Windows 支持在图文详情中连续浏览图片和视频。
 - 双页阅读漫画时，宽页可以独占一屏。Apple、Windows 和 Linux 的本地漫画阅读也支持双页显示。
 - Windows 发现页和站点页可更早显示首批作品。鼠标停在横向列表上时，滚轮上下滚动页面，按住 Shift 再滚动可横移列表。
+- Windows 支持按标签页记录返回与前进，侧栏将“发现”与“全部域”分开，发现页筛选条和域标签支持按窗口宽度换行与翻页。
+- 优化各端首页和站点列表的分页加载与导航布局，Linux 普通浏览支持滚动自动加载，打开设置时不再自动聚焦搜索框。
 - Windows 漫画阅读器可用工具栏或 Ctrl 加滚轮缩放，点击百分比恢复原始大小。
 - 酒馆可连接可信内网中的模型服务。使用 HTTP 时不能发送 API 密钥，对话内容会以明文传输。
 - 漫画导出会缩短过长的文件名，保留已有的同名文件。导出失败时会提示检查存储空间、写入权限或下载内容。
@@ -59,6 +61,8 @@
 - On Windows and Linux, choose how far to skip with a double click and how fast to play while holding down the button. On Windows, browse images and videos together in a post.
 - Wide comic pages can take up the entire spread in two-page mode. Local comics on Apple devices, Windows and Linux also support two-page viewing.
 - On Windows, Discover and site pages can show the first results sooner. The mouse wheel scrolls the page vertically over horizontal lists. Hold Shift while scrolling to move the list sideways.
+- Windows now supports per-tab back and forward navigation, separates Discover from All Domains in the sidebar, and wraps or pages Discover filters and domain tabs to fit the window.
+- Improved home and site feed pagination and navigation layouts across platforms, added automatic scroll loading for normal browsing on Linux, and stopped focusing the search box automatically when opening Settings.
 - Zoom comics on Windows with the toolbar or Ctrl and the mouse wheel. Click the percentage to reset the zoom.
 - Tavern can connect to model services on a trusted local network. HTTP connections send conversations in plain text and cannot use API keys.
 - Comic exports shorten long filenames and preserve existing files with the same name. Error messages help identify storage, permission and download issues.
