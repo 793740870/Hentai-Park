@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { BlockPreferences, normalizeBlockDraft } from './block-preferences.js';
 import { CollectionPreferences } from './collection-preferences.js';
 import { BackupControls, useBackupDraft } from './settings-backup.js';
+import { InstanceAccount, InstanceNetwork } from './instance-settings.js';
 import { SettingsIndex } from './settings-index.js';
 import { SourceOrderPreferences } from './home-preferences.js';
 import { languageNames, t } from './i18n.js';
@@ -614,10 +615,6 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               {t('管理站点与验证状态')}
             </a>
           </div>
-          <details className="advanced-options">
-            <summary>{t('详细信息')}</summary>
-            <p>{t('访问边界由各站点声明和宿主校验；代理、数据路径和下载根目录由部署配置管理，重启生效。')}</p>
-          </details>
         </section>
       );
       break;
@@ -838,10 +835,12 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
                 ) : null}
               </div>
             ) : null}
-          <SettingsIndex keyGroups={settingsKeyGroups} unsaved={unsaved} section={section} active={active} settings={settings} link={link} />
+          <SettingsIndex server={state.data[0].mode === 'server'} keyGroups={settingsKeyGroups} unsaved={unsaved} section={section} active={active} settings={settings} link={link} />
             <div className="settings-section-content">
               {section ? <PageHeader title={t(titles[active])} /> : <h2 className="settings-default-title">{t(titles[active])}</h2>}
               {content}
+              {active === 'network' && <InstanceNetwork session={state.data[0]} />}
+              {active === 'privacy' && <InstanceAccount session={state.data[0]} />}
             </div>
           </>
         ) : null}

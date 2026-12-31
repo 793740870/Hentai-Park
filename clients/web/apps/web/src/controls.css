@@ -607,3 +607,9 @@ details[open] > summary { margin-bottom: 16px; }
     .media-stage:has(> .media-surface:not(.media-surface-audio)) > .action-row { padding-inline:16px; }
   }
 }
+
+.session-gate .session-panel form:has(input[autocomplete=username]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.session-gate input[autocomplete=username] { min-width: 0; width: 100%; }

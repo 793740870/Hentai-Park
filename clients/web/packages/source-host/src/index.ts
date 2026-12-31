@@ -38,7 +38,9 @@ import { hostAllowed, mediaRequestHeaders, redirectRequest, REDIRECT_STATUSES } 
 import { configureSourceUserAgent, getSourceUserAgent, withDefaultUserAgent } from './user-agent.js';
 
 export { configureFakeIpAllowed, isFakeIpAllowed, isPrivateAddress } from './network-primitives.js';
-export { lookupSite } from './doh.js';
+export { isLanAddress } from './stream.js';
+export { parseHttpProxy } from './proxy.js';
+export { configureDoh, validateDoh, lookupSite } from './doh.js';
 export { HostError, validateNetworkUrl, type NetworkRequest, type NetworkResponse };
 export { BrowserDocumentQueue };
 export { nativeCookieJar } from './native-cookie-backup.js';

@@ -74,6 +74,8 @@ export type Session = {
   locked?: boolean;
   hasPin?: boolean;
   hasInstanceCredential?: boolean;
+  hasAccount?: boolean;
+  username?: string;
   csrfToken?: string;
   requestId?: string;
 };
@@ -501,6 +503,15 @@ export function requestErrorMessage(code?: string, reason?: unknown) {
       return t('请求已取消。');
     case 'APP_LOCKED':
       return t('实例已锁定，请输入应用锁 PIN 解锁。');
+    case 'INVALID_PASSWORD':
+      return t('当前密码或实例凭据不正确。');
+    case 'INVALID_DOH':
+      return t('请输入有效的公网 HTTPS DoH 地址。');
+    case 'INVALID_PROXY':
+      return t('请检查代理地址和内网代理权限。');
+    case 'INVALID_AI_ORIGIN':
+    case 'LOCAL_AI_DISABLED':
+      return t('请在网络设置中检查可信内网模型地址和回环权限。');
     case 'INVALID_PIN':
       return t('PIN 不正确，请重试。');
     case 'AUTH':
@@ -650,7 +661,7 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     if (currentSessionId && currentSessionId !== next) window.dispatchEvent(new Event('hp:session-rotated'));
     currentSessionId = next;
   }
-  if (path.endsWith('/session/logout')) {
+  if (path.endsWith('/session/logout') || path.endsWith('/session/account')) {
     if (sessionChannel) sessionChannel.postMessage('logout');
     else {
       try {localStorage.setItem(logoutKey,uuid());} catch { /* 已禁用跨标签存储。 */ }
@@ -805,10 +816,10 @@ export const api = {
   activity: () => request('/api/v1/session/activity', { method: 'POST' }),
   session: {
     get: () => request<Session>('/api/v1/session'),
-    login: (token = '') =>
+    login: (token = '', username?: string) =>
       request<Session>('/api/v1/session/login', {
         method: 'POST',
-        body: JSON.stringify({ token, requestKey: requestKey() }),
+        body: JSON.stringify({ token, username, requestKey: requestKey() }),
       }),
     logout: () =>
       request<Session>('/api/v1/session/logout', {

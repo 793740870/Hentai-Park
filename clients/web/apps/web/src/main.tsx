@@ -93,6 +93,7 @@ function SessionGate() {
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState('');
+  const [username, setUsername] = useState('');
   const [ageConfirmed, setAgeConfirmed] = useState<boolean>();
   const [initialSettings, setInitialSettings] = useState<Record<string, unknown>>();
   const [check, setCheck] = useState(0);
@@ -150,24 +151,29 @@ function SessionGate() {
       .catch((reason) => setError(errorMessage(reason)));
   }, []);
 
+  useEffect(refresh, [refresh]);
+
   useEffect(() => {
-    refresh();
-    const expire = () =>
-      setSession((value) => (value ? { ...value, authenticated: false } : { sessionId: '', mode: 'server', authenticated: false }));
+    const expire = () => {
+      setToken('');
+      setUsername('');
+      setSession(value => value ? { ...value, authenticated: false, username: undefined } : undefined);
+      if (session?.mode === 'server') refresh();
+    };
     window.addEventListener('hp:unauthorized', expire);
     window.addEventListener('hp:retry-read', refresh);
     return () => {
       window.removeEventListener('hp:unauthorized', expire);
       window.removeEventListener('hp:retry-read', refresh);
     };
-  }, [refresh]);
+  }, [refresh, session?.mode]);
 
   const login = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     setError(undefined);
     try {
-      const value = await api.session.login(token);
+      const value = await api.session.login(token, session?.hasAccount ? username.trim() : undefined);
       setToken('');
       setSession(value);
     } catch (reason) {
@@ -253,8 +259,12 @@ function SessionGate() {
         {!session ? <p className="session-help">{t('请确认实例已启动且当前地址可访问。')}</p> : null}
         {session ? (
           <form onSubmit={(e) => void login(e)}>
+            {session.hasAccount && <label>{t('用户名')}
+              <input autoComplete="username" required maxLength={64} value={username}
+                onChange={event => setUsername(event.target.value)} />
+            </label>}
             <label>
-              {t('实例访问凭据')}
+              {session.hasAccount ? t('密码') : t('实例访问凭据')}
               <input
                 type="password"
                 value={token}

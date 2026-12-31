@@ -13,15 +13,19 @@
 | GET | `/health` | API、数据库和 worker 健康状态 |
 | GET | `/api/v1/session` | 当前实例会话和认证状态 |
 | POST | `/api/v1/session/login` | Server 模式建立会话；Local 模式返回已初始化状态 |
+| POST | `/api/v1/session/account` | Server 用 `{currentPassword, username, password}` 设置或修改账号，撤销全部会话 |
+| GET / PUT | `/api/v1/instance/network` | 读取或保存实例网络设置，Server 写入需验证当前密码 |
 | POST | `/api/v1/session/logout` | 撤销当前会话 |
 | POST | `/api/v1/session/lock` | 锁定当前会话（返回 `423 APP_LOCKED` 保护业务接口，不销毁会话 Cookie） |
 | POST | `/api/v1/session/unlock` | 使用独立应用锁 PIN 或实例凭据解除锁定 |
 | POST | `/api/v1/session/app-lock-pin` | 用 `{pin, currentPin?}` 设置独立应用锁 PIN，更新或清除已有 PIN 时验证当前凭据，返回 `{configured, requestId}` |
 | POST | `/api/v1/session/activity` | 记录当前标签页的实际用户活动，用于应用锁闲置计时 |
 
-单用户实例不携带用户、租户或角色字段。认证使用 HttpOnly、SameSite=Strict 会话 Cookie，HTTPS 来源同时设置 Secure；URL 不包含 Token、Cookie 或私有验证参数。
+单用户实例共用同一书库，不区分租户和角色。认证使用 HttpOnly、SameSite=Strict 会话 Cookie，HTTPS 来源同时设置 Secure；URL 不包含 Token、Cookie 或私有验证参数。
 
-`GET /session` 返回 `{sessionId, mode, authenticated, locked, hasPin, hasInstanceCredential, csrfToken?, requestId}`，其中 `sessionId` 是不可用于认证的公开会话标识，实际会话凭据只在 HttpOnly Cookie 中。Server 登录提交 `{token}` 并使用实例的 `AUTH_TOKEN` 验证，成功后轮换会话和 CSRF；业务写请求携带 `Origin`、会话 Cookie 和 `x-csrf-token`。Local 模式限回环 Host，可自动建立会话；启用应用锁后可用已配置的独立 PIN 或实例凭据解锁。退出、会话过期或应用锁闲置超时会撤销该会话的媒体授权并关闭其事件流。Local 默认 HTTP 仅用于可信回环环境；Server 按[部署说明](../../clients/web/DEPLOYMENT.md)支持私网 HTTP 直连，也可用 `WEB_ALLOWED_ORIGIN` 指定一个或多个逗号分隔的浏览器来源。多来源使用不同主机名，按原始 Host 和端口选择入口，写请求 Origin 必须匹配该入口，登录会话按来源隔离。HTTP 直连额外检查 Host 和连接方地址（内部健康检查除外），不信任转发头。
+实例网络设置包含 `{version, proxy, hasProxyAuth, allowLocalProxy, doh, fakeIp, allowLoopback, lanOrigins}`。写入提交当前版本和完整配置，版本冲突返回 409。Server 额外提交 `currentPassword`，未设账号时填初始凭据。代理凭据不回显，原地址可用 `clearProxyAuth: true` 移除凭据。实例网络和账号不参与普通偏好读写或备份导入导出。
+
+`GET /session` 返回 `{sessionId, mode, authenticated, locked, hasPin, hasInstanceCredential, hasAccount, username?, csrfToken?, requestId}`，其中 `sessionId` 是不可用于认证的公开会话标识，实际会话凭据只在 HttpOnly Cookie 中。Server 未设置账号时提交 `{token}` 验证初始 `AUTH_TOKEN`。设置账号后只接受 `{username, token}`，其中 `token` 填写密码。仅已登录且未锁定的会话返回用户名。登录成功后轮换会话和 CSRF，业务写请求携带 `Origin`、会话 Cookie 和 `x-csrf-token`。Local 模式限回环 Host，可自动建立会话；启用应用锁后可用已配置的独立 PIN 或实例凭据解锁。退出、会话过期或应用锁闲置超时会撤销该会话的媒体授权并关闭其事件流。Local 默认 HTTP 仅用于可信回环环境；Server 按[部署说明](../../clients/web/DEPLOYMENT.md)支持私网 HTTP 直连，也可用 `WEB_ALLOWED_ORIGIN` 指定一个或多个逗号分隔的浏览器来源。多来源使用不同主机名，按原始 Host 和端口选择入口，写请求 Origin 必须匹配该入口，登录会话按来源隔离。HTTP 直连额外检查 Host 和连接方地址（内部健康检查除外），不信任转发头。
 
 ## 2. 发现、搜索和作品
 
@@ -260,7 +264,7 @@ legacy参数仅在source-runtime单一适配器转换：metadataDetail接收(id,
 
 ## 模型连接与词包管理
 
-`GET/POST /api/v1/tavern/connections`和按ID的DELETE管理独立模型连接；只返回hasKey，不返回明文密钥。HTTPS提供方可使用显式端口；仅Local或部署明确开启时允许精确HTTP回环地址，HTTP连接禁止密钥、认证头和重定向。`worldbook-term-packs`保留原schema2，条目翻译prepare只生成可验证占位文本，由用户显式确认翻译。
+`GET/POST /api/v1/tavern/connections`和按ID的DELETE管理独立模型连接；只返回hasKey，不返回明文密钥。HTTPS提供方可使用显式端口；列表同时返回 `policy`。回环地址由 `allowLoopback` 控制，内网服务按 `lanOrigins` 精确授权。HTTP 禁止密钥和认证头，所有模型请求都禁止重定向。`worldbook-term-packs`保留原schema2，条目翻译prepare只生成可验证占位文本，由用户显式确认翻译。
 
 `GET /api/v1/tag-packs/available`读取固定官方索引；`POST /api/v1/tag-packs/download`只接受来源、语言、确认版本/SHA256及confirmed，不接受下载URL。资源限固定提交官方路径，拒重定向、坏SHA、超限和版本降级，失败保留旧包。
 

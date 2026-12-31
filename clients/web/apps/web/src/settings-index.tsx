@@ -34,7 +34,7 @@ const sectionLabels: Record<string, string[]> = {
   tavern: ['已保存模型连接', '新连接', '服务地址', 'API密钥', '模型', '拉取模型列表', '系统提示词（可选）'],
   search: ['标签词包', '内容翻译', '启用内容和多语言搜索翻译', '按站点语言补充译词，无痕模式下暂停', '排除聚合搜索站点', '搜索翻译目标语言',
     '手动或自动翻译时，文字会发送至 Google 翻译。若遇限流或连接故障，文字会发送至微软翻译。原文始终保留。'],
-  network: ['管理站点与验证状态', '访问边界由各站点声明和宿主校验；代理、数据路径和下载根目录由部署配置管理，重启生效。'],
+  network: ['管理站点与验证状态', '实例网络', '出站代理', '自定义 DoH', '允许内网代理', '允许 TUN Fake-IP', '酒馆模型', '允许回环地址', '可信内网模型地址'],
   privacy: ['暂停记录历史、阅读进度与已读状态', '暂停在线联想和自动联网检查。酒馆临时会话不会保存。',
     '在线搜索联想', '开启后，输入中的关键词、链接或编号会发送给本实例，并可能发送给站点。无痕模式下暂停。',
     '模糊封面', '启用应用锁', '应用锁 PIN', '立即锁定', '已确认18+', '退出会话',
@@ -50,8 +50,9 @@ const sectionLabels: Record<string, string[]> = {
   about: ['运行与诊断日志', '开源许可与声明', '关于与诊断'],
 };
 
-export function SettingsIndex({section, active, settings, link, unsaved, keyGroups}: {
+export function SettingsIndex({ server, section, active, settings, link, unsaved, keyGroups }: {
   keyGroups: Record<string, string[]>;
+  server: boolean;
   unsaved: string[];
   section?: Section;
   active: Section;
@@ -129,6 +130,7 @@ export function SettingsIndex({section, active, settings, link, unsaved, keyGrou
         return [{ ...item, preview: dirty && !term ? '' : preview }];
       }
       const labels = [...(keyGroups[key] ?? []).map(preferenceLabel), ...(sectionLabels[key] ?? [])];
+      if (server && key === 'privacy') labels.push('实例账号', '用户名', '新密码');
       const hit = labels.find(label => label && matches(t(label)));
       return hit ? [{ ...item, preview: t(hit) }] : [];
     }),
