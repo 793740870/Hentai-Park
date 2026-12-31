@@ -244,7 +244,6 @@ private fun NovelChapter(
     var position by remember { mutableIntStateOf(0) }
 
     var mode by remember { mutableStateOf(NovelTextMode.ORIGINAL) }
-    var displayCursor by remember(mode) { mutableStateOf<Int?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var accessProblem by remember(key) { mutableStateOf<SourceFailure?>(null) }
@@ -438,7 +437,7 @@ private fun NovelChapter(
     val display = remember(body, passages, presentationMode) {
         body?.let { NovelPresentation(it.text, passages, presentationMode) }
     }
-    LaunchedEffect(display) { displayCursor = null }
+    var displayCursor by remember(display) { mutableStateOf<Int?>(null) }
     DisposableEffect(display) { onDispose { display?.close() } }
     val shown = remember(display) { display?.text().orEmpty() }
     val requestedCursor = displayCursor ?: display?.displayed(position) ?: 0
@@ -560,8 +559,13 @@ private fun NovelChapter(
         }
     }
 
+    // 朗读继续使用开始时的文本，进度只按原文位置交给当前版面。
+    val advanceSpeech by rememberUpdatedState<(NovelPresentation, Int, Int) -> Unit> { original, source, at ->
+        jump(source, at.takeIf { display === original }, followingSpeech = true)
+    }
+
     fun speak() {
-        if (display == null || speech != null) return
+        if (body == null || display == null || speech != null) return
         autoScroll = false
         val task = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -576,8 +580,10 @@ private fun NovelChapter(
                         JSONObject(manifest).optString("language").ifBlank { "en" }
                     }
                 }
-                readNovelAloud(context, shown, requestedCursor, language, prefs.novelSpeechRate) { at ->
-                    jump(display.source(at), at, followingSpeech = true)
+                NovelPresentation(body.text, passages, presentationMode).use { spoken ->
+                    readNovelAloud(context, shown, requestedCursor, language, prefs.novelSpeechRate) { at ->
+                        advanceSpeech(display, spoken.source(at), at)
+                    }
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
@@ -880,16 +886,14 @@ private fun NovelChapter(
                                     val indent = prefs.novelIndent
                                     val gap = prefs.novelParagraphGap
 
-                                    // Upfront full-chapter pagination cached by layout key (exact v0.15.6 behavior!)
-                                    val pages by produceState<List<NovelPageSlice>>(
-                                        initialValue = emptyList(),
-                                        shown, style, widthPx, heightPx, indent, gap, scrolling,
-                                    ) {
-                                        if (scrolling || shown.isEmpty()) {
-                                            value = emptyList()
-                                            return@produceState
-                                        }
-                                        value = withContext(Dispatchers.Default) {
+                                    // 新译文可能更短，测量期间不能拿旧切片读取新文本。
+                                    val pagination = remember(shown, style, widthPx, heightPx, indent, gap, scrolling, density, direction, fontResolver) {
+                                        mutableStateOf(emptyList<NovelPageSlice>())
+                                    }
+                                    val pages by pagination
+                                    LaunchedEffect(pagination) {
+                                        if (scrolling || shown.isEmpty()) return@LaunchedEffect
+                                        pagination.value = withContext(Dispatchers.Default) {
                                             val engine = TextMeasurer(fontResolver, density, direction, cacheSize = 0)
                                             val list = mutableListOf<NovelPageSlice>()
                                             var at = 0
@@ -912,7 +916,7 @@ private fun NovelChapter(
                                                     }
                                                     until = shown.safeOffset(minOf(cap, at + 2 * (until - at)))
                                                 }
-                                                if (nextEnd <= at) nextEnd = shown.safeOffset(minOf(shown.length, at + 1))
+                                                if (nextEnd <= at) nextEnd = at + Character.charCount(shown.codePointAt(at))
                                                 list.add(NovelPageSlice(at, nextEnd))
                                                 at = nextEnd
                                             }
@@ -926,30 +930,23 @@ private fun NovelChapter(
                                         pageCount = { pages.size.coerceAtLeast(1) },
                                     )
 
-                                    // Sync pager position when pages recompute or jump/scrollCommand fires
-                                    LaunchedEffect(pages, scrollCommand, scrolling) {
+                                    // 先恢复原文锚点，再监听手动翻页。版面变化本身不应写回页首。
+                                    LaunchedEffect(display, pages, scrollCommand, scrolling) {
                                         if (scrolling || pages.isEmpty()) return@LaunchedEffect
-                                        val targetIdx = if (requestedCursor >= shown.length) {
-                                            pages.lastIndex
-                                        } else {
-                                            pages.indexOfLast { it.start <= requestedCursor }.coerceIn(0, pages.lastIndex)
-                                        }
-                                        if (pagerState.currentPage != targetIdx) {
-                                            pagerState.scrollToPage(targetIdx)
-                                        }
-                                    }
-
-                                    // Sync HorizontalPager swipe -> update position & schedule debounced save!
-                                    LaunchedEffect(pagerState, pages, scrolling) {
-                                        if (scrolling || pages.isEmpty()) return@LaunchedEffect
-                                        snapshotFlow { pagerState.settledPage }.collect { idx ->
-                                            val slice = pages.getOrNull(idx) ?: return@collect
-                                            if (slice.start != requestedCursor) {
-                                                val src = display.source(slice.start)
-                                                position = body.text.safeOffset(src)
-                                                displayCursor = slice.start
-                                                scheduleSave(position)
+                                        var settled = pages.indexOfLast { it.start <= requestedCursor }.coerceAtLeast(0)
+                                        if (pagerState.currentPage != settled) {
+                                            try {
+                                                pagerState.scrollToPage(settled)
+                                            } catch (_: CancellationException) {
+                                                // 手势可以中断定位，版面被替换时才退出监听。
+                                                ensureActive()
                                             }
+                                        }
+                                        snapshotFlow { pagerState.settledPage }.collect { index ->
+                                            if (index == settled) return@collect
+                                            val slice = pages.getOrNull(index) ?: return@collect
+                                            settled = index
+                                            jump(display.source(slice.start), slice.start, moveViewport = false)
                                         }
                                     }
 
@@ -967,7 +964,8 @@ private fun NovelChapter(
                                                 }
                                                 return
                                             }
-                                        } else if (pages.isNotEmpty()) {
+                                        } else {
+                                            if (pages.isEmpty()) return
                                             val cur = pagerState.currentPage
                                             if (forward && cur < pages.lastIndex) {
                                                 scope.launch {

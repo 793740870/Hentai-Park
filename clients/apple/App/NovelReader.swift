@@ -42,6 +42,7 @@ private struct NovelPage {
   let ascent: CGFloat
 
   init(text: NSString, cursor: Int, box: CGSize, fontSize: CGFloat, style: NovelPreferences?, backwards: Bool = false) {
+    let cursor = min(text.length, max(0, cursor))
     let base: CTFont
     switch style?.novelFont {
     case "system": base = CTFontCreateUIFontForLanguage(.system, fontSize, nil)
@@ -241,9 +242,9 @@ enum ReaderChapters {
       HStack {
         Text(tr("章节目录")).font(.headline)
         Spacer()
-        Button(tr("取消"), action: cancel).keyboardShortcut(.cancelAction)
+        Button(tr("取消"), action: cancel).keyboardShortcut(.cancelAction).parkSecondaryAction()
       }
-      TextField(tr("搜索章节"), text: $query).textFieldStyle(.roundedBorder)
+      ParkSearchCapsule(text: $query, placeholder: tr("搜索章节"), clearLabel: tr("清空")) {}
       Toggle(tr("倒序"), isOn: $descending)
       if matches.isEmpty {
         Text(tr("没有结果")).foregroundStyle(.secondary)
@@ -262,6 +263,7 @@ enum ReaderChapters {
             .accessibilityAddTraits(chapter.id == current ? [.isSelected] : [])
             .id(chapter.id)
           }
+          .listStyle(.plain)
           .onAppear { proxy.scrollTo(current, anchor: .center) }
           .onChange(of: descending) { _ in proxy.scrollTo(current, anchor: .center) }
           .onChange(of: query) { text in
@@ -586,7 +588,7 @@ enum ReaderChapters {
     GeometryReader{ geometry in
       NovelScrollingText(text:text,anchor:cursor,style:appearance,paper:readingPalette.0,ink:readingPalette.1,
         moved:{display in
-          guard !obscured else{return}
+          guard !obscured, self.view === view else { return }
           jump(view.source(offset: display), display: display, scrolling: true)
         },toggle:{controls.toggle()},tapPages:style?.novelTapToPage ?? true,animate:!reduceMotion && (style?.novelAnimate ?? true),
           autoSpeed:autoScroll && !obscured && phase == .active ? style?.novelAutoScroll ?? 30 : nil,stopAuto:{autoScroll=false})
@@ -726,14 +728,14 @@ enum ReaderChapters {
       }
       Slider(value:$percent,in:0...100,step:1).accessibilityLabel(tr("阅读进度"))
       HStack {
-        Button(tr("取消"),role:.cancel){seeking=false}
+        Button(tr("取消"), role: .cancel) { seeking = false }.parkSecondaryAction()
         Spacer()
         Button(tr("跳转")){
           guard let document else{return}
           seeking=false
           jump(NovelRatioAnchor.offset(percent:percent,original:document.text as NSString))
-        }.disabled(document==nil || busy)
-      }
+        }.parkProminentAction().disabled(document == nil || busy)
+      }.parkGlassGroup()
     }.padding()
   }
   private var directorySheet: some View {
@@ -743,7 +745,7 @@ enum ReaderChapters {
   @ViewBuilder private var searchSheet: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(tr("本章搜索")).font(.headline)
-      TextField(tr("搜索正文"), text: $query).textFieldStyle(.roundedBorder)
+      ParkSearchCapsule(text: $query, placeholder: tr("搜索正文"), clearLabel: tr("清空")) {}
       let matches = ChapterMatch.find(query, in: text)
       if !query.isEmpty && matches.isEmpty { Text(tr("没有结果")).foregroundStyle(.secondary) }
       List(matches) { hit in
@@ -753,8 +755,9 @@ enum ReaderChapters {
           jump(view?.source(offset: offset) ?? offset, display: offset)
         }
       }
+      .listStyle(.plain)
       Button(tr("取消")) { searchingChapter = false }
-        .keyboardShortcut(.cancelAction)
+        .keyboardShortcut(.cancelAction).parkSecondaryAction()
     }.padding()
     #if os(macOS)
       .frame(minWidth: 480, minHeight: 320)
@@ -785,11 +788,12 @@ enum ReaderChapters {
 
 
   private func speak() {
+    guard let spoken = view else { return }
     autoScroll=false
     do {
       try speech.speak(text,from:Int(cursor),speed:style?.novelSpeechRate ?? 0.5){ offset in
-        guard !obscured,phase == .active,let view else{return}
-        jump(view.source(offset:offset),display:offset,followingSpeech:true)
+        guard !obscured, phase == .active else { return }
+        jump(spoken.source(offset: offset), display: view === spoken ? offset : nil, followingSpeech: true)
       }
       error = nil
     } catch { self.error = .speech }
@@ -873,6 +877,7 @@ enum ReaderChapters {
     view = next
     self.mode = mode
     cursor = at
+    if case .page(let position, _)? = error { error = .page(position, nil) }
   }
 
   private func switchMode(_ next: NovelTextMode) {
@@ -957,11 +962,13 @@ enum ReaderChapters {
         if result.cleanupPending { cleanupPending = true }
         if !positions.hasNext {
           sourcePosition = anchor
-          cursor = next
+          // A translation may replace the displayed text while the write is pending.
+          // Keep the exact bilingual line only when the original presentation is still active.
+          cursor = self.view === view ? next : (self.view?.displayed(offset: anchor) ?? 0)
           error = nil
         }
       } catch {
-        if !positions.hasNext { self.error = .page(position, display) }
+        if !positions.hasNext { self.error = .page(position, self.view === view ? display : nil) }
       }
     }, finished: {
       writing = false
@@ -1073,7 +1080,7 @@ enum ReaderChapters {
           }.buttonStyle(.borderless)
         }
         if message != nil { Button(tr("重试")) { Task { await refresh() } } }
-        Button(tr("返回"), action: close).keyboardShortcut(.cancelAction)
+        Button(tr("返回"), action: close).keyboardShortcut(.cancelAction).parkSecondaryAction()
       } else {
         if panel == .selection {
           NoteTextSelection(text: page, range: $selection).frame(minHeight: 100)
@@ -1087,9 +1094,10 @@ enum ReaderChapters {
           Button(tr("取消")) {
             if editing != nil { editing = nil; draft = ""; message = nil; Task { await refresh() } }
             else { close() }
-          }.keyboardShortcut(.cancelAction)
-          Button(tr("保存")) { Task { await save() } }.disabled(editing == nil && sourceRange == nil)
-        }
+          }.keyboardShortcut(.cancelAction).parkSecondaryAction()
+          Button(tr("保存")) { Task { await save() } }.parkProminentAction()
+            .disabled(editing == nil && sourceRange == nil)
+        }.parkGlassGroup()
       }
     }.padding().disabled(busy)
     .task { if panel == .list { await refresh() } }

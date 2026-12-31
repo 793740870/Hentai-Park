@@ -373,15 +373,17 @@ internal static class NovelReaderView
             bodyHost.Padding = new Thickness(margin, 26, margin, 26);
             var length = loadedText.FullText.Length;
             var active = presentation;
-            bodyHost.Child = new NovelTextView(visibleText, twoCol, Displayed(sourceOffset), at =>
+            NovelTextView? view = null;
+            view = new NovelTextView(visibleText, twoCol, Displayed(sourceOffset), at =>
             {
-                if (token.IsCancellationRequested || active != presentation) return;
+                if (token.IsCancellationRequested || bodyHost.Child != view || active != presentation) return;
                 var updated = Source(at);
                 sourceOffset = updated;
                 ScheduleTranslation();
                 pendingScroll=updated;
                 if (!scrolling || updated==length || Environment.TickCount64-lastScrollWrite>=1500) FlushScroll();
             }, paper.Ink, bilingual);
+            bodyHost.Child = view;
         }
 
         var chapterMenu = new MenuFlyout();
