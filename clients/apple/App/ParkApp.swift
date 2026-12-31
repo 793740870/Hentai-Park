@@ -365,25 +365,41 @@ private struct PrivacyCover: ViewModifier {
 }
 
 extension View {
+    // Sheets and covers start their own navigation and glass hierarchy.
+    private func parkPanel() -> some View {
+        environment(\.parkUsesNativeNavBar, false)
+            .environment(\.parkInsideGlass, false)
+            .modifier(PrivacyCover())
+    }
+
+    func parkVideoCover<Panel: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
+                                     @ViewBuilder content: @escaping () -> Panel) -> some View {
+        #if os(iOS)
+        fullScreenCover(isPresented: isPresented, onDismiss: onDismiss) { content().parkPanel() }
+        #else
+        parkSheet(isPresented: isPresented, onDismiss: onDismiss, content: content)
+        #endif
+    }
+
     func parkSheet<Panel: View>(isPresented: Binding<Bool>, onDismiss: (() -> Void)? = nil,
                                 @ViewBuilder content: @escaping () -> Panel) -> some View {
-        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().modifier(PrivacyCover()) }
+        sheet(isPresented: isPresented, onDismiss: onDismiss) { content().parkPanel() }
     }
 
     func parkSheet<Item: Identifiable, Panel: View>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
                                                    @ViewBuilder content: @escaping (Item) -> Panel) -> some View {
-        sheet(item: item, onDismiss: onDismiss) { item in content(item).modifier(PrivacyCover()) }
+        sheet(item: item, onDismiss: onDismiss) { item in content(item).parkPanel() }
     }
 
     #if os(iOS)
     func parkFullScreenCover<Panel: View>(isPresented: Binding<Bool>,
                                           @ViewBuilder content: @escaping () -> Panel) -> some View {
-        fullScreenCover(isPresented: isPresented) { content().modifier(PrivacyCover()) }
+        fullScreenCover(isPresented: isPresented) { content().parkPanel() }
     }
 
     func parkFullScreenCover<Item: Identifiable, Panel: View>(item: Binding<Item?>, onDismiss: (() -> Void)? = nil,
                                                              @ViewBuilder content: @escaping (Item) -> Panel) -> some View {
-        fullScreenCover(item: item, onDismiss: onDismiss) { item in content(item).modifier(PrivacyCover()) }
+        fullScreenCover(item: item, onDismiss: onDismiss) { item in content(item).parkPanel() }
     }
     #endif
 }

@@ -1761,6 +1761,16 @@ private extension EnvironmentValues {
 }
 
 extension View {
+    @ViewBuilder func parkSecondaryAction() -> some View {
+        #if os(iOS) && compiler(>=6.2)
+        if #available(iOS 26, *) {
+            self.buttonStyle(ParkGlassPillButtonStyle())
+        } else { self }
+        #else
+        self
+        #endif
+    }
+
     @ViewBuilder func parkGlassGroup(spacing: CGFloat = 8) -> some View {
         #if os(iOS) && compiler(>=6.2)
         if #available(iOS 26, *) {
@@ -2270,6 +2280,16 @@ extension EnvironmentValues {
 }
 #endif
 
+@MainActor struct ParkBackButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Label(label, systemImage: "chevron.backward").labelStyle(.iconOnly) }
+            .buttonStyle(ParkCircleGlassButtonStyle())
+    }
+}
+
 @MainActor struct ParkSubpageHeader<Trailing: View>: View {
     @Environment(\.parkUsesNativeNavBar) private var usesNativeNavBar
     let title: String
@@ -2290,9 +2310,7 @@ extension EnvironmentValues {
     }
 
     private var backButton: some View {
-        Button(action: back) { Image(systemName: "chevron.backward") }
-            .buttonStyle(ParkCircleGlassButtonStyle())
-            .accessibilityLabel(Text(backLabel))
+        ParkBackButton(label: backLabel, action: back)
     }
 
     private var heading: some View {
