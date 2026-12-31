@@ -486,7 +486,7 @@ export function ChannelPage({
         ) : (
           <div className="tag-row">
             {saved.data?.items.map((row) => (
-              <span key={String(row.id)} className="action-row" style={{ margin: 0 }}>
+              <span key={String(row.id)} className="removable-chip">
                 <button className="chip" onClick={() => open(String(row.id))}>
                   {String(row.label)}
                 </button>

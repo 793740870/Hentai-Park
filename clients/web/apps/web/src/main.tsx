@@ -818,6 +818,8 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     const path = location.split('?')[0]!.split('#')[0]!;
     if (previousPath.current !== path) {
       previousPath.current = path;
+      // An already mounted settings index focuses its search field during layout.
+      if (path === '/settings' && document.activeElement?.matches('.settings-search')) return;
       if (!location.includes('#')) document.getElementById('page-content')?.focus({ preventScroll: true });
     }
   }, [location]);

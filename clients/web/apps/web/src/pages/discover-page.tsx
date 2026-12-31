@@ -748,7 +748,7 @@ export function DiscoverPage({
                         className="domain-expand"
                         aria-expanded={expanded.includes(value)}
                         aria-controls={'domain-sources-' + value}
-                        disabled={!prefs.ready || prefs.busy}
+                        disabled={!prefs.ready}
                         onClick={() => {
                           const next = expanded.includes(value)
                             ? expanded.filter((item) => item !== value)

@@ -403,7 +403,7 @@ export function ImageReaderLayout({
               <select
                 aria-label={t('阅读模式（仅本作）')}
                 value={layout === 'scroll' ? 'vertical' : rtl ? 'rightToLeft' : 'leftToRight'}
-                disabled={!selectedMode || savingMode}
+                disabled={!selectedMode} aria-disabled={savingMode || !selectedMode}
                 onChange={e => void changeMode(e.target.value as ComicReaderMode)}
               >
                 <option value="vertical">{t('上下滚动')}</option>
@@ -413,9 +413,9 @@ export function ImageReaderLayout({
             </label>
 
             {selectedMode?.mode && <>
-              {selectedMode.mode !== p.readerMode && <button className="chip" disabled={prefs.busy || savingMode}
-                onClick={() => void prefs.save({readerMode:selectedMode.mode})}>{t('设为默认')}</button>}
-              <button className="chip" disabled={savingMode} onClick={() => void changeMode(null)}>{t('跟随默认')}</button>
+              {selectedMode.mode !== p.readerMode && <button className="chip" disabled={!prefs.ready} aria-disabled={savingMode || !prefs.ready}
+                onClick={() => { if (!savingMode) void prefs.save({readerMode:selectedMode.mode}); }}>{t('设为默认')}</button>}
+              <button className="chip" aria-disabled={savingMode} onClick={() => void changeMode(null)}>{t('跟随默认')}</button>
             </>}
             {layout !== 'scroll' ? (
               <label>
@@ -483,7 +483,7 @@ export function ImageReaderLayout({
               <label>
                 {t('预加载页数')}
                 <NumberField label={t('预加载页数')} min={0} max={10} value={Number(p.preloadPages)}
-                  disabled={!prefs.ready || prefs.busy} onCommit={preloadPages => void prefs.save({preloadPages})} />
+                  disabled={!prefs.ready} onCommit={preloadPages => void prefs.save({preloadPages})} />
               </label>
             </details>
             <a href="/settings?section=reading">{t('阅读设置')}</a>
