@@ -359,7 +359,7 @@ private struct ReverseCropView:View {
               return
             }
             apply(picture)
-          }.buttonStyle(.borderedProminent).disabled(editor.pixels == nil)
+          }.parkProminentAction().disabled(editor.pixels == nil)
         }
       }.padding()
     }
@@ -548,7 +548,7 @@ private struct ReverseCropView:View {
                 } else {
                   Button { requestUpload(engines.map(\.key).filter(selected.contains)) } label: {
                     Text(tr("开始反搜")).frame(maxWidth: .infinity)
-                  }.buttonStyle(.borderedProminent).disabled(input == nil || selected.isEmpty).accessibilityIdentifier("reverse-start")
+                  }.parkProminentAction().disabled(input == nil || selected.isEmpty).accessibilityIdentifier("reverse-start")
                 }
               }
             }

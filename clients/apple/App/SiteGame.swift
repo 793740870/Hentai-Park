@@ -44,6 +44,7 @@ import SwiftUI
                 GameKeyButton(label: tr(key.label)) { down in controls.press(key, down: down) }
               }
             }
+            .parkGlassGroup(spacing: 6)
             .padding(6).frame(maxWidth: 600)
             .onDisappear { controls.releaseKeys() }
           }
@@ -91,9 +92,9 @@ private struct GameKeyButton: View {
   @GestureState private var held = false
   var body: some View {
     Text(label).frame(minWidth: 44, minHeight: 44)
-      .background(held ? Color.accentColor.opacity(0.3) : Color.secondary.opacity(0.15))
-      .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-      .clipShape(RoundedRectangle(cornerRadius: 12)).contentShape(Rectangle())
+      .background(held ? Color.accentColor.opacity(0.3) : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+      .parkFloatingGlass(in: RoundedRectangle(cornerRadius: 12), interactive: true)
+      .contentShape(Rectangle())
       .gesture(
         DragGesture(minimumDistance: 0).updating($held) { _, value, _ in value = true }
           .onChanged { _ in press(true) }.onEnded { _ in press(false) }

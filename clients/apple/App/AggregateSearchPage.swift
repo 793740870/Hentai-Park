@@ -161,7 +161,7 @@ import SwiftUI
         }.buttonStyle(ParkCircleGlassButtonStyle())
           .accessibilityIdentifier("aggregate-submit").disabled(scope == nil)
       }
-    }.padding(.horizontal, 16).padding(.top, 8)
+    }.parkGlassGroup().padding(.horizontal, 16).padding(.top, 8)
   }
 
   private var scopeCaption: String {
@@ -182,13 +182,13 @@ import SwiftUI
             } label: {
               let label = appleCategoryOptions.first { $0.id == selectedDomain }?.label ?? selectedDomain
               ParkFilterLabel(title: tr(selectedDomain.isEmpty ? "全部分类" : label))
-          }.buttonStyle(.borderless).accessibilityIdentifier("aggregate-domain")
+          }.parkFilterAction().accessibilityIdentifier("aggregate-domain")
           }
           if preferred == nil {
             Button { excluded = scope?.excluded ?? []; choosing = true } label: {
               let count = String(scope?.included.count ?? 0)
               Label(compact ? count : tr("站点") + " · " + count, systemImage: "globe")
-            }.buttonStyle(.borderless).disabled(scope?.sites.isEmpty != false)
+            }.parkFilterAction().disabled(scope?.sites.isEmpty != false)
               .accessibilityLabel(Text(scopeCaption))
           }
         }

@@ -746,6 +746,9 @@ extension ProgressSession {
     public let name: String
     public let enabled: Bool
     public let thirdParty: Bool
+    public let availability: String
+    public let disabledByCheck: Bool
+    public let repositoryURL, pluginURL: String?
     public let category, summary: String
     fileprivate let record: String
   }
@@ -766,6 +769,10 @@ extension ProgressSession {
         let details = try? JSONDecoder().decode(Details.self, from: Data(service.pluginDescription(key: key, request: request).utf8))
         return ManagedSite(id: key, name: details?.name ?? names[key] ?? key, enabled: row["enabled"] as? Bool ?? true,
                            thirdParty: origin != "official" && origin != "builtin",
+                           availability: row["availability"] as? String ?? "unchecked",
+                           disabledByCheck: row["disabledByCheck"] as? Bool == true,
+                           repositoryURL: row["repositoryUrl"] as? String,
+                           pluginURL: row["url"] as? String,
                            category: details?.category ?? row["categoryOverride"] as? String ?? "other",
                            summary: details?.description ?? "",
                            record: String(decoding: data, as: UTF8.self))
@@ -794,7 +801,7 @@ extension ProgressSession {
     fileprivate let change: PluginChange
   }
 
-  public struct RepositorySite: Identifiable, Decodable, Sendable {
+  public struct RepositorySite: Identifiable, Codable, Sendable {
     public var id: String { url }
     public let name, url, repositoryUrl: String
     public let key, version, sha256, linkVersion: String?
@@ -853,42 +860,52 @@ extension ProgressSession {
     }
   }
 
-  public struct SiteReview: Identifiable, @unchecked Sendable {
-    public let id, name, version, host: String
-    public let category, type, summary: String?
+  public struct ReviewedSite: Decodable, Identifiable, Sendable {
+    public var id: String { key }
+    public let index: Int
+    public let key, name, version, host, sha256: String
+    public let previous: String?
     public let domains: [String]
-    fileprivate let offer: PluginOffer
-    fileprivate let root: URL
   }
 
-  public func previewSite(_ library: SourceLibrary, site: RepositorySite) async throws -> SiteReview {
+  public struct SiteBatch: Identifiable, @unchecked Sendable {
+    public let id = UUID()
+    public let sites: [ReviewedSite]
+    public let indices: [Int]
+    fileprivate let review: RepositoryReview
+  }
+
+  public func previewSites(_ library: SourceLibrary, entries: [RepositorySite],
+                           indices: [Int], replacing: [String]) async throws -> SiteBatch {
     let root = directory, app = try pluginClientVersion
+    guard let address = entries.first?.repositoryUrl, !indices.isEmpty,
+          indices.allSatisfy({ entries.indices.contains($0) && entries[$0].repositoryUrl == address })
+    else { throw SiteReadError.malformed }
     return try await run { _, request in
       let service = try library.service(directory: root, request: request)
-      let offer = try service.previewRepositoryPlugin(url: site.url, expectedSha256: site.sha256,
-        repositoryUrl: site.repositoryUrl, expectedKey: site.key, app: app, request: request)
-      struct Manifest: Decodable {
-        let key, name, version: String
-        let category, type, description: String?
-        let domains: [String]?
-      }
-      struct Detail: Decodable { let manifest: Manifest }
-      let manifest = try JSONDecoder().decode(Detail.self, from: Data(offer.description().utf8)).manifest
-      guard site.version == nil || site.version == manifest.version else { throw SiteReadError.malformed }
-      return SiteReview(id: manifest.key, name: manifest.name, version: manifest.version,
-                        host: URL(string: site.url)?.host ?? "",
-                        category: manifest.category ?? site.category, type: manifest.type ?? site.type,
-                        summary: manifest.description ?? site.description,
-                        domains: manifest.domains ?? [], offer: offer, root: root)
+      let data = try JSONEncoder().encode(indices.map { entries[$0] })
+      let review = try service.previewRepositoryBatch(address: address, entries: String(decoding: data, as: UTF8.self),
+        replacing: replacing, app: app, request: request)
+      let sites = try JSONDecoder().decode([ReviewedSite].self, from: Data(review.description().utf8))
+      guard !sites.isEmpty, sites.allSatisfy({ indices.indices.contains($0.index) })
+      else { throw SiteReadError.malformed }
+      return SiteBatch(sites: sites, indices: indices, review: review)
     }
   }
 
-  public func installSite(_ library: SourceLibrary, review: SiteReview) async throws {
+  public func installSites(_ library: SourceLibrary, batch: SiteBatch) async throws -> [String] {
     let root = directory
-    guard review.root == root else { throw SiteReadError.malformed }
-    try await run { _, request in
+    return try await run { _, request in
+      try library.service(directory: root, request: request)
+        .confirmRepositoryBatch(review: batch.review, browser: SiteCookieRecovery(), request: request)
+    }
+  }
+
+  public func checkSites(_ library: SourceLibrary, keys: [String]) async throws -> Set<String> {
+    let root = directory
+    return try await run { _, request in
       let service = try library.service(directory: root, request: request)
-      try service.confirmPlugin(offer: review.offer, browser: SiteCookieRecovery(), request: request)
+      return Set(try service.checkSiteAvailability(keys: keys, request: request))
     }
   }
 

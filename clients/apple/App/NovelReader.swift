@@ -403,7 +403,6 @@ enum ReaderChapters {
     #if os(iOS)
     .background(ReaderSceneOrientation(preference:obscured ? "auto":style?.novelOrientation ?? "auto"){orientationDenied=$0})
     .background(NovelScreenBrightness(request:!obscured && phase == .active && view != nil ? style?.novelBrightness : nil){canSetBrightness=$0})
-    .overlay(alignment:.top){if controls && orientationDenied {Text(tr("当前窗口的方向由系统管理")).font(.caption).padding(6).background(.regularMaterial)}}
     #endif
   }
   @ViewBuilder private var readerActivity: some View {
@@ -464,22 +463,47 @@ enum ReaderChapters {
   }
   @ViewBuilder private var readerHeader: some View {
     if controls || view == nil {
-    HStack {
-      if showBack { Button(tr("返回"), action: leave).disabled(returning) }
-      Text(displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
-      Spacer()
-      if let document, view != nil {
-            Menu(tr("阅读设置")) {
-              navigationMenu(document)
-              displayMenu(document)
-              NovelStyleFields(style: style, tr: tr, updateStyle: updateStyle)
-              notesMenu(document)
-              speechMenu
-            }.disabled(busy)
+      HStack(spacing: 8) {
+        if showBack {
+          Button(action: leave) { Label(tr("返回"), systemImage: "chevron.backward") }
+            .disabled(returning)
+        }
+        Text(displayTitle).font(.subheadline.weight(.semibold)).lineLimit(2)
+        Spacer(minLength: 0)
+        if let document, view != nil {
+          Menu {
+            navigationMenu(document)
+            displayMenu(document)
+            NovelStyleFields(style: style, tr: tr, updateStyle: updateStyle)
+            notesMenu(document)
+            speechMenu
+          } label: {
+            Label(tr("阅读设置"), systemImage: "slider.horizontal.3")
+          }
+          .disabled(busy)
+        }
       }
-    }
+      #if os(iOS)
+      .labelStyle(.iconOnly)
+      .buttonStyle(ParkCircleGlassButtonStyle())
+      .parkGlassGroup()
+      #else
+      .labelStyle(.titleOnly)
+      #endif
+      #if os(iOS)
+      if controls && orientationDenied {
+        Text(tr("当前窗口的方向由系统管理"))
+          .font(.caption)
+          .padding(.horizontal, 12).padding(.vertical, 6)
+          .parkFloatingGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+          .frame(maxWidth: .infinity)
+      }
+      #endif
     } else {
       Button {controls=true} label:{Label(tr("退出全屏"),systemImage:"eye")}
+        #if os(iOS)
+        .buttonStyle(ParkGlassPillButtonStyle())
+        #endif
         .accessibilityIdentifier("novel-show-controls")
     }
   }
@@ -682,6 +706,7 @@ enum ReaderChapters {
         .disabled((!canAdvance && !canCrossChapter(1)) || busy || viewport == .zero)
     }
     .buttonStyle(ParkGlassPillButtonStyle())
+    .parkGlassGroup()
     .opacity(controls ? 1 : 0).allowsHitTesting(controls).accessibilityHidden(!controls)
     .fixedSize(horizontal: false, vertical: true)
   }
