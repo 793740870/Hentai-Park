@@ -67,7 +67,7 @@ import { CommentLinkDestination } from './content-controls.js';
 import { PreferenceSettingsContext as PreferenceContext, PreferencesProvider, usePreferences } from './preferences.js';
 
 /* Route-level React.lazy code splitting for secondary/heavy views */
-const OfflinePage = lazy(() => import('./data-controls.js').then((m) => ({ default: m.OfflinePage })));
+const OfflinePage = lazy(() => import('./pages/reader-page.js').then((m) => ({ default: m.OfflinePage })));
 const DownloadsPage = lazy(() => import('./pages/downloads-page.js').then((m) => ({ default: m.DownloadsPage })));
 const LibraryPage = lazy(() => import('./pages/library-page.js').then((m) => ({ default: m.LibraryPage })));
 const SettingsPage = lazy(() => import('./settings-page.js').then((m) => ({ default: m.SettingsPage })));
@@ -876,8 +876,11 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
       window.history.replaceState({ hpFrom: currentRoute() }, '', to);
     } else if (replace) {
       const previous = window.history.state?.hpFrom;
-      const samePath = to.split(/[?#]/, 1)[0] === window.location.pathname;
-      window.history.replaceState(samePath && previous ? { hpFrom: previous } : {}, '', to);
+      const path = to.split(/[?#]/, 1)[0]!;
+      const samePath = path === window.location.pathname;
+      const sameSeries = path.startsWith('/watch/') && path.slice(0, path.lastIndexOf('/')) ===
+        window.location.pathname.slice(0, window.location.pathname.lastIndexOf('/'));
+      window.history.replaceState((samePath || sameSeries) && previous ? { hpFrom: previous } : {}, '', to);
     } else {
       recordInternalPush();
       window.history.pushState({ hpFrom: currentRoute() }, '', to);
@@ -1439,7 +1442,7 @@ function RouterSwitch({
             />
           ) : path.startsWith('/read/') || path.startsWith('/watch/') ? (
             <ReaderPage
-              key={JSON.stringify([path, params.get('page')])}
+              key={JSON.stringify([path.startsWith('/watch/') ? path.slice(0, path.lastIndexOf('/')) : path, params.get('page')])}
               requestedPage={Number(params.get('page'))}
               mode={path.startsWith('/watch/') ? 'watch' : 'read'}
               parts={path.split('/').slice(2)}
@@ -1459,7 +1462,7 @@ function RouterSwitch({
           ) : path === '/tavern' ? (
             <TavernLibraryPage />
           ) : path.startsWith('/offline/') ? (
-            <OfflinePage taskId={decodeURIComponent(path.slice('/offline/'.length))} />
+            <OfflinePage navigate={navigate} taskId={decodeURIComponent(path.slice('/offline/'.length))} />
           ) : path === '/logs' ? (
             <LogsPage navigate={navigate} />
           ) : path === '/licenses' ? (

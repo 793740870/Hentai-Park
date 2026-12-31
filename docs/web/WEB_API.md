@@ -251,6 +251,8 @@ legacy参数仅在source-runtime单一适配器转换：metadataDetail接收(id,
 - `GET /sources/:source/favorite-folders` 读取原站收藏夹，`GET /sources/:source/favorites` 接收 `folder`、`page` 和 `cursor`，返回原站作品页。需要对应的站点能力和登录会话。
 - `GET /works/:source/:workId/danmaku?episodeId=…` 读取分集的只读时间轴弹幕。仅在用户开启时请求，不用于直播。
 - GET /works/:source/:workId/content、comments、related、thumbnails、magnets、interaction、media-choices/:chapterId、navigation/:chapterId 消费公开详情。原站互动POST必须confirmed，应用收藏保持独立。
+- `GET /works/:source/:workId/navigation/:chapterId?offline=true` 仅查询本地已完成的下载。当前章节须有完成任务，目录及相邻章节返回可用于离线打开的 `taskId`。音声限定在当前目录内的音频和视频，返回 `current`、`previous`、`next`，即使当前曲目不在目录第一页也能续播。翻页时保留 `offline=true` 和服务端返回的 `cursor`。
+- 完整离线小说首次打开时，服务端从本地正文计算 `textLength` 供进度和标注校验。偏移按原文 UTF-16 代码单元计算，段落间计两个换行符。
 - channels下的normalize、targets、saved、posts与独立albums分别提供；posts/:source/:workId不假定普通detail存在。游戏、酒馆与live-chat使用各自受控服务，不把秘密描述符交给浏览器。
 - POST /media/:token/renew按服务器资源身份重新解析并续期，返回token/expiresAt/changed。源写入、锁定和注销撤销旧授权与在途请求；HLS只能读取注册子资源。
 - GET /offline/:taskId及其files/:id仅从已完成本地任务读取，支持HEAD/Range，源停用或断网不重新解析来源。data-transfer支持CBZ导入、CBZ/PDF导出，恢复图像transform后才生成PDF。

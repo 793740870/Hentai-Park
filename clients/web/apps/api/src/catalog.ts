@@ -469,7 +469,7 @@ export class SourceCatalog {
     const base = {source,workId,chapterId,title:chapter.title,workTitle:work.title,category:work.category,mediaKind:chapter.node_type==='video'?'video':chapter.node_type==='audio'?'voice':!chapter.node_type&&work.mediaKind==='voice'&&work.voiceMediaForm==='videoOnly'?'video':work.mediaKind,version:chapter.version,pageProgress:chapter.page_progress,videoPosition:chapter.video_position,duration:chapter.duration,textOffset:chapter.text_offset??0,...(completedDownload?{offlineTaskId:String(completedDownload.task_id)}:{}),...(partialDownload?{partialOfflineTaskId:String(partialDownload.task_id)}:{})};
     // The browser reads the existing authenticated offline endpoint before requesting any upstream resources.
     if (preferOffline && completedDownload && work.category !== 'live') {
-      return {...base, offlineCandidate: true};
+      return {...base, ...((work.mediaKind==='voice' && (base.mediaKind==='video'||base.mediaKind==='voice')) ? {mediaKind:'voice',nodeType:base.mediaKind==='video'?'video':'audio'} : {}), offlineCandidate: true};
     }
     const manifest = this.manifest(source);
     if (manifest.metadataOnly) throw fail('UNSUPPORTED',422);
@@ -484,7 +484,7 @@ export class SourceCatalog {
       if(!manifest.capabilities?.videos&&manifest.capabilities?.webVideo)return web();
       let native;try{native=await this.nativeMedia(source,identity,resourceKey,sessionId,signal);}
       catch(error){if((error as {code?:string}).code==='UNSUPPORTED'&&manifest.capabilities?.videos&&manifest.capabilities?.webVideo&&!signal?.aborted)return web();throw error;}
-      return {...base,...native,subtitles:await this.subtitles(source,workId,chapterId,sessionId,signal)};
+      return {...base,...(work.mediaKind==='voice' ? {mediaKind:'voice',nodeType:base.mediaKind==='video'?'video':'audio'} : {}),...native,subtitles:await this.subtitles(source,workId,chapterId,sessionId,signal)};
     }
     if (work.mediaKind === 'novel') { const document=normalizeNovel(await this.invoke(source,'textChapter',identity,signal));const metadata=JSON.parse(String(chapter.node_metadata_json??'{}'));this.db.db.prepare('UPDATE chapters SET node_metadata_json=? WHERE source=? AND work_id=? AND chapter_id=?').run(JSON.stringify({...metadata,textLength:document.length}),source,workId,chapterId);return {...base,title:document.title??base.title,paragraphs:document.paragraphs,content:document.text,textLength:document.length,textOffset:Math.min(Number(base.textOffset),document.length)}; }
     const raw=await this.getChapter(source,workId,chapterId,signal);if(!Array.isArray(raw.pages)||raw.pages.length>10000)throw fail('PARSE');
@@ -977,9 +977,13 @@ export class SourceCatalog {
     const workId=manifest.capabilities?.resolveLink ? contentText(await this.invoke(source,'resolveLink',{id},signal),4096) : id;
     return {source,workId,href:'/work/'+[source,workId].map(encodeURIComponent).join('/')};
   }
-  readingNavigation(source:string,workId:string,chapterId:string,cursor?:string){
-    this.manifest(source);
-    const current=this.db.db.prepare(`SELECT c.sort,c.node_type,w.media_kind,json_extract(c.node_metadata_json,'$.directoryId') AS parent
+  readingNavigation(source:string,workId:string,chapterId:string,cursor?:string,offline=false){
+    if (!offline) this.manifest(source);
+    else if (!this.db.db.prepare(`SELECT 1 FROM download_tasks
+      WHERE source=? AND work_id=? AND chapter_id=? AND status='completed' LIMIT 1`).get(source,workId,chapterId)) {
+      throw fail('NOT_FOUND',404);
+    }
+    const current=this.db.db.prepare(`SELECT c.sort,c.node_type,c.title,w.media_kind,w.category,w.title AS work_title,json_extract(c.node_metadata_json,'$.directoryId') AS parent
       FROM chapters c JOIN works w USING(source,work_id) WHERE c.source=? AND c.work_id=? AND c.chapter_id=?`).get(source,workId,chapterId);
     if(!current)throw fail('NOT_FOUND',404);
     const offset=cursor===undefined?0:Number(cursor);
@@ -991,12 +995,20 @@ export class SourceCatalog {
       if(typeof current.parent==='string' && current.parent.length){scope+=" AND json_extract(node_metadata_json,'$.directoryId')=?";args.push(current.parent);}
       else {scope+=" AND chapter_id=?";args.push(chapterId);}
     }
-    const fields='SELECT chapter_id,title,node_type,duration FROM chapters WHERE '+scope;
+    // Direct downloads stay within completed local tasks, even for a disabled or removed source.
+    const task = `(SELECT task_id FROM download_tasks d WHERE d.source=chapters.source AND d.work_id=chapters.work_id
+      AND d.chapter_id=chapters.chapter_id AND d.status='completed' ORDER BY d.updated_at DESC,d.task_id LIMIT 1)`;
+    if (offline) scope += ' AND '+task+' IS NOT NULL';
+    const fields='SELECT chapter_id,title,node_type,duration'+(offline?', '+task+' AS task_id':'')+' FROM chapters WHERE '+scope;
     const rows=this.db.db.prepare(fields+' ORDER BY sort,chapter_id LIMIT 201 OFFSET ?').all(...args,offset);
-    const publicRow=(row:Row|undefined)=>row?{chapterId:row.chapter_id,title:row.title,nodeType:row.node_type,...(current.media_kind==='voice'?{duration:row.duration}:{})}:null;
+    const publicRow=(row:Row|undefined)=>row?{chapterId:row.chapter_id,title:row.title,nodeType:row.node_type,...(offline?{taskId:row.task_id}:{}),...(current.media_kind==='voice'?{duration:row.duration}:{})}:null;
+    // A direct link can point beyond the first directory page. Supply the
+    // local neighbours without forcing the player to download every page.
+    const playing = current.media_kind === 'voice'
+      ? this.db.db.prepare(fields+' AND chapter_id=?').get(...args,chapterId) : undefined;
     const prior=this.db.db.prepare(fields+' AND (sort<? OR sort=? AND chapter_id<?) ORDER BY sort DESC,chapter_id DESC LIMIT 1').get(...args,current.sort,current.sort,chapterId);
     const following=this.db.db.prepare(fields+' AND (sort>? OR sort=? AND chapter_id>?) ORDER BY sort,chapter_id LIMIT 1').get(...args,current.sort,current.sort,chapterId);
-    return {previous:publicRow(prior),next:publicRow(following),items:rows.slice(0,200).map(publicRow),page:{nextCursor:rows.length>200?String(offset+200):null}};
+    return {...(playing?{current:publicRow(playing)}:{}),...(offline?{category:current.category,workTitle:current.work_title,title:current.title,nodeType:current.node_type,mediaKind:current.media_kind}:{}),previous:publicRow(prior),next:publicRow(following),items:rows.slice(0,200).map(publicRow),page:{nextCursor:rows.length>200?String(offset+200):null}};
   }
   async resolveInput(input:string,source?:string,signal?:AbortSignal,eligible?: (site: string) => boolean){
     contentText(input,4096);const candidates:Row[]=[];const records=this.host.registry.list().filter(r=>r.enabled&&(!source||source===r.source)&&(!eligible || eligible(r.source))&&this.db.db.prepare('SELECT enabled FROM source_registry WHERE source=?').get(r.source)?.enabled!==0);

@@ -1,3 +1,4 @@
+import { useSessionSound } from './playback-session.js';
 import { historyConflictMessage } from './shared/history-removal.js';
 import { HistoryRemovalDetails } from './shared/history-removal-details.js';
 import { uuid } from './uuid.js';
@@ -153,11 +154,16 @@ export function LocalImage({ page, onFailure, active = true, cropMargins = false
 }
 
 type OfflineProgress = {page?:number;pageCount?:number;position?:number;duration?:number};
-type MediaSave = {onFailure?: () => void; active?: boolean; position?:number; onProgress?: (state:ProgressState) => void};
-export function OfflineMedia({ url, audio, position, onProgress, onFailure, active = true }: { url: string; audio: boolean } & MediaSave) {
+type MediaSave = {onMedia?: (media: HTMLMediaElement | null) => void; video?: boolean; autoResume?: boolean; onFailure?: () => void; active?: boolean; position?:number; onProgress?: (state:ProgressState) => void};
+export function OfflineMedia({ url, audio, onMedia, position, onProgress, onFailure, active = true, autoResume }: { url: string; audio: boolean } & MediaSave) {
   const [media,setMedia] = useState<HTMLMediaElement | null>(null);
   const [error, setError] = useState('');
-  useMediaLifecycle(media,url,onProgress);
+  useSessionSound(media,active && !onMedia);
+  useMediaLifecycle(active ? media : null,url,onProgress);
+  useEffect(() => {
+    onMedia?.(media);
+    return () => onMedia?.(null);
+  }, [media, onMedia]);
   useEffect(() => { if (error) onFailure?.(); }, [error, onFailure]);
   useEffect(() => { if (!active) media?.pause(); }, [active, media]);
   const resume = useRef(position);
@@ -166,9 +172,10 @@ export function OfflineMedia({ url, audio, position, onProgress, onFailure, acti
     let dispose: (() => void) | undefined;
     const controller = new AbortController();
     const restore = () => {
-      if (media && resume.current && media.currentTime === 0 && Number.isFinite(media.duration)) {
-        media.currentTime = Math.min(resume.current,media.duration);
+      if (!onMedia && media && resume.current && media.currentTime === 0 && Number.isFinite(media.duration)) {
+        media.currentTime = resume.current >= media.duration - .25 ? 0 : Math.min(resume.current,media.duration);
       }
+      if (media && autoResume && active && !document.hidden) void media.play().catch(() => {});
     };
     if (media) {
       const failed = () => {
@@ -213,7 +220,7 @@ export function OfflineMedia({ url, audio, position, onProgress, onFailure, acti
 
   return (
     <>
-      <MediaSurface key={url} audio={audio}>
+      <MediaSurface key={url} audio={audio} active={active}>
         {audio ? (
           <audio
             ref={setMedia}
@@ -237,9 +244,19 @@ export function OfflineMedia({ url, audio, position, onProgress, onFailure, acti
   );
 }
 
-function OfflinePlayback({ content,position,onProgress,onFailure,active }: { content: OfflineContent } & MediaSave) {
+function OfflinePlayback({ content,video,onMedia,position,onProgress,onFailure,active,autoResume }: { content: OfflineContent } & MediaSave) {
   const [volume, setVolume] = useState(0);
   const volumes = content.volumes ?? [];
+  const positions = useRef(new Map<number,number>());
+  const {incognito} = sharedStateStore.getSnapshot();
+  useEffect(()=>{
+    const reset = () => positions.current.clear();
+    window.addEventListener('hp:session-rotated',reset);
+    return ()=>window.removeEventListener('hp:session-rotated',reset);
+  },[]);
+  if (incognito) positions.current.clear();
+  const part = volumes[volume]?.volume;
+  const separate = volumes.length > 1 && part !== undefined;
   const url = volumes[volume]?.url ?? content.mediaUrl;
   return (
     <>
@@ -255,8 +272,11 @@ function OfflinePlayback({ content,position,onProgress,onFailure,active }: { con
           </select>
         </label>
       ) : null}
-      {url ? <OfflineMedia key={url} onFailure={onFailure} active={active} url={url} audio={content.mediaKind === 'voice'}
-        position={volumes.length > 1 ? undefined : position} onProgress={volumes.length > 1 ? undefined : onProgress} /> : null}
+      {url ? <OfflineMedia key={url} autoResume={autoResume} onFailure={onFailure} active={active} url={url} onMedia={separate ? undefined : onMedia} audio={content.mediaKind === 'voice' && !video}
+        position={separate ? positions.current.get(part) : position}
+        onProgress={separate ? ({position})=>{
+          if (!sharedStateStore.getSnapshot().incognito) positions.current.set(part,position);
+        } : onProgress} /> : null}
     </>
   );
 }
@@ -268,12 +288,15 @@ function OfflineHeading() {
     : null;
 }
 
-export function OfflinePage({ taskId }: { taskId: string }) {
+export function OfflineDocument({ taskId, render }: { taskId: string; render: (content: OfflineContent) => React.ReactNode }) {
   const allowIncomplete = new URLSearchParams(window.location.search).get('incomplete') === '1';
   const state = useResource<OfflineContent>(
     '/offline/' + encodeURIComponent(taskId) + (allowIncomplete ? '?allowIncomplete=true' : ''),
   );
-  const images = Boolean(!state.error && state.data?.pages.length);
+  const data = state.data;
+  const full = data && !data.incomplete && !data.previewOnly && !data.volumes?.length &&
+    (data.mediaUrl || data.paragraphs?.length || data.blocks?.length || data.pages.length);
+  const images = Boolean(!state.error && !full && data?.pages.length);
   return (
     <section className="offline-content" aria-label={t('离线内容')}>
       <ReadingChrome key={taskId} active={images}>
@@ -301,15 +324,15 @@ export function OfflinePage({ taskId }: { taskId: string }) {
         ) : !state.data ? (
           <p role="status">{t('正在读取本地文件…')}</p>
         ) : (
-          <OfflineReader content={state.data} />
+          full ? render(state.data) : <OfflineReader content={state.data} />
         )}
       </ReadingChrome>
     </section>
   );
 }
 
-export function OfflineReader({content, onFailure, active = true, requestedPage = 0}: {
-  content: OfflineContent; onFailure?: () => void; active?: boolean; requestedPage?: number;
+export function OfflineReader({content, video, onMedia, onFailure, active = true, requestedPage = 0, autoResume}: {
+  video?: boolean; onMedia?: MediaSave["onMedia"]; autoResume?: boolean; content: OfflineContent; onFailure?: () => void; active?: boolean; requestedPage?: number;
 }) {
   const prefs = usePreferences();
   const privateMode = prefs.ready ? prefs.settings.incognito === true : undefined;
@@ -459,7 +482,7 @@ export function OfflineReader({content, onFailure, active = true, requestedPage 
               )}
             </article>
           ) : null}
-          {content.mediaUrl ? <OfflinePlayback active={active} onFailure={onFailure} content={content} position={initial.videoPosition} onProgress={mediaProgress} /> : null}
+          {content.mediaUrl ? <OfflinePlayback video={video} onMedia={onMedia} autoResume={autoResume} active={active} onFailure={onFailure} content={content} position={initial.videoPosition} onProgress={mediaProgress} /> : null}
           {content.paragraphs ? (
             <article className="chapter-text" style={{ maxWidth: '70ch', marginInline: 'auto' }}>
               {content.paragraphs.map((paragraph, index) => (

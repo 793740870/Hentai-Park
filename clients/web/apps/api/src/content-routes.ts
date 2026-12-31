@@ -47,7 +47,7 @@ export function registerContentRoutes(app:FastifyInstance,catalog:SourceCatalog,
  });
  if(options.media)app.post('/api/v1/media/:token/renew',async request=>({...await options.media!.renew(contentText(p(request).token,128),options.sessionId(request),s(request)),requestId:request.id}));
  app.get('/api/v1/works/:source/:workId/content',async request=>({...catalog.contentDetails(source(request),id(request),options.sessionId(request)),requestId:request.id}));
- app.get('/api/v1/works/:source/:workId/navigation/:chapterId',async request=>({...catalog.readingNavigation(source(request),id(request),contentText(p(request).chapterId,512),q(request).cursor===undefined?undefined:contentText(q(request).cursor,16)),requestId:request.id}));
+ app.get('/api/v1/works/:source/:workId/navigation/:chapterId',async request=>({...catalog.readingNavigation(source(request),id(request),contentText(p(request).chapterId,512),q(request).cursor===undefined?undefined:contentText(q(request).cursor,16),q(request).offline==='true'),requestId:request.id}));
  app.get('/api/v1/works/:source/:workId/comments',async request=>({...await catalog.comments(source(request),id(request),params(request),options.sessionId(request),s(request)),requestId:request.id}));
  app.get('/api/v1/works/:source/:workId/danmaku', async request => {
    const episodeId = contentText(q(request).episodeId, 512);

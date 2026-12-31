@@ -377,21 +377,41 @@ function InteractionPanel({source,workId,title}:InteractionProps) {
     {error?<p role="alert">{error}</p>:null}
   </section>;
 }
-export function ReaderNavigation({source,workId,chapterId,children,voice,video,onAdjacent,directoryOnly,footer}:{
+export type ChapterLink = {chapterId:string;title:string;duration?:number|null;nodeType?:string|null;taskId?:string};
+export type ChapterNavigation = {current?:ChapterLink;previous:ChapterLink|null;next:ChapterLink|null;items:ChapterLink[];page:{nextCursor:string|null}};
+export const navigationPath = (source:string,workId:string,chapterId:string) =>
+  '/api/v1/works/'+[source,workId].map(enc).join('/')+'/navigation/'+enc(chapterId);
+
+export function ReaderNavigation({source,workId,chapterId,children,voice,video,onAdjacent,directoryOnly,footer,offline}:{
+ offline?:ChapterNavigation;
  footer?:boolean;directoryOnly?:boolean;voice?:boolean;video?:boolean;onAdjacent?:(links:{previous?:string;next?:string})=>void;source:string;workId:string;chapterId:string;children?:ReactNode}){
  const directory=useRef<HTMLDialogElement>(null),directoryTrigger=useRef<HTMLButtonElement>(null),directoryTitle=useId();
- type Chapter={chapterId:string;title:string;duration?:number|null;nodeType?:string|null};type Navigation={previous:Chapter|null;next:Chapter|null;items:Chapter[];page:{nextCursor:string|null}};
- const base='/api/v1/works/'+[source,workId].map(enc).join('/')+'/navigation/'+enc(chapterId),chapters=useContent<Navigation>(base),[extra,setExtra]=useState<Chapter[]>([]),[cursor,setCursor]=useState<string|null>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),active=useRef<AbortController|undefined>(undefined);
+ type Chapter=ChapterLink;
+ type Navigation=ChapterNavigation;
+ const base=navigationPath(source,workId,chapterId);
+ const loaded=useContent<Navigation>(offline ? undefined : base);
+ const chapters=offline ? {...loaded,data:offline} : loaded,[extra,setExtra]=useState<Chapter[]>([]),[cursor,setCursor]=useState<string|null>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),active=useRef<AbortController|undefined>(undefined);
  useEffect(()=>{setExtra([]);setCursor(undefined);setError('');return()=>active.current?.abort();},[base]);
  useEffect(()=>{
-   if(voice && chapters.data?.items)restoreAlbum(source,workId,chapterId,[...chapters.data.items,...extra]);
+   const nav = chapters.data;
+   if (!voice || !nav) return;
+   const queue = [...nav.items,...extra];
+   const index = queue.findIndex(item => item.chapterId === chapterId);
+   if (index < 0 && nav.current?.chapterId === chapterId) {
+     // Stay contiguous on a deep link beyond the loaded directory page.
+     queue.splice(0,queue.length,...(nav.previous ? [nav.previous] : []),nav.current);
+   }
+   if (nav.next && queue.at(-1)?.chapterId === chapterId) queue.push(nav.next);
+   restoreAlbum(source,workId,chapterId,queue,!!offline);
  },[source,workId,chapterId,voice,chapters.data,extra]);
- const nextCursor=cursor===undefined?chapters.data?.page.nextCursor:cursor,more=async()=>{if(!nextCursor)return;const c=new AbortController();active.current?.abort();active.current=c;setBusy(true);try{const result=await request<Navigation>(base+'?cursor='+enc(nextCursor),{signal:c.signal});if(!c.signal.aborted){setExtra(prior=>[...prior,...result.items]);setCursor(result.page.nextCursor);setError('');}}catch(error){if(!c.signal.aborted)setError(errorText(error));}finally{if(!c.signal.aborted)setBusy(false);}};
- const rows=[...(chapters.data?.items??[]),...extra],href=(id:string)=>(window.location.pathname.startsWith('/watch/')?'/watch/':'/read/')+[source,workId,id].map(enc).join('/');
- const previous=chapters.data?.previous?.chapterId,next=chapters.data?.next?.chapterId;
- useEffect(()=>{
-   onAdjacent?.({previous:previous?href(previous):undefined,next:next?href(next):undefined});
- },[base,previous,next,onAdjacent]);
+ const nextCursor=cursor===undefined?chapters.data?.page.nextCursor:cursor,more=async()=>{if(!nextCursor)return;const c=new AbortController();active.current?.abort();active.current=c;setBusy(true);try{const result=await request<Navigation>(base+(offline?'?offline=true&cursor=':'?cursor=')+enc(nextCursor),{signal:c.signal});if(!c.signal.aborted){setExtra(prior=>[...prior,...result.items]);setCursor(result.page.nextCursor);setError('');}}catch(error){if(!c.signal.aborted)setError(errorText(error));}finally{if(!c.signal.aborted)setBusy(false);}};
+ const rows=[...(chapters.data?.items??[]),...extra];
+ const href=(row:Chapter)=>offline
+   ? row.taskId ? '/offline/'+enc(row.taskId) : undefined
+   : (window.location.pathname.startsWith('/watch/')?'/watch/':'/read/')+[source,workId,row.chapterId].map(enc).join('/');
+ const previous=chapters.data?.previous ? href(chapters.data.previous) : undefined;
+ const next=chapters.data?.next ? href(chapters.data.next) : undefined;
+ useEffect(()=>{ onAdjacent?.({previous,next}); },[base,previous,next,onAdjacent]);
  const directoryLabel=t(voice?'音声目录':video?'选集':'章节目录');
  const before=t(voice?'上一条':video?'上一集':'上一章');
  const after=t(voice?'下一条':video?'下一集':'下一章');
@@ -406,16 +426,16 @@ export function ReaderNavigation({source,workId,chapterId,children,voice,video,o
    <dialog ref={directory} className="reader-directory-dialog" aria-labelledby={directoryTitle} onClose={()=>directoryTrigger.current?.focus()}>
      <header><h2 id={directoryTitle}>{directoryLabel}</h2><button className="chip" type="button" onClick={()=>directory.current?.close()}>{t("关闭")}</button></header>
      {chapters.error ? <p role="status">{chapters.error}<button className="chip" onClick={chapters.retry}>{t("重试目录")}</button></p>
-       : <ol>{rows.map(c=><li key={c.chapterId}><a href={href(c.chapterId)} aria-current={c.chapterId===chapterId?'page':undefined}>{c.title}</a></li>)}</ol>}
+       : <ol>{rows.map(c=><li key={c.chapterId}><a href={href(c)} aria-current={c.chapterId===chapterId?'page':undefined}>{c.title}</a></li>)}</ol>}
      {nextCursor && <button className="chip" disabled={busy} onClick={()=>void more()}>{t("继续读取目录")}</button>}
      {error && <p role="status">{error}</p>}
    </dialog>
  </>;
  if(directoryOnly) return panel;
  return <nav aria-label={voice||video?directoryLabel:footer?t("章末导航"):t("阅读目录与章节")} className="reader-controls" style={{color:'inherit'}}>
-   {previous ? <a className="chip navigation-link" href={href(previous)}>{before}</a> : <button className="chip" disabled>{before}</button>}
+   {previous ? <a className="chip navigation-link" href={previous}>{before}</a> : <button className="chip" disabled>{before}</button>}
    {panel}
-   {next ? <a className="chip navigation-link" href={href(next)}>{after}</a> : <button className="chip" disabled>{after}</button>}
+   {next ? <a className="chip navigation-link" href={next}>{after}</a> : <button className="chip" disabled>{after}</button>}
    {children}
  </nav>;
 }

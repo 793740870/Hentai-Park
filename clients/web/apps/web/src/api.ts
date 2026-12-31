@@ -238,6 +238,9 @@ export type MediaChoiceItem = {
 };
 export type LocalPage = { index: number; url: string; transform?: ImageTransform };
 export type OfflineContent = {
+  title?: string;
+  workTitle?: string;
+  duration?: number;
   source: string;
   workId: string;
   chapterId: string;
@@ -254,7 +257,7 @@ export type OfflineContent = {
   mediaUrl?: string;
   volumes?: Array<{ volume: number; url: string }>;
   paragraphs?: string[];
-  files: Array<{ id: number; url: string; kind: string }>;
+  files: Array<{ id: number; url: string; kind: string; name?: string; label?: string; format?: string }>;
 };
 
 export type ReaderPayload = ApiChapter & {
@@ -799,10 +802,10 @@ async function loadReader(
       : local.mediaKind === 'comic' ? local.pages?.length : local.mediaUrl;
     if (valid && local.source === source && local.workId === workId && local.chapterId === chapterId) {
       return {
-        ...candidate, offlineContent: local, mediaKind: local.mediaKind,
-        version: local.version ?? candidate.version, paragraphs: local.paragraphs,
+        ...candidate, offlineContent: local, mediaKind: candidate.mediaKind === 'voice' && local.mediaUrl ? 'voice' : local.mediaKind,
+        videoPosition: local.videoPosition ?? candidate.videoPosition, version: local.version ?? candidate.version, paragraphs: local.paragraphs,
         pageProgress: local.pageProgress ?? candidate.pageProgress,
-        textLength: local.paragraphs?.join('\n').length, textOffset: local.textOffset ?? candidate.textOffset,
+        textLength: local.paragraphs?.join('\n\n').length, textOffset: local.textOffset ?? candidate.textOffset,
       };
     }
   } catch (error) {
