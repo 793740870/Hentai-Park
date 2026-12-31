@@ -749,32 +749,52 @@ extension ProgressSession {
     public let availability: String
     public let disabledByCheck: Bool
     public let repositoryURL, pluginURL: String?
+    public let scriptDigest, installGeneration: String?
     public let category, summary: String
+    fileprivate let categoryOverride: String?
+    fileprivate let hasDetails: Bool
     fileprivate let record: String
   }
 
-  public func managedSites(_ library: SourceLibrary) async throws -> [ManagedSite] {
+  public func managedSites(_ library: SourceLibrary, reusing previous: [ManagedSite] = []) async throws -> [ManagedSite] {
     let root = directory
     return try await run { _, request in
       let service = try library.service(directory: root, request: request)
       let json = try service.pluginRegistry(request: request)
       guard let registry = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
             let rows = registry["sources"] as? [[String: Any]] else { throw SiteReadError.malformed }
-      let names = Dictionary(uniqueKeysWithValues: try library.bundledSites())
+      let existing = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
+      var fallbackNames: [String: String]?
       struct Details: Decodable { let name, category, description: String? }
       return try rows.sorted { ($0["order"] as? Int ?? 0) < ($1["order"] as? Int ?? 0) }.map { row in
+        try Task.checkCancellation()
         guard let key = row["key"] as? String else { throw SiteReadError.malformed }
         let origin = row["origin"] as? String ?? "builtin"
         let data = try JSONSerialization.data(withJSONObject: row)
-        let details = try? JSONDecoder().decode(Details.self, from: Data(service.pluginDescription(key: key, request: request).utf8))
-        return ManagedSite(id: key, name: details?.name ?? names[key] ?? key, enabled: row["enabled"] as? Bool ?? true,
+        let digest = (row["sha256"] as? String)?.lowercased()
+        let generation = row["installGeneration"] as? String
+        let category = row["categoryOverride"] as? String
+        let details: Details?
+        // A description lookup reads the registry and script again. Never reuse failed lookups.
+        if let old = existing[key], old.hasDetails, let digest, !digest.isEmpty,
+           digest == old.scriptDigest, generation == old.installGeneration, category == old.categoryOverride {
+          details = Details(name: old.name, category: old.category, description: old.summary)
+        } else {
+          details = try? JSONDecoder().decode(Details.self, from: Data(service.pluginDescription(key: key, request: request).utf8))
+        }
+        if details?.name == nil && fallbackNames == nil {
+          fallbackNames = Dictionary(uniqueKeysWithValues: try library.bundledSites())
+        }
+        return ManagedSite(id: key, name: details?.name ?? fallbackNames?[key] ?? key, enabled: row["enabled"] as? Bool ?? true,
                            thirdParty: origin != "official" && origin != "builtin",
                            availability: row["availability"] as? String ?? "unchecked",
                            disabledByCheck: row["disabledByCheck"] as? Bool == true,
                            repositoryURL: row["repositoryUrl"] as? String,
                            pluginURL: row["url"] as? String,
-                           category: details?.category ?? row["categoryOverride"] as? String ?? "other",
+                           scriptDigest: digest, installGeneration: generation,
+                           category: details?.category ?? category ?? "other",
                            summary: details?.description ?? "",
+                           categoryOverride: category, hasDetails: details?.name != nil,
                            record: String(decoding: data, as: UTF8.self))
       }
     }
@@ -806,6 +826,15 @@ extension ProgressSession {
     public let name, url, repositoryUrl: String
     public let key, version, sha256, linkVersion: String?
     public let category, type, description: String?
+
+    // The repository parser may use a script address in place of a missing name.
+    public static func displayName(_ name: String, key: String?, index: Int) -> String {
+      let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !title.isEmpty, !title.contains("?"), !title.contains("#"),
+         !title.contains("/"), !title.lowercased().hasSuffix(".js") { return title }
+      if let key, key.range(of: #"^[a-zA-Z0-9_.-]{1,128}$"#, options: .regularExpression) != nil { return key }
+      return "#\(index + 1)"
+    }
   }
 
   private var pluginClientVersion: String {
@@ -891,17 +920,16 @@ extension ProgressSession {
       guard sites.allSatisfy({ indices.indices.contains($0.index) })
       else { throw SiteReadError.malformed }
       let reviewed = Set(sites.map(\.index))
-      let skipped = indices.indices.filter { !reviewed.contains($0) }.map { offset -> String in
+      let keys = Set(sites.map(\.key))
+      let digests = Set(sites.map { $0.sha256.lowercased() })
+      // Multiple mirrors can describe the same site. Report only sites without a valid candidate.
+      let skipped = indices.indices.compactMap { offset -> String? in
+        guard !reviewed.contains(offset) else { return nil }
         let index = indices[offset]
         let entry = entries[index]
-        // The repository parser can use the script address in place of a missing name.
-        let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !name.isEmpty, !name.contains("://"), !name.contains("?"), !name.contains("#"),
-           !name.contains("/"), !name.lowercased().hasSuffix(".js") { return name }
-        if let key = entry.key, key.range(of: #"^[a-zA-Z0-9_.-]{1,128}$"#, options: .regularExpression) != nil {
-          return key
-        }
-        return "#\(index + 1)"
+        if let key = entry.key, keys.contains(key) { return nil }
+        if entry.key == nil, let digest = entry.sha256, digests.contains(digest.lowercased()) { return nil }
+        return RepositorySite.displayName(entry.name, key: entry.key, index: index)
       }
       return SiteBatch(sites: sites, indices: indices, skippedNames: skipped, review: review)
     }

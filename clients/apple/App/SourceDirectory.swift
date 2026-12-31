@@ -397,6 +397,7 @@ private struct SiteListFilter: Equatable {
 
   func matches(_ id: String, _ name: String, _ summary: String, _ domain: String, tr: (String) -> String) -> Bool {
     guard category.isEmpty || category == domain else { return false }
+    guard !query.isEmpty else { return true }
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     let title = tr(appleCategoryOptions.first { $0.id == domain }?.label ?? domain)
     return term.isEmpty || [id, name, summary, domain, title].contains { $0.localizedCaseInsensitiveContains(term) }
@@ -430,12 +431,10 @@ private struct RepositoryReviewSheet: View {
   let confirm: () -> Void
   @Environment(\.dismiss) private var dismiss
 
-  static func displayName(_ name: String, key: String?, index: Int) -> String {
-    let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-    if !title.isEmpty, !title.contains("://"), !title.contains("?"), !title.contains("#"),
-       !title.contains("/"), !title.lowercased().hasSuffix(".js") { return title }
-    if let key, key.range(of: #"^[a-zA-Z0-9_.-]{1,128}$"#, options: .regularExpression) != nil { return key }
-    return "#\(index + 1)"
+  private var skipped: some View {
+    ForEach(batch.skippedNames.indices, id: \.self) { index in
+      Text(verbatim: batch.skippedNames[index]).font(.callout)
+    }
   }
 
   var body: some View {
@@ -445,18 +444,17 @@ private struct RepositoryReviewSheet: View {
         Text(tr("只安装你信任的站点：站点脚本可以访问网络，并读取它所属站点的登录信息。")).font(.callout)
         Text(tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
           .font(.caption).foregroundStyle(.secondary)
-        if !batch.skippedNames.isEmpty {
-          DisclosureGroup {
-            ForEach(batch.skippedNames.indices, id: \.self) { index in
-              Text(verbatim: batch.skippedNames[index]).font(.callout)
-            }
-          } label: {
-            Text(tr(batch.sites.isEmpty ? "未完成" : "部分站点未通过检查") + " (\(batch.skippedNames.count))")
+        if batch.sites.isEmpty {
+          Section(header: Text(tr("未完成") + " (\(batch.skippedNames.count))")) { skipped }
+        } else if !batch.skippedNames.isEmpty {
+          DisclosureGroup { skipped } label: {
+            Text(tr("部分站点未通过检查") + " (\(batch.skippedNames.count))")
           }
         }
         ForEach(batch.sites) { item in
           VStack(alignment: .leading, spacing: 4) {
-            Text(Self.displayName(item.name, key: item.key, index: batch.indices[item.index])).font(.headline)
+            Text(ProgressSession.RepositorySite.displayName(item.name, key: item.key, index: batch.indices[item.index]))
+              .font(.headline)
             Text(item.key + " · " + (item.previous.map { $0 + " → " } ?? "") + item.version)
             Text(item.host).foregroundStyle(.secondary)
             Text(item.domains.joined(separator: ", ")).font(.caption)
@@ -465,10 +463,11 @@ private struct RepositoryReviewSheet: View {
         }
       }
       HStack {
-        Button(tr("取消")) { dismiss() }.buttonStyle(ParkGlassPillButtonStyle())
+        Button(tr(batch.sites.isEmpty ? "返回" : "取消")) { dismiss() }.buttonStyle(ParkGlassPillButtonStyle())
         Spacer()
-        Button(tr("信任并安装")) { dismiss(); confirm() }
-          .buttonStyle(ParkPrimaryPillButtonStyle()).disabled(batch.sites.isEmpty)
+        if !batch.sites.isEmpty {
+          Button(tr("信任并安装")) { dismiss(); confirm() }.buttonStyle(ParkPrimaryPillButtonStyle())
+        }
       }.parkGlassGroup()
     }.padding()
     .parkSheetDetents(false)
@@ -538,6 +537,7 @@ private extension ProgressSession.ManagedSite {
   @State private var unfinished = Set<Int>()
   @State private var retry: Retry?
   @State private var checkedKeys = Set<String>()
+  @State private var installedKeys = Set<String>()
   private var repositories: [String] { Set(rows.compactMap(\.repositoryURL)).sorted() }
 
   private var matching: [ProgressSession.ManagedSite] {
@@ -546,7 +546,10 @@ private extension ProgressSession.ManagedSite {
   private var visible: [ProgressSession.ManagedSite] { matching.filter { $0.matchesStatus(status) } }
   private var chosen: [ProgressSession.ManagedSite] { visible.filter { selected.contains($0.id) } }
   private var removable: [ProgressSession.ManagedSite] { chosen.filter(\.thirdParty) }
-  private var linkKeys: [String] { repository.filter { $0.linkVersion != nil }.compactMap(\.key) }
+  private var linkKeys: [String] {
+    let unlinked = Set(rows.filter { $0.thirdParty && $0.repositoryURL == nil }.map(\.id))
+    return repository.filter { $0.linkVersion != nil }.compactMap(\.key).filter { unlinked.contains($0) }
+  }
 
   private func repositoryMetadata(category: String?, type: String?, version: String? = nil) -> String {
     let types = ["video": "视频", "comic": "漫画", "novel": "小说", "voice": "音频",
@@ -561,6 +564,7 @@ private extension ProgressSession.ManagedSite {
   }
 
   private func start(_ title: String, refresh: Bool = true, retry next: Retry,
+                     installing batch: ProgressSession.SiteBatch? = nil,
                      action: @escaping @MainActor () async throws -> Void) {
     guard operation == nil, !busy else { return }
     operationTitle = title
@@ -571,8 +575,8 @@ private extension ProgressSession.ManagedSite {
         retry = nil
       }
       if Task.isCancelled && refresh {
-        changed()
-        await Task { await reloadAfterStop() }.value
+        changed(clearSummary: false)
+        await Task { await reloadAfterStop(batch) }.value
       }
       if Task.isCancelled { retry = nil }
       batchRequest = nil
@@ -584,25 +588,33 @@ private extension ProgressSession.ManagedSite {
     switch retry {
     case .repository(let url): openRepository(url)
     case .preview: previewSelection()
-    case .check(let keys): startCheck(keys)
+    case .check(let keys): startCheck(keys, afterInstall: !installedKeys.isDisjoint(with: keys))
     case nil: Task { await update {} }
     }
   }
 
-  private func reloadAfterStop() async {
+  private func reloadAfterStop(_ batch: ProgressSession.SiteBatch?) async {
+    let before = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
     await update {}
+    guard let batch else { return }
     replacements.removeAll()
     guard !failed else {
       selection.removeAll()
       unfinished.removeAll()
       return
     }
-    let hadSelection = !selection.isEmpty
-    let installedURLs = Set(rows.compactMap(\.pluginURL))
+    // A cancelled install may already have committed some scripts. Only count the exact
+    // reviewed digest and a new installation generation, never a pre-existing copy.
+    let reviewed = Dictionary(uniqueKeysWithValues: batch.sites.map { ($0.id, $0.sha256.lowercased()) })
+    for row in rows {
+      if let digest = row.scriptDigest, reviewed[row.id] == digest,
+         let generation = row.installGeneration, before[row.id]?.installGeneration != generation {
+        installedKeys.insert(row.id)
+      }
+    }
     selection.formIntersection(newSites(repository))
-    selection = selection.filter { !installedURLs.contains(repository[$0].url) }
-    unfinished.formIntersection(selection)
-    if hadSelection && selection.isEmpty { repository = [] }
+    unfinished = selection
+    if selection.isEmpty { repository = [] }
   }
 
   private func beginBatchRequest() -> Request {
@@ -613,55 +625,72 @@ private extension ProgressSession.ManagedSite {
 
   private var operationOverlay: some View {
     VStack(spacing: 12) {
-      Text(tr(operationTitle)).multilineTextAlignment(.center)
+      Text(tr(operationTitle)).multilineTextAlignment(.center).accessibilityHidden(true)
       TimelineView(.periodic(from: .now, by: 0.25)) { _ in
         if let counts = batchRequest?.siteBatchProgress(), counts.total > 0 {
           ProgressView(value: Double(counts.completed), total: Double(counts.total))
             .progressViewStyle(.linear)
-          Text("\(counts.completed) / \(counts.total)").font(.caption.monospacedDigit())
+            .accessibilityLabel(Text(tr(operationTitle)))
+            .accessibilityValue(Text(tr("已完成 {done}/{total} 个站点")
+              .replacingOccurrences(of: "{done}", with: String(counts.completed))
+              .replacingOccurrences(of: "{total}", with: String(counts.total))))
+          Text("\(counts.completed) / \(counts.total)").font(.caption.monospacedDigit()).accessibilityHidden(true)
         } else {
-          ProgressView()
+          ProgressView().accessibilityLabel(Text(tr(operationTitle)))
         }
       }
-      Button(tr("取消")) { operation?.cancel() }.frame(minHeight: 44)
+      Button { operation?.cancel() } label: {
+        Text(tr("取消")).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+      }
     }
     .frame(maxWidth: 240).padding()
     .parkGlassCard(cornerRadius: 20)
     .padding()
   }
 
-  private func startCheck(_ keys: [String]) {
-    start("检测可用性", retry: .check(keys)) { try await check(keys) }
+  private func startCheck(_ keys: [String], afterInstall: Bool = false) {
+    start("检测可用性", retry: .check(keys)) { try await check(keys, afterInstall: afterInstall) }
   }
 
-  private func check(_ keys: [String]) async throws {
-    checkedKeys.removeAll()
+  private func check(_ keys: [String], afterInstall: Bool = false) async throws {
+    if !afterInstall { checkedKeys.removeAll(); installedKeys.removeAll() }
     operationTitle = "检测可用性"
     let applied = try await session.checkSites(library, keys: keys, request: beginBatchRequest())
-    changed()
-    checkedKeys = applied
+    changed(clearSummary: false)
+    checkedKeys.formUnion(applied)
   }
 
-  private var checkSummary: String {
-    guard !checkedKeys.isEmpty else { return "" }
-    let current = rows.filter { checkedKeys.contains($0.id) }
-    let counts = Dictionary(grouping: current, by: \.availability)
-    return siteStatuses.compactMap { code, title in
-      counts[code].map { tr(title) + " (\($0.count))" }
-    }.joined(separator: " · ")
+  @ViewBuilder private var checkSummary: some View {
+    if !installedKeys.isEmpty || !checkedKeys.isEmpty {
+      let counts = Dictionary(grouping: rows.filter { checkedKeys.contains($0.id) }, by: \.availability)
+      let report = siteStatuses.compactMap { code, title in
+        counts[code].map { tr(title) + " (\($0.count))" }
+      }
+      let installed = installedKeys.isEmpty ? [] : [tr("已安装") + " (\(installedKeys.count))"]
+      Text((installed + report).joined(separator: " · ")).font(.callout)
+      let pending = rows.filter { installedKeys.contains($0.id) && $0.availability == "unchecked"
+        && ($0.enabled || $0.disabledByCheck) }.map(\.id)
+      if !failed && !pending.isEmpty {
+        Button(tr("检测可用性") + " · " + tr("未检测") + " (\(pending.count))") {
+          startCheck(pending, afterInstall: true)
+        }
+      }
+    }
   }
 
   private func previewSelection() {
     guard !selection.isEmpty else { return }
     start("正在下载并检查站点脚本…", refresh: false, retry: .preview) {
-      review = try await session.previewSites(library, entries: repository,
+      let batch = try await session.previewSites(library, entries: repository,
         indices: selection.sorted(), replacing: Array(replacements), request: beginBatchRequest())
+      if batch.sites.isEmpty { unfinished = Set(batch.indices) }
+      review = batch
     }
   }
 
   private func installBatch(_ batch: ProgressSession.SiteBatch) {
     guard !batch.sites.isEmpty, batch.indices.allSatisfy({ repository.indices.contains($0) }) else { return }
-    start("正在安装…", retry: .preview) {
+    start("正在安装…", retry: .preview, installing: batch) {
       let keys = try await session.installSites(library, batch: batch, request: beginBatchRequest())
       let installed = Set(keys)
       let completed = batch.sites.filter { installed.contains($0.id) }
@@ -677,23 +706,33 @@ private extension ProgressSession.ManagedSite {
       replacements.formIntersection(selection.compactMap { repository[$0].key })
       if selection.isEmpty { repository = [] }
       guard !keys.isEmpty else { throw SiteReadError.malformed }
-      changed()
+      installedKeys.formUnion(installed)
+      changed(clearSummary: false)
       status = ""
       filter = SiteListFilter()
       retry = .check(keys)
-      try await check(keys)
+      try await check(keys, afterInstall: true)
     }
   }
 
   private var statusControls: some View {
     let candidates = matching
+    let counts = candidates.reduce(into: [String: Int]()) { counts, row in
+      counts[row.availability, default: 0] += 1
+      counts[row.enabled ? "enabled" : (row.disabledByCheck ? "auto" : "manual"), default: 0] += 1
+    }
     return ParkAdaptiveToolbar { _ in
       Menu {
         ForEach(siteStatuses, id: \.0) { item in
-          Button(tr(item.1) + " (\(candidates.filter { $0.matchesStatus(item.0) }.count))") {
+          let count = item.0.isEmpty ? candidates.count : counts[item.0, default: 0]
+          Button {
             status = item.0
             selected.removeAll()
+          } label: {
+            let title = tr(item.1) + " (\(count))"
+            if status == item.0 { Label(title, systemImage: "checkmark") } else { Text(title) }
           }
+          .accessibilityAddTraits(status == item.0 ? .isSelected : [])
         }
       } label: {
         HStack(spacing: 5) {
@@ -799,9 +838,12 @@ private extension ProgressSession.ManagedSite {
   private func newSites(_ sites: [ProgressSession.RepositorySite]) -> Set<Int> {
     let installed = Set(rows.map(\.id))
     let urls = Set(rows.compactMap(\.pluginURL))
+    let digests = Set(rows.compactMap(\.scriptDigest))
     return Set(sites.indices.filter { index in
       let site = sites[index]
-      return site.key.map { !installed.contains($0) } ?? !urls.contains(site.url)
+      if let key = site.key, installed.contains(key) { return false }
+      if let digest = site.sha256, digests.contains(digest.lowercased()) { return false }
+      return !urls.contains(site.url)
     })
   }
 
@@ -823,12 +865,16 @@ private extension ProgressSession.ManagedSite {
       replacements.removeAll()
       unfinished.removeAll()
       checkedKeys.removeAll()
+      installedKeys.removeAll()
     }
   }
 
   private func choice(_ title: String, checked: Bool, change: @escaping () -> Void) -> some View {
     Button(action: change) {
       Label(title, systemImage: checked ? "checkmark.square.fill" : "square")
+        #if os(iOS)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
+        #endif
     }
     .buttonStyle(.borderless)
     .accessibilityAddTraits(checked ? .isSelected : [])
@@ -873,13 +919,13 @@ private extension ProgressSession.ManagedSite {
         .buttonStyle(ParkPrimaryPillButtonStyle()).disabled(selection.isEmpty)
     }.parkGlassGroup()
     if !unfinished.isEmpty { Text(tr("未完成") + " (\(unfinished.count))").foregroundStyle(.secondary) }
-    if !checkedKeys.isEmpty { Text(checkSummary).font(.callout) }
+    checkSummary
     if shown.isEmpty { Text(tr("没有找到")).foregroundStyle(.secondary) }
     ForEach(shown, id: \.self) { index in
       let site = repository[index]
       let existing = installed[site.key ?? ""]
       VStack(alignment: .leading, spacing: 2) {
-        choice(RepositoryReviewSheet.displayName(site.name, key: site.key, index: index),
+        choice(ProgressSession.RepositorySite.displayName(site.name, key: site.key, index: index),
                checked: selection.contains(index)) {
           if selection.remove(index) != nil {
             if let key = site.key { replacements.remove(key) }
@@ -943,13 +989,17 @@ private extension ProgressSession.ManagedSite {
             if !updates.isEmpty { Section(header: Text(tr("确认前请核对插件来源和版本。"))) { updateList } }
           } else {
             Section(header: Text(tr("选择要安装的站点"))) {
-              if !importFilter.active, !linkKeys.isEmpty, let url = repository.first?.repositoryUrl {
-                Text(linkKeys.joined(separator: " · ")).font(.caption).lineLimit(2)
+              let linked = linkKeys
+              if !importFilter.active, !linked.isEmpty, let url = repository.first?.repositoryUrl {
+                Text(linked.joined(separator: " · ")).font(.caption).lineLimit(2)
                 Button(tr("关联已安装站点并检查更新")) {
                   Task {
                     await update {
-                      try await session.linkSites(library, address: url, keys: linkKeys)
+                      try await session.linkSites(library, address: url, keys: linked)
                       repository = []
+                      selection.removeAll()
+                      replacements.removeAll()
+                      unfinished.removeAll()
                     }
                     if !failed { await checkUpdates() }
                   }
@@ -963,7 +1013,7 @@ private extension ProgressSession.ManagedSite {
           SiteFilterBar(filter: $filter, categories: rows.map(\.category), tr: tr)
             .onChange(of: filter) { _ in selected.removeAll() }
           statusControls
-          if !checkedKeys.isEmpty { Text(checkSummary).font(.callout) }
+          checkSummary
           if !selecting {
             Text(tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
               .font(.caption).foregroundStyle(.secondary)
@@ -974,9 +1024,15 @@ private extension ProgressSession.ManagedSite {
           }
           ForEach(Array(results.enumerated()), id: \.element.id) { index, row in
             if selecting {
-              Toggle(row.name, isOn: Binding(get: { selected.contains(row.id) }, set: { value in
+              Toggle(isOn: Binding(get: { selected.contains(row.id) }, set: { value in
                 if value { selected.insert(row.id) } else { selected.remove(row.id) }
-              }))
+              })) {
+                VStack(alignment: .leading) {
+                  Text(row.name)
+                  Text(tr(row.statusTitle) + (row.enabled ? "" : " · " + tr(row.disabledByCheck ? "自动停用" : "手动停用")))
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+              }
             } else {
             HStack(spacing: 10) {
               ParkSiteBadge(name: row.name, size: 28)
@@ -1016,6 +1072,7 @@ private extension ProgressSession.ManagedSite {
     }
     .parkPageSurface()
     .disabled(busy || operation != nil)
+    .accessibilityHidden(operation != nil)
     .overlay {
       if operation != nil { operationOverlay }
     }
@@ -1093,8 +1150,8 @@ private extension ProgressSession.ManagedSite {
     } message: { Text(tr("将替换当前手动排列的站点顺序，是否继续？")) }
   }
 
-  private func changed() {
-    checkedKeys.removeAll()
+  private func changed(clearSummary: Bool = true) {
+    if clearSummary { checkedKeys.removeAll(); installedKeys.removeAll() }
     displayOrder.clear()
     NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
     updates.removeAll()
@@ -1145,22 +1202,35 @@ private extension ProgressSession.ManagedSite {
     } }
   }
 
+  private func refreshRows() async throws {
+    let current = try await session.managedSites(library, reusing: rows)
+    rows = current
+    if !selected.isEmpty { selected.formIntersection(visible.map(\.id)) }
+    installedKeys.formIntersection(current.map(\.id))
+    checkedKeys.formIntersection(current.filter { $0.availability != "unchecked" }.map(\.id))
+    guard !repository.isEmpty else { return }
+    let available = newSites(repository)
+    let existing = Set(current.filter(\.thirdParty).map(\.id))
+    replacements.formIntersection(existing)
+    selection = selection.filter { index in
+      available.contains(index) || replacements.contains(repository[index].key ?? "")
+    }
+    unfinished.formIntersection(selection)
+  }
+
   private func update(refresh: Bool = true, _ change: () async throws -> Void) async {
     guard !busy else { return }
     busy = true
+    failed = false
     retry = nil
     defer { busy = false }
     do {
       try await change()
-      if refresh { rows = try await session.managedSites(library) }
-      failed = false
+      if refresh { try await refreshRows() }
     } catch {
       if !Task.isCancelled {
         failed = true
-        if let current = try? await session.managedSites(library) {
-          rows = current
-          selected.formIntersection(current.map(\.id))
-        }
+        if refresh { try? await refreshRows() }
       }
     }
   }
