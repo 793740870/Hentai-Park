@@ -17,6 +17,7 @@ import { errorMessage, useAsync, useServerVersion } from './page-ui.js';
 type Layout = 'scroll' | 'single' | 'double';
 
 export function ImageReaderLayout({
+  localOnly = false,
   source,
   workId,
   count,
@@ -30,6 +31,7 @@ export function ImageReaderLayout({
   notice,
   chapterFooter,
 }: {
+  localOnly?: boolean;
   source: string;
   workId: string;
   count: number;
@@ -52,7 +54,7 @@ export function ImageReaderLayout({
   const p = prefs.settings;
   const modeRevision = useServerVersion(['work.updated']);
   const [modeAttempt, retryMode] = useState(0);
-  const workMode = useAsync(signal => api.readerMode(source, workId, signal), [source, workId, modeAttempt], undefined, { refreshKey: modeRevision });
+  const workMode = useAsync(signal => localOnly ? Promise.resolve<WorkReaderMode>({mode:null,version:0}) : api.readerMode(source, workId, signal), [localOnly, source, workId, modeAttempt], undefined, { refreshKey: modeRevision });
   const [savedMode, setSavedMode] = useState<WorkReaderMode>();
   const [savingMode, setSavingMode] = useState(false);
   const [modeError, setModeError] = useState('');
@@ -331,7 +333,7 @@ export function ImageReaderLayout({
     setSavingMode(true);
     setModeError('');
     try {
-      const saved = await api.setReaderMode(source, workId, mode, selectedMode.version);
+      const saved = localOnly ? {mode,version:selectedMode.version+1} : await api.setReaderMode(source, workId, mode, selectedMode.version);
       setSavedMode(saved);
       setHalf(undefined);
     } catch (error) {

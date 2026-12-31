@@ -363,7 +363,15 @@ internal static class ComicReaderView
                     ? (effectiveMode == ReaderPageMode.RightToLeft) != secondHalf : null;
                 using var stream = await OpenPageStreamAsync(page);
                 var image = await ComicPageColors.DecodeAsync(stream, prefs.ReaderGrayscale, prefs.ReaderInvert, prefs.ReaderCrop, lifetime.Token,
-                    rightHalf, wide => { if (wide) widePages.Add(page.Index); else widePages.Remove(page.Index); });
+                    rightHalf, wide =>
+                    {
+                        var changed = wide ? widePages.Add(page.Index) : widePages.Remove(page.Index);
+                        if (changed && !verticalMode && UseDualPages())
+                            target.DispatcherQueue.TryEnqueue(() =>
+                            {
+                                if (!lifetime.IsCancellationRequested && !verticalMode && UseDualPages()) RenderCurrentSpread();
+                            });
+                    });
                 if(!lifetime.IsCancellationRequested) target.Source=image;
             }
             catch(OperationCanceledException) when(lifetime.IsCancellationRequested) { }
@@ -429,12 +437,9 @@ internal static class ComicReaderView
             recorded=currentIndex;
             _=AppHost.Instance.Library.RecordReadingProgressAsync(item,chapterId,chapterTitle,currentIndex,pages.Count,currentIndex==pages.Count-1);
         }
-        int SpreadStart(int index)
-        {
-            if (!UseDualPages()) return index;
-            int firstPair = prefs.ReaderCoverSingle ? 1 : 0;
-            return index < firstPair ? index : firstPair + (index - firstPair) / 2 * 2;
-        }
+        int Stride(int index) => ComicSpreads.Width(index, pages.Count, prefs.ReaderCoverSingle,
+            n => widePages.Contains(pages[n].Index));
+        int SpreadStart(int index) => UseDualPages() ? ComicSpreads.Start(index, Stride) : index;
         void RenderCurrentSpread(bool animate = false)
         {
             dualBtn.IsEnabled = !verticalMode;
@@ -453,9 +458,9 @@ internal static class ComicReaderView
             }
             var start = SpreadStart(currentIndex);
             var dualMode = UseDualPages();
-            var showSingleCover = dualMode && AppSettings.Instance.ReaderCoverSingle && start == 0;
+            var single = !dualMode || Stride(start) == 1;
             Grid pageContent;
-            if (!dualMode || showSingleCover || start + 1 >= pages.Count)
+            if (single)
             {
                 pageContent = PageView(pages[start]);
             }
@@ -578,7 +583,7 @@ internal static class ComicReaderView
             if (!verticalMode && UseDualPages())
             {
                 int start = SpreadStart(currentIndex);
-                int stride = prefs.ReaderCoverSingle && start == 0 ? 1 : 2;
+                int stride = Stride(start);
                 target = delta > 0 ? start + stride : start == 0 ? -1 : SpreadStart(start - 1);
             }
             if (target >= pages.Count) { _ = OpenChapter(next); return; }
