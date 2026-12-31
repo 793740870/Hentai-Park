@@ -47,12 +47,6 @@ private fun SitePhoneTile(
     }
 }
 
-private val availabilityLabels = linkedMapOf(
-    "" to "全部状态", "available" to "可用", "unavailable" to "不可用", "attention" to "需处理",
-    "uncertain" to "网络异常", "unsupported" to "不支持检测", "unchecked" to "未检测",
-    "auto" to "自动停用", "manual" to "手动停用", "enabled" to "已启用",
-)
-
 private fun JSONObject.matchesStatus(status: String) = when (status) {
     "" -> true
     "enabled" -> optBoolean("enabled", true)
@@ -98,10 +92,12 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
     fun info(site: JSONObject) = descriptions[identity(site)] ?: bundled[site.getString("key")]
     var status by rememberSaveable { mutableStateOf("") }
     var statusMenu by remember { mutableStateOf(false) }
-    var confirmCheck by remember { mutableStateOf(false) }
-    val filtering = category != null || query.isNotBlank() || status.isNotEmpty()
-    LaunchedEffect(sites, filtering, revision) {
-        if (!filtering) return@LaunchedEffect
+    var confirmCheck by remember { mutableStateOf<List<JSONObject>?>(null) }
+    var checkProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val searchActive = category != null || query.isNotBlank()
+    val filtering = searchActive || status.isNotEmpty()
+    LaunchedEffect(sites, searchActive, revision) {
+        if (!searchActive) return@LaunchedEffect
         // 筛选前也要读取屏外第三方站点的分类。
         for (site in sites) {
             val key = identity(site)
@@ -114,9 +110,11 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
             catch (_: Exception) { /* 无法加载的站点保留在全部列表中。 */ }
         }
     }
-    val visibleSites = if (!filtering) sites else sites.filter { site ->
-        site.matchesStatus(status) && matchesSite(prefs, info(site) ?: site, site.getString("key"), category, query)
+    val candidates = if (!searchActive) sites else sites.filter { site ->
+        matchesSite(prefs, info(site) ?: site, site.getString("key"), category, query)
     }
+    val visibleSites = if (status.isEmpty()) candidates else candidates.filter { it.matchesStatus(status) }
+    val checkable = visibleSites.filterNot { it.matchesStatus("manual") || (managing && it.getString("key") !in picked) }
     val order = prefs.displayOrder
     LaunchedEffect(revision) {
         loading = true
@@ -268,7 +266,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 ParkMenuChip(prefs.tr(availabilityLabels.getValue(status)), status.isNotEmpty(), { statusMenu = true })
                 DropdownMenu(statusMenu, onDismissRequest = { statusMenu = false }) {
                     availabilityLabels.forEach { (key, label) ->
-                        DropdownMenuItem(text = { Text(prefs.tr(label) + " (" + sites.count { it.matchesStatus(key) } + ")") },
+                        DropdownMenuItem(text = { Text(prefs.tr(label) + " (" + candidates.count { it.matchesStatus(key) } + ")") },
                             enabled = !batchBusy, onClick = {
                                 statusMenu = false
                                 status = key
@@ -300,15 +298,21 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 }
                 ParkTool(prefs.tr("批量操作"), R.drawable.select_action, canEdit && visibleSites.isNotEmpty()) { managing = true }
                 ParkTool(prefs.tr("站点设置"), R.drawable.tune, canEdit) { settings = true }
-                if (probe == null) ParkTool(prefs.tr("检测可用性"), R.drawable.settings_network,
-                    canEdit && visibleSites.any { !it.matchesStatus("manual") }) { confirmCheck = true }
             }
+            if (!ordering && probe == null) ParkTool(prefs.tr("检测可用性"), R.drawable.settings_network,
+                canEdit && checkable.isNotEmpty()) { confirmCheck = checkable }
             if (probe != null) ParkTool(prefs.tr("取消探测"), R.drawable.close_action) { probe?.cancel() }
         }
         if (batchFailures.isNotEmpty()) Text(prefs.tr("保存失败，请重试") + " · " + batchFailures.joinToString(),
             Modifier.pageGutter(), color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
         updateNotice?.let { Text(prefs.tr(it), Modifier.pageGutter()) }
-        if (probe != null || checking || (loading && sites.isEmpty())) LinearProgressIndicator(Modifier.fillMaxWidth())
+        val progress = checkProgress
+        if (progress != null) {
+            val (done, total) = progress
+            Text(prefs.tr("正在探测：{done}/{total}", mapOf("done" to done.toString(), "total" to total.toString())),
+                Modifier.pageGutter())
+            LinearProgressIndicator(progress = { done.toFloat() / total.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
+        } else if (probe != null || checking || (loading && sites.isEmpty())) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (failed) Failure("站点加载失败，请重试", prefs::tr) { failed = false; revision++ }
         LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
             if (ordering && visibleSites.size > 1) item {
@@ -404,20 +408,32 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
             }
         }
     }
-    if (confirmCheck) {
-        val keys = visibleSites.filterNot { it.matchesStatus("manual") }.map { it.getString("key") }
-        AlertDialog(onDismissRequest = { confirmCheck = false },
+    confirmCheck?.let { rows ->
+        val keys = rows.map { it.getString("key") }
+        AlertDialog(onDismissRequest = { confirmCheck = null },
             title = { Text(prefs.tr("检测可用性") + " (${keys.size})") },
             text = { Text(prefs.tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。")) },
-            dismissButton = { TextButton(onClick = { confirmCheck = false }) { Text(prefs.tr("取消")) } },
+            dismissButton = { TextButton(onClick = { confirmCheck = null }) { Text(prefs.tr("取消")) } },
             confirmButton = { Button(enabled = canEdit && keys.isNotEmpty(), onClick = {
-                confirmCheck = false
+                confirmCheck = null
                 failed = false
+                updateNotice = null
+                managing = false
+                picked = emptyList()
+                batchFailures = emptyList()
+                checkProgress = 0 to keys.size
                 probe = scope.launch {
-                    try { checkSiteAvailability(context, keys) }
+                    try {
+                        val disabled = rows.filter { it.matchesStatus("auto") }.map { it.getString("key") }.toSet()
+                        updateNotice = checkSiteAvailability(context, prefs, keys, disabled) { done, total ->
+                            checkProgress = done to total
+                        }
+                    }
                     catch (e: CancellationException) { throw e }
-                    catch (_: Exception) { failed = true }
-                    finally { probe = null; revision++; order.clear() }
+                    catch (_: Exception) {
+                        updateNotice = prefs.tr("未完成：{items}", mapOf("items" to prefs.tr("检测可用性")))
+                    }
+                    finally { checkProgress = null; probe = null; revision++ }
                 }
             }) { Text(prefs.tr("检测可用性")) } })
     }
@@ -434,6 +450,10 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
         }) { Text(prefs.tr("恢复站点默认顺序")) }})
     SiteInstallFlow(prefs, adding, { adding = false }) { changes, notice ->
         adding = false
+        status = ""
+        category = null
+        query = ""
+        scope.launch { list.scrollToItem(0) }
         descriptions.clear()
         revision++
         updateNotice = notice

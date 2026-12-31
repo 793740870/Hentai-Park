@@ -75,6 +75,7 @@ internal fun SiteInstallFlow(
     var selected by remember { mutableStateOf(emptySet<Int>()) }
     var offer by remember { mutableStateOf<PluginOffer?>(null) }
     var changed by remember { mutableStateOf(false) }
+    var checkNotice by remember { mutableStateOf<String?>(null) }
     var reviewing by remember { mutableStateOf<BatchReview?>(null) }
     var operation by remember { mutableStateOf<Job?>(null) }
     var stopping by remember { mutableStateOf(false) }
@@ -95,6 +96,19 @@ internal fun SiteInstallFlow(
         }
     }
     val file = rememberPluginFilePicker(version) { preview -> work { offer = preview() } }
+    suspend fun checkInstalled(installed: Collection<String>) {
+        checkNotice = if (stopping) prefs.tr("未检测") else try {
+            progress = BatchProgress(0, installed.size, installing = false, checking = true)
+            checkSiteAvailability(context, prefs, installed) { done, total ->
+                progress = BatchProgress(done, total, installing = false, checking = true)
+            }
+        } catch (e: CancellationException) {
+            if (!stopping) throw e
+            prefs.tr("检测可用性") + " · " + prefs.tr("已取消")
+        } catch (_: Exception) {
+            prefs.tr("未完成：{items}", mapOf("items" to prefs.tr("检测可用性")))
+        }
+    }
     suspend fun installSelection(entries: List<JSONObject>) {
         val ids = selected.sorted()
         fun unfinished(ids: Collection<Int>): String {
@@ -120,7 +134,9 @@ internal fun SiteInstallFlow(
                 message = unfinished(failed)
                 return
             }
-            val review = BatchReview(batch.sites, failed.takeIf { it.isNotEmpty() }?.let(::unfinished))
+            val reviewedKeys = batch.sites.values.mapTo(mutableSetOf()) { it.key }
+            val rejected = failed.filterNot { entries[it].optText("key") in reviewedKeys }
+            val review = BatchReview(batch.sites, rejected.takeIf { it.isNotEmpty() }?.let(::unfinished))
             reviewing = review
             if (!review.confirmed.await()) return
             reviewing = null
@@ -140,18 +156,45 @@ internal fun SiteInstallFlow(
                 changed = true
                 prefs.displayOrder.clear()
                 installedOrigins = installedOrigins + installed.associateWith { "url" }
-                selected = ids.filterNot { entries[it].optText("key") in installed }.toSet()
-                if (!stopping) {
-                    progress = BatchProgress(0, installed.size, installing = false, checking = true)
-                    checkSiteAvailability(context, installed.toList())
-                }
+                val completed = batch.sites.filterValues { it.key in installed }
+                val urls = completed.keys.mapTo(mutableSetOf()) { entries[it].getString("url") }
+                val digests = completed.values.mapTo(mutableSetOf()) { it.digest.lowercase() }
+                selected = ids.filterNot { id ->
+                    val entry = entries[id]
+                    entry.optText("key") in installed || entry.optText("url")?.let(urls::contains) == true ||
+                        entry.optText("sha256")?.lowercase() in digests
+                }.toSet()
+                checkInstalled(installed)
             }
-            if (selected.isEmpty()) onInstalled(emptyList(), null) else message = unfinished(selected)
+            if (selected.isEmpty()) onInstalled(emptyList(), checkNotice) else message = unfinished(selected)
         }
     }
     fun close() {
         if (busy) return
-        if (changed) onInstalled(emptyList(), null) else onDismiss()
+        if (changed) onInstalled(emptyList(), checkNotice) else onDismiss()
+    }
+    val status = progress
+    if (status != null && reviewing == null) {
+        fun stop() {
+            // 校验可直接取消，安装时先等当前站点提交或回滚。
+            stopping = true
+            if (!status.installing) operation?.cancel()
+        }
+        AlertDialog(onDismissRequest = ::stop, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(ParkGap.m)) {
+                val action = when {
+                    status.checking -> prefs.tr("检测可用性")
+                    status.installing -> prefs.tr("正在安装…")
+                    else -> prefs.tr("正在下载并检查站点脚本…")
+                }
+                Text("$action ${status.done} / ${status.total}")
+                LinearProgressIndicator(progress = { status.done.toFloat() / status.total.coerceAtLeast(1) },
+                    modifier = Modifier.fillMaxWidth())
+            }
+        }, confirmButton = {
+            TextButton(enabled = !stopping, onClick = ::stop) { Text(prefs.tr("停止")) }
+        })
+        return
     }
     if (offer == null && repository == null) {
         var pasteFailed by remember { mutableStateOf(false) }
@@ -177,7 +220,9 @@ internal fun SiteInstallFlow(
                 if (pasteFailed) Text(prefs.tr("无法读取剪贴板，请重试"), color = MaterialTheme.colorScheme.error)
                 message?.let { Text(prefs.tr(it), color = MaterialTheme.colorScheme.error) }
             }
-        }, dismissButton = { TextButton(enabled = !busy, onClick = ::close) { Text(prefs.tr("取消")) } }, confirmButton = {
+        }, dismissButton = {
+            TextButton(onClick = { if (busy) operation?.cancel() else close() }) { Text(prefs.tr("取消")) }
+        }, confirmButton = {
             TextButton(enabled = address.isNotBlank() && !busy, onClick = {
                 val target = address.trim()
                 work {
@@ -194,31 +239,8 @@ internal fun SiteInstallFlow(
     }
     if (offer == null) repository?.let { entries ->
         val review = reviewing
-        val status = progress
         if (review != null) {
             RepositoryReviewDialog(prefs, entries, review)
-            return@let
-        }
-        if (status != null) {
-            fun stop() {
-                // 校验可直接取消，安装时先等当前站点提交或回滚。
-                if (status.installing) stopping = true else operation?.cancel()
-            }
-            AlertDialog(onDismissRequest = ::stop, text = {
-                Column(verticalArrangement = Arrangement.spacedBy(ParkGap.m)) {
-                    if (status.checking) {
-                        Text(prefs.tr("检测可用性") + " (${status.total})")
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    } else {
-                        val action = if (status.installing) prefs.tr("正在安装…") else prefs.tr("正在下载并检查站点脚本…")
-                        Text("$action ${status.done + 1} / ${status.total}")
-                        LinearProgressIndicator(progress = { status.done.toFloat() / status.total },
-                            modifier = Modifier.fillMaxWidth())
-                    }
-                }
-            }, confirmButton = {
-                TextButton(enabled = !stopping, onClick = ::stop) { Text(prefs.tr("停止")) }
-            })
             return@let
         }
         val linked = entries.filterNot { it.isNull("linkVersion") }.mapNotNull { it.optText("key") }
@@ -256,6 +278,7 @@ internal fun SiteInstallFlow(
                 }
                 if (busy || message != null) item {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    checkNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     message?.let { Text(prefs.tr(it), color = MaterialTheme.colorScheme.error,
                         maxLines = 3, overflow = TextOverflow.Ellipsis) }
                 }
@@ -299,7 +322,7 @@ internal fun SiteInstallFlow(
                 }
             }
         }, dismissButton = {
-            TextButton(enabled = !busy, onClick = ::close) { Text(prefs.tr("取消")) }
+            TextButton(enabled = !busy, onClick = ::close) { Text(prefs.tr(if (changed) "完成" else "取消")) }
         }, confirmButton = {
             Button(enabled = !busy && selected.isNotEmpty(), onClick = {
                 work { installSelection(entries) }
@@ -308,16 +331,18 @@ internal fun SiteInstallFlow(
     }
     offer?.let { candidate ->
         key(candidate) {
-            PluginReview(prefs, candidate, busy, message, cancel = {
+            PluginReview(prefs, candidate, busy, message, checkAfterInstall = true, cancel = {
                 offer = null
                 message = null
             }) {
                 work {
+                    val key = JSONObject(candidate.description()).getJSONObject("manifest").getString("key")
                     sourceCall(context) { s, r -> s.applyPluginChange(context, candidate, r) }
                     prefs.displayOrder.clear()
                     changed = true
                     offer = null
-                    onInstalled(emptyList(), null)
+                    checkInstalled(listOf(key))
+                    onInstalled(emptyList(), checkNotice)
                 }
             }
         }

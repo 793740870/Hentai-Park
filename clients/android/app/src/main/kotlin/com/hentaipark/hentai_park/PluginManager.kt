@@ -25,19 +25,46 @@ import uniffi.park_ffi.*
 
 private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 
-internal suspend fun <T> nativeRequest(run:(Request)->T):T = coroutineScope {
-    val request=Request()
-    val watcher=launch(start=CoroutineStart.UNDISPATCHED) {try {awaitCancellation()} finally {request.cancel()} }
-    try {withContext(Dispatchers.IO){run(request)}}
-    finally {withContext(NonCancellable){watcher.cancelAndJoin();request.close()}}
+internal suspend fun <T> nativeRequest(
+    onSiteProgress: ((Int, Int) -> Unit)? = null,
+    run: (Request) -> T,
+): T = coroutineScope {
+    val request = Request()
+    val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+        try { awaitCancellation() } finally { request.cancel() }
+    }
+    val progress = onSiteProgress?.let { report ->
+        launch {
+            while (isActive) {
+                delay(200)
+                request.siteBatchProgress()?.let { report(it.completed.toInt(), it.total.toInt()) }
+            }
+        }
+    }
+    try {
+        withContext(Dispatchers.IO) { run(request) }
+    } catch (e: SourceFailure.Cancelled) {
+        // 如果用户已停止操作，原生请求先返回时也要走协程取消路径。
+        currentCoroutineContext().ensureActive()
+        throw e
+    } finally {
+        withContext(NonCancellable) {
+            progress?.cancelAndJoin()
+            watcher.cancelAndJoin()
+            request.close()
+        }
+    }
 }
 
-internal suspend fun <T> sourceCall(context:Context,run:(SourceService,Request)->T):T =
-    nativeRequest { request ->
-        val service = try { AndroidSources.get(context) }
-        catch (e: Exception) { RuntimeJournal.sourceFailure(RuntimeJournal.Event.SourceHost,e); throw e }
-        run(service, request)
-    }
+internal suspend fun <T> sourceCall(
+    context: Context,
+    onSiteProgress: ((Int, Int) -> Unit)? = null,
+    run: (SourceService, Request) -> T,
+): T = nativeRequest(onSiteProgress) { request ->
+    val service = try { AndroidSources.get(context) }
+    catch (e: Exception) { RuntimeJournal.sourceFailure(RuntimeJournal.Event.SourceHost,e); throw e }
+    run(service, request)
+}
 
 internal fun SourceService.applyPluginChange(context: Context, offer: PluginOffer, request: Request) {
     val info = JSONObject(offer.description())
@@ -267,7 +294,8 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
 
 @Composable
 internal fun PluginReview(prefs: ReaderPreferences, candidate: PluginOffer, busy: Boolean,
-                          message: String?, cancel: () -> Unit, confirm: () -> Unit) {
+                          message: String?, cancel: () -> Unit, checkAfterInstall: Boolean = false,
+                          confirm: () -> Unit) {
         val info=remember(candidate){JSONObject(candidate.description())}
         val manifest=info.optJSONObject("manifest")
         val old=info.optJSONObject("existing")
@@ -293,6 +321,7 @@ internal fun PluginReview(prefs: ReaderPreferences, candidate: PluginOffer, busy
                     val domains=manifest?.optJSONArray("domains")?:JSONArray()
                     if(domains.length()>0) ReviewField(prefs.tr("所属站点")+"\n"+List(domains.length()){domains.getString(it)}.joinToString(", "))
                     Text(prefs.tr("站点脚本会以你的身份访问上述站点。只安装你信任的来源。"))
+                    if (checkAfterInstall) Text(prefs.tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
                 }
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 message?.let{Text(prefs.tr(it))}
@@ -301,7 +330,7 @@ internal fun PluginReview(prefs: ReaderPreferences, candidate: PluginOffer, busy
                 if(reset) Button(enabled=!busy,onClick=confirm,colors=ButtonDefaults.buttonColors(
                     containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError
                 )){Text(prefs.tr("替换并重置"))}
-                else Button(enabled=!busy,onClick=confirm){Text(prefs.tr(action))}
+                else Button(enabled=!busy,onClick=confirm){Text(prefs.tr(if (checkAfterInstall) "安装并检测" else action))}
             })
 }
 
