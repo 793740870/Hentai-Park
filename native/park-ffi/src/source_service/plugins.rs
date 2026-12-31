@@ -741,6 +741,14 @@ impl SourceService {
     }
 }
 
+// 预览和安装有多个跳过分支，离开当前条目时统一更新计数。
+struct BatchItem<'a>(&'a Request);
+impl Drop for BatchItem<'_> {
+    fn drop(&mut self) {
+        self.0.finish_site_item();
+    }
+}
+
 // 仓库只提供候选项。信任确认针对实际脚本、实际权限和当时的安装记录。
 struct ReviewedPlugin {
     index: usize,
@@ -796,10 +804,12 @@ impl SourceService {
         let mut seen = HashSet::new();
         let mut sites = Vec::new();
         let mut remaining = 16 * 1024 * 1024;
+        request.begin_site_batch(entries.len());
         for (index, entry) in entries.iter().enumerate() {
             if request.cancelled.is_cancelled() {
                 return Err(SourceFailure::Cancelled);
             }
+            let _item = BatchItem(&request);
             let Some(url) = entry["url"].as_str() else {
                 continue;
             };
@@ -866,10 +876,12 @@ impl SourceService {
         }
         let bridge = Browser(browser.as_ref());
         let mut installed = Vec::new();
+        request.begin_site_batch(review.sites.len());
         for site in &review.sites {
             if request.cancelled.is_cancelled() {
                 return Err(SourceFailure::Cancelled);
             }
+            let _item = BatchItem(&request);
             let offer = match &site.offer {
                 Some(cached) => cached.clone(),
                 None => match self.preview_repository_plugin(

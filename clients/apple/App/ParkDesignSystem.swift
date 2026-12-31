@@ -1915,7 +1915,8 @@ struct ParkPrimaryPillButtonStyle: ButtonStyle {
         if #available(iOS 26, *) {
             Group {
                 if insideGlass { base.foregroundStyle(.tint).contentShape(Capsule()) }
-                else { base.foregroundStyle(.white).glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule()) }
+                else if isEnabled { base.foregroundStyle(.white).glassEffect(.regular.tint(.accentColor).interactive(), in: Capsule()) }
+                else { base.foregroundStyle(.secondary).glassEffect(.regular, in: Capsule()) }
             }
             .opacity(isEnabled ? (configuration.isPressed ? 0.82 : 1) : 0.45)
         } else { fallback(base, pressed: configuration.isPressed) }

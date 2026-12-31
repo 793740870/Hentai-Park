@@ -430,6 +430,14 @@ private struct RepositoryReviewSheet: View {
   let confirm: () -> Void
   @Environment(\.dismiss) private var dismiss
 
+  static func displayName(_ name: String, key: String?, index: Int) -> String {
+    let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !title.isEmpty, !title.contains("://"), !title.contains("?"), !title.contains("#"),
+       !title.contains("/"), !title.lowercased().hasSuffix(".js") { return title }
+    if let key, key.range(of: #"^[a-zA-Z0-9_.-]{1,128}$"#, options: .regularExpression) != nil { return key }
+    return "#\(index + 1)"
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(tr("安装并检测") + " (\(batch.sites.count) / \(batch.indices.count))").font(.headline)
@@ -437,10 +445,18 @@ private struct RepositoryReviewSheet: View {
         Text(tr("只安装你信任的站点：站点脚本可以访问网络，并读取它所属站点的登录信息。")).font(.callout)
         Text(tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
           .font(.caption).foregroundStyle(.secondary)
-        if batch.indices.count > batch.sites.count { Text(tr("部分站点未通过检查")).foregroundStyle(.secondary) }
+        if !batch.skippedNames.isEmpty {
+          DisclosureGroup {
+            ForEach(batch.skippedNames.indices, id: \.self) { index in
+              Text(verbatim: batch.skippedNames[index]).font(.callout)
+            }
+          } label: {
+            Text(tr(batch.sites.isEmpty ? "未完成" : "部分站点未通过检查") + " (\(batch.skippedNames.count))")
+          }
+        }
         ForEach(batch.sites) { item in
           VStack(alignment: .leading, spacing: 4) {
-            Text(item.name).font(.headline)
+            Text(Self.displayName(item.name, key: item.key, index: batch.indices[item.index])).font(.headline)
             Text(item.key + " · " + (item.previous.map { $0 + " → " } ?? "") + item.version)
             Text(item.host).foregroundStyle(.secondary)
             Text(item.domains.joined(separator: ", ")).font(.caption)
@@ -451,7 +467,8 @@ private struct RepositoryReviewSheet: View {
       HStack {
         Button(tr("取消")) { dismiss() }.buttonStyle(ParkGlassPillButtonStyle())
         Spacer()
-        Button(tr("信任并安装")) { dismiss(); confirm() }.buttonStyle(ParkPrimaryPillButtonStyle())
+        Button(tr("信任并安装")) { dismiss(); confirm() }
+          .buttonStyle(ParkPrimaryPillButtonStyle()).disabled(batch.sites.isEmpty)
       }.parkGlassGroup()
     }.padding()
     .parkSheetDetents(false)
@@ -517,6 +534,7 @@ private extension ProgressSession.ManagedSite {
   @State private var status = ""
   @State private var operation: Task<Void, Never>?
   @State private var operationTitle = ""
+  @State private var batchRequest: Request?
   @State private var unfinished = Set<Int>()
   @State private var retry: Retry?
   @State private var checkedKeys = Set<String>()
@@ -557,6 +575,7 @@ private extension ProgressSession.ManagedSite {
         await Task { await reloadAfterStop() }.value
       }
       if Task.isCancelled { retry = nil }
+      batchRequest = nil
       operation = nil
     }
   }
@@ -572,8 +591,43 @@ private extension ProgressSession.ManagedSite {
 
   private func reloadAfterStop() async {
     await update {}
-    selection = selection.intersection(newSites(repository))
+    replacements.removeAll()
+    guard !failed else {
+      selection.removeAll()
+      unfinished.removeAll()
+      return
+    }
+    let hadSelection = !selection.isEmpty
+    let installedURLs = Set(rows.compactMap(\.pluginURL))
+    selection.formIntersection(newSites(repository))
+    selection = selection.filter { !installedURLs.contains(repository[$0].url) }
     unfinished.formIntersection(selection)
+    if hadSelection && selection.isEmpty { repository = [] }
+  }
+
+  private func beginBatchRequest() -> Request {
+    let request = Request()
+    batchRequest = request
+    return request
+  }
+
+  private var operationOverlay: some View {
+    VStack(spacing: 12) {
+      Text(tr(operationTitle)).multilineTextAlignment(.center)
+      TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+        if let counts = batchRequest?.siteBatchProgress(), counts.total > 0 {
+          ProgressView(value: Double(counts.completed), total: Double(counts.total))
+            .progressViewStyle(.linear)
+          Text("\(counts.completed) / \(counts.total)").font(.caption.monospacedDigit())
+        } else {
+          ProgressView()
+        }
+      }
+      Button(tr("取消")) { operation?.cancel() }.frame(minHeight: 44)
+    }
+    .frame(maxWidth: 240).padding()
+    .parkGlassCard(cornerRadius: 20)
+    .padding()
   }
 
   private func startCheck(_ keys: [String]) {
@@ -583,7 +637,7 @@ private extension ProgressSession.ManagedSite {
   private func check(_ keys: [String]) async throws {
     checkedKeys.removeAll()
     operationTitle = "检测可用性"
-    let applied = try await session.checkSites(library, keys: keys)
+    let applied = try await session.checkSites(library, keys: keys, request: beginBatchRequest())
     changed()
     checkedKeys = applied
   }
@@ -601,21 +655,26 @@ private extension ProgressSession.ManagedSite {
     guard !selection.isEmpty else { return }
     start("正在下载并检查站点脚本…", refresh: false, retry: .preview) {
       review = try await session.previewSites(library, entries: repository,
-        indices: selection.sorted(), replacing: Array(replacements))
+        indices: selection.sorted(), replacing: Array(replacements), request: beginBatchRequest())
     }
   }
 
   private func installBatch(_ batch: ProgressSession.SiteBatch) {
+    guard !batch.sites.isEmpty, batch.indices.allSatisfy({ repository.indices.contains($0) }) else { return }
     start("正在安装…", retry: .preview) {
-      let keys = try await session.installSites(library, batch: batch)
+      let keys = try await session.installSites(library, batch: batch, request: beginBatchRequest())
       let installed = Set(keys)
-      let urls = Set(batch.sites.filter { installed.contains($0.id) }.map { repository[batch.indices[$0.index]].url })
-      selection = selection.filter { index in
+      let completed = batch.sites.filter { installed.contains($0.id) }
+      let urls = Set(completed.map { repository[batch.indices[$0.index]].url })
+      let hashes = Set(completed.map { $0.sha256.lowercased() })
+      // Mirrors may omit the key, or list an already installed script under another address.
+      selection = Set(batch.indices.filter { index in
         let site = repository[index]
-        return site.key.map { !installed.contains($0) } ?? !urls.contains(site.url)
-      }
+        return !installed.contains(site.key ?? "") && !urls.contains(site.url)
+          && !hashes.contains(site.sha256?.lowercased() ?? "")
+      })
       unfinished = selection
-      replacements.subtract(installed)
+      replacements.formIntersection(selection.compactMap { repository[$0].key })
       if selection.isEmpty { repository = [] }
       guard !keys.isEmpty else { throw SiteReadError.malformed }
       changed()
@@ -637,7 +696,10 @@ private extension ProgressSession.ManagedSite {
           }
         }
       } label: {
-        Label(tr(siteStatuses.first { $0.0 == status }?.1 ?? "全部状态"), systemImage: "line.3.horizontal.decrease.circle")
+        HStack(spacing: 5) {
+          Text(tr(siteStatuses.first { $0.0 == status }?.1 ?? "全部状态"))
+          Image(systemName: "chevron.down").font(.caption).accessibilityHidden(true)
+        }
       }
       .buttonStyle(ParkGlassPillButtonStyle())
       if !selecting {
@@ -801,6 +863,7 @@ private extension ProgressSession.ManagedSite {
       Button(tr("取消")) {
         repository = []
         selection.removeAll()
+        replacements.removeAll()
         unfinished.removeAll()
         if case .preview? = retry { retry = nil; failed = false }
       }.buttonStyle(ParkGlassPillButtonStyle())
@@ -816,11 +879,16 @@ private extension ProgressSession.ManagedSite {
       let site = repository[index]
       let existing = installed[site.key ?? ""]
       VStack(alignment: .leading, spacing: 2) {
-        choice(site.name.isEmpty ? site.key ?? site.url : site.name, checked: selection.contains(index)) {
-          if !selection.insert(index).inserted {
-            selection.remove(index)
-          } else if existing == true, let key = site.key {
-            replacements.insert(key)
+        choice(RepositoryReviewSheet.displayName(site.name, key: site.key, index: index),
+               checked: selection.contains(index)) {
+          if selection.remove(index) != nil {
+            if let key = site.key { replacements.remove(key) }
+          } else {
+            if existing == true, let key = site.key {
+              selection = selection.filter { repository[$0].key != key }
+              replacements.insert(key)
+            }
+            selection.insert(index)
           }
         }.disabled(!available.contains(index) && existing != true)
         if !available.contains(index) { Text(tr("已安装")).font(.caption) }
@@ -848,11 +916,13 @@ private extension ProgressSession.ManagedSite {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       ParkSubpageHeader(title: tr("站点管理"), backLabel: tr("返回"), back: back) {
-        Button { adding = true } label: {
-          Label(tr("添加站点"), systemImage: "plus")
+        if repository.isEmpty {
+          Button { adding = true } label: {
+            Label(tr("添加站点"), systemImage: "plus")
+          }
+          .buttonStyle(ParkPrimaryPillButtonStyle())
+          .disabled(measuring || selecting)
         }
-        .buttonStyle(ParkPrimaryPillButtonStyle())
-        .disabled(measuring || selecting || !repository.isEmpty)
       }
       if repository.isEmpty { actions }
       if failed {
@@ -862,15 +932,16 @@ private extension ProgressSession.ManagedSite {
       if busy && operation == nil { ProgressView().padding(.horizontal) }
       List {
         if !selecting {
-          Toggle(tr("自动检查"), isOn: Binding(get: { autoCheck }, set: { value in
-            Task { await update {
-              try await session.setPrivacyPreference("autoSourceUpdates", enabled: value)
-              autoCheck = value
-            } }
-          }))
-          .disabled(measuring)
-          if repository.isEmpty && !updates.isEmpty { Section(header: Text(tr("确认前请核对插件来源和版本。"))) { updateList } }
-          if !repository.isEmpty {
+          if repository.isEmpty {
+            Toggle(tr("自动检查"), isOn: Binding(get: { autoCheck }, set: { value in
+              Task { await update {
+                try await session.setPrivacyPreference("autoSourceUpdates", enabled: value)
+                autoCheck = value
+              } }
+            }))
+            .disabled(measuring)
+            if !updates.isEmpty { Section(header: Text(tr("确认前请核对插件来源和版本。"))) { updateList } }
+          } else {
             Section(header: Text(tr("选择要安装的站点"))) {
               if !importFilter.active, !linkKeys.isEmpty, let url = repository.first?.repositoryUrl {
                 Text(linkKeys.joined(separator: " · ")).font(.caption).lineLimit(2)
@@ -946,13 +1017,7 @@ private extension ProgressSession.ManagedSite {
     .parkPageSurface()
     .disabled(busy || operation != nil)
     .overlay {
-      if operation != nil {
-        VStack(spacing: 10) {
-          ProgressView()
-          Text(tr(operationTitle))
-          Button(tr("取消")) { operation?.cancel() }
-        }.padding().parkGlassCard(cornerRadius: 16)
-      }
+      if operation != nil { operationOverlay }
     }
     .onDisappear { operation?.cancel() }
     .parkSheet(item: $editingSite) { site in

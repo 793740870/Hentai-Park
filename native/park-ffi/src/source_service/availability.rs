@@ -119,6 +119,7 @@ impl SourceService {
                     && (row["enabled"] != false || row["disabledByCheck"] == true)
             })
             .collect();
+        request.begin_site_batch(rows.len());
         let next = AtomicUsize::new(0);
         let results = std::thread::scope(|scope| -> Result<Vec<_>> {
             let workers: Vec<_> = (0..rows.len().min(4))
@@ -130,6 +131,7 @@ impl SourceService {
                                 return Err(SourceFailure::Cancelled);
                             }
                             checked.push((row, self.check_one(row, &request)?));
+                            request.finish_site_item();
                         }
                         Ok(checked)
                     })

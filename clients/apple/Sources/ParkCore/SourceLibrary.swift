@@ -872,38 +872,52 @@ extension ProgressSession {
     public let id = UUID()
     public let sites: [ReviewedSite]
     public let indices: [Int]
+    public let skippedNames: [String]
     fileprivate let review: RepositoryReview
   }
 
   public func previewSites(_ library: SourceLibrary, entries: [RepositorySite],
-                           indices: [Int], replacing: [String]) async throws -> SiteBatch {
+                           indices: [Int], replacing: [String], request: Request = Request()) async throws -> SiteBatch {
     let root = directory, app = try pluginClientVersion
     guard let address = entries.first?.repositoryUrl, !indices.isEmpty,
           indices.allSatisfy({ entries.indices.contains($0) && entries[$0].repositoryUrl == address })
     else { throw SiteReadError.malformed }
-    return try await run { _, request in
+    return try await run(request: request) { _, request in
       let service = try library.service(directory: root, request: request)
       let data = try JSONEncoder().encode(indices.map { entries[$0] })
       let review = try service.previewRepositoryBatch(address: address, entries: String(decoding: data, as: UTF8.self),
         replacing: replacing, app: app, request: request)
       let sites = try JSONDecoder().decode([ReviewedSite].self, from: Data(review.description().utf8))
-      guard !sites.isEmpty, sites.allSatisfy({ indices.indices.contains($0.index) })
+      guard sites.allSatisfy({ indices.indices.contains($0.index) })
       else { throw SiteReadError.malformed }
-      return SiteBatch(sites: sites, indices: indices, review: review)
+      let reviewed = Set(sites.map(\.index))
+      let skipped = indices.indices.filter { !reviewed.contains($0) }.map { offset -> String in
+        let index = indices[offset]
+        let entry = entries[index]
+        // The repository parser can use the script address in place of a missing name.
+        let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, !name.contains("://"), !name.contains("?"), !name.contains("#"),
+           !name.contains("/"), !name.lowercased().hasSuffix(".js") { return name }
+        if let key = entry.key, key.range(of: #"^[a-zA-Z0-9_.-]{1,128}$"#, options: .regularExpression) != nil {
+          return key
+        }
+        return "#\(index + 1)"
+      }
+      return SiteBatch(sites: sites, indices: indices, skippedNames: skipped, review: review)
     }
   }
 
-  public func installSites(_ library: SourceLibrary, batch: SiteBatch) async throws -> [String] {
+  public func installSites(_ library: SourceLibrary, batch: SiteBatch, request: Request = Request()) async throws -> [String] {
     let root = directory
-    return try await run { _, request in
+    return try await run(request: request) { _, request in
       try library.service(directory: root, request: request)
         .confirmRepositoryBatch(review: batch.review, browser: SiteCookieRecovery(), request: request)
     }
   }
 
-  public func checkSites(_ library: SourceLibrary, keys: [String]) async throws -> Set<String> {
+  public func checkSites(_ library: SourceLibrary, keys: [String], request: Request = Request()) async throws -> Set<String> {
     let root = directory
-    return try await run { _, request in
+    return try await run(request: request) { _, request in
       let service = try library.service(directory: root, request: request)
       return Set(try service.checkSiteAvailability(keys: keys, request: request))
     }
