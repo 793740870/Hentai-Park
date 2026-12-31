@@ -42,6 +42,7 @@ export function AuthorizedImage({
   retryGeneration = 0,
   active = true,
   controlled = false,
+  onRendered,
   className = '',
   retryLabel = t('重试此页'),
 }: {
@@ -54,6 +55,7 @@ export function AuthorizedImage({
   retryGeneration?: number;
   active?: boolean;
   controlled?: boolean;
+  onRendered?: (aspect?: number) => void;
   className?: string;
   retryLabel?: string;
 }) {
@@ -63,10 +65,12 @@ export function AuthorizedImage({
   const [near, setNear] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [fallbackToken, setFallbackToken] = useState<string>();
+  const report = useRef(onRendered);
+  report.current = onRendered;
+  const [loaded, setLoaded] = useState<{ src: string; crop: boolean; aspect: number }>();
   const [canvasReady, setCanvasReady] = useState(false);
   const [measured, setMeasured] = useState<{ resourceKey: string; cropMargins: boolean; width: number; height: number }>();
   const [error, setError] = useState<string>();
-  const scrollAtRetry = useRef<number | undefined>(undefined);
   const direct = directImageUrl(authorization);
   const needsCanvas = Boolean(transform || cropMargins);
   // Keep the rendered geometry when the image is unloaded, not the decoded pixels.
@@ -168,14 +172,29 @@ export function AuthorizedImage({
       const rendered = useCanvas ? canvas.current : null;
       const width = rendered?.width ?? image.naturalWidth;
       const height = rendered?.height ?? image.naturalHeight;
-      if (width && height) setMeasured({ resourceKey: authorization.resourceKey, cropMargins, width, height });
+      if (width && height && resolvedSrc) {
+        setMeasured({ resourceKey: authorization.resourceKey, cropMargins, width, height });
+        setLoaded({ src: resolvedSrc, crop: cropMargins, aspect: width / height });
+      }
     } catch (reason) { setError(errorMessage(reason)); }
-  }, [transform, cropMargins, authorization.resourceKey]);
+  }, [transform, cropMargins, authorization.resourceKey, resolvedSrc]);
   useEffect(() => {
     const image = imageRef.current;
     if (resolvedSrc && image?.complete && image.naturalWidth && image.currentSrc === image.src) renderImage(image);
-    else setCanvasReady(false);
+    else { setCanvasReady(false); setLoaded(undefined); }
   }, [resolvedSrc, renderImage]);
+
+  const ready = loaded && loaded.src === resolvedSrc && loaded.crop === cropMargins && !error ? loaded.aspect : undefined;
+  useEffect(() => {
+    if (!ready) return;
+    report.current?.(ready);
+    return () => report.current?.();
+  }, [ready, resolvedSrc]);
+  useEffect(() => {
+    if (!controlled || !shouldRender || error || ready) return;
+    const timer = window.setTimeout(() => setError(t('请求超时，请重试。')), 45000);
+    return () => window.clearTimeout(timer);
+  }, [controlled, shouldRender, ready, error, attempt, retryGeneration, authorization.resourceKey]);
 
   return (
     <div
@@ -183,13 +202,14 @@ export function AuthorizedImage({
       className={'authorized-image ' + className}
       style={size ? { aspectRatio: size.width + ' / ' + size.height, '--image-width': size.width + 'px' } as React.CSSProperties : undefined}
     >
+      {controlled && shouldRender && !error && !ready && resolvedSrc ?
+        <div className="reader-image-loading" role="status">{t('正在加载')}</div> : null}
       {error ? (
         <div className="image-error" role="status">
           <span>{error}</span>
           <button
             className="chip"
             onClick={() => {
-              scrollAtRetry.current = window.scrollY;
               setAttempt((value) => value + 1);
             }}
           >
@@ -209,18 +229,12 @@ export function AuthorizedImage({
             loading={needsCanvas || controlled ? 'eager' : 'lazy'}
             decoding="async"
             onError={() => setError(t('图片加载失败，请重试。'))}
-            onLoad={(event) => {
-              renderImage(event.currentTarget);
-              if (scrollAtRetry.current !== undefined) {
-                window.scrollTo({ top: scrollAtRetry.current, behavior: 'auto' });
-                scrollAtRetry.current = undefined;
-              }
-            }}
+            onLoad={event => renderImage(event.currentTarget)}
           />
         </>
       ) : (
         <div className={size ? 'image-placeholder sized' : 'image-placeholder'} aria-hidden="true">
-          {t('图片待加载')}
+          {controlled && shouldRender ? t('正在加载') : t('图片待加载')}
         </div>
       )}
     </div>
@@ -400,7 +414,7 @@ function ArticleContent({
   visible: boolean;
   reader: ReaderPayload;
   initialPage: number;
-  onPageChange: (page: number) => void;
+  onPageChange: (page: number, finished?: boolean) => void;
   navigate: (to: string) => void;
 }) {
   const [lightboxIndex, setLightboxIndex] = useState<number>();
@@ -572,7 +586,7 @@ export function ReaderContent({
   retryGeneration: number;
   setMedia: (media: HTMLMediaElement | null) => void;
   setMediaError: (message: string) => void;
-  onPageChange: (page: number) => void;
+  onPageChange: (page: number, finished?: boolean) => void;
   onRetry: () => void;
   chapterFooter?: ReactNode;
 }) {
@@ -953,7 +967,7 @@ export function ReaderContent({
   if (pages.length) {
     return (
       <ImageReaderLayout
-        key={JSON.stringify([reader.source,reader.workId])} source={reader.source} workId={reader.workId}
+        key={JSON.stringify([reader.source,reader.workId,reader.chapterId])} source={reader.source} workId={reader.workId}
         count={pages.length}
         pageTransform={index => pages[index]?.transform}
         title={reader.workTitle + ' · ' + reader.title}
@@ -968,10 +982,12 @@ export function ReaderContent({
           ) : null
         }
         chapterFooter={chapterFooter}
-        renderPage={(index, active, cropMargins) => {
+        renderPage={(index, active, cropMargins, report) => {
           const item = pages[index]!;
           return (
             <AuthorizedImage
+              key={item.mediaAuthorization.resourceKey}
+              onRendered={aspect => report(index, aspect)}
               authorization={item.mediaAuthorization}
               transform={item.transform}
               cropMargins={cropMargins}
@@ -1113,7 +1129,7 @@ function ReaderChapter({
   const [tokenAttempt, setTokenAttempt] = useState(0);
   const [mediaError, setMediaError] = useState<string>();
   const [saveError, setSaveError] = useState<string>();
-  const [localPage, setLocalPage] = useState<{ key: string; page: number }>();
+  const [localPage, setLocalPage] = useState<{ key: string; page: number; finished?: boolean }>();
   const [selectedMedia, setSelectedMedia] = useState<{ auth: MediaTokenRequest; format?: string }>();
 
   const pageCount = state.data?.offlineContent?.blocks?.length ?? state.data?.blocks?.length ?? state.data?.pages?.length ?? 0;
@@ -1147,7 +1163,7 @@ function ReaderChapter({
       const identity = { source, workId, chapterId };
       const data =
         progress.page !== undefined
-          ? { page: progress.page, pageCount: state.data?.offlineContent?.blocks?.length ?? state.data?.blocks?.length ?? state.data?.pages?.length }
+          ? { page: progress.page, comicFinished: progress.comicFinished, pageCount: state.data?.offlineContent?.blocks?.length ?? state.data?.blocks?.length ?? state.data?.pages?.length }
           : { position: progress.position, duration: progress.duration };
       queue.current = queue.current.catch(() => undefined).then(async () => {
         try {
@@ -1172,7 +1188,7 @@ function ReaderChapter({
     [active, source, workId, chapterId, progressKey, mode, authorEpoch, shared.incognito, state.data?.category, state.data?.offlineContent?.blocks?.length, state.data?.blocks?.length, state.data?.pages?.length],
   );
 
-  const pageSave = useRef<{ page: number; save: () => void } | undefined>(undefined);
+  const pageSave = useRef<{ page: number; finished?: boolean; save: () => void } | undefined>(undefined);
   const pageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const flushPage = useCallback(() => {
     if (pageTimer.current) clearTimeout(pageTimer.current);
@@ -1182,12 +1198,13 @@ function ReaderChapter({
     pending?.save();
   }, []);
   const savePage = useCallback(
-    (page: number) => {
-      setLocalPage({ key: progressKey, page });
-      if (pageSave.current?.page === page) return;
-      pageSave.current = { page, save: () => persist({ page, position: 0, updatedAt: Date.now() }) };
+    (page: number, finished?: boolean) => {
+      setLocalPage({ key: progressKey, page, finished });
+      if (pageSave.current?.page === page && (!finished || pageSave.current.finished)) return;
+      pageSave.current = { page, finished, save: () => persist({ page, comicFinished: finished, position: 0, updatedAt: Date.now() }) };
       if (pageTimer.current) clearTimeout(pageTimer.current);
-      pageTimer.current = setTimeout(flushPage, 1000);
+      if (finished) flushPage();
+      else pageTimer.current = setTimeout(flushPage, 1000);
     },
     [persist, progressKey, flushPage],
   );
@@ -1198,8 +1215,8 @@ function ReaderChapter({
     const target = JSON.stringify([progressKey, previewIndex]);
     if (openedPreview.current === target) return;
     openedPreview.current = target;
-    savePage(previewIndex);
-  }, [active, previewIndex, progressKey, savePage]);
+    savePage(previewIndex, state.data?.pages?.length ? false : undefined);
+  }, [active, previewIndex, progressKey, savePage, state.data?.pages?.length]);
 
   useEffect(() => {
     const hidden = () => {
@@ -1450,7 +1467,8 @@ function ReaderChapter({
                             duration: Number.isFinite(media.duration) ? media.duration : undefined,
                             updatedAt: Date.now(),
                           }
-                        : { page: initialPage, position: 0, updatedAt: Date.now() },
+                        : { page: initialPage, position: 0, updatedAt: Date.now(),
+                            comicFinished: reader?.pages?.length ? localPage?.key === progressKey && localPage.finished === true : undefined },
                     )
             }
           >

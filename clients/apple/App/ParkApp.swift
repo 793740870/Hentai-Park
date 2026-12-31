@@ -2239,7 +2239,9 @@ private struct ComicDirectoryAction: ViewModifier {
     @State private var busy = true
     @State private var failed = false
 
-    private struct VisibleRead { let token:UUID;let turn:PageTurn }
+    private struct VisibleRead { let token: UUID; let index: Int32 }
+    @State private var rendered = Set<Int32>()
+    @State private var lastWriteMs: Int64 = 0
     @State private var visibleRead:VisibleRead?
     @State private var prefetch:Task<Void,Never>?
     @State private var appearance: ComicAppearance?
@@ -2262,7 +2264,9 @@ private struct ComicDirectoryAction: ViewModifier {
     @State private var pageAspects = [Double]()
     @State private var landscape = false
     @State private var trailingHalf = false
-    @State private var zoomAnchor: UnitPoint?
+    @State private var zoom: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var readerHeight: CGFloat = 0
     private struct OriginalSelection: Identifiable { let id: Int32 }
     @State private var originalSelection: OriginalSelection?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2366,6 +2370,17 @@ private struct ComicDirectoryAction: ViewModifier {
     private var pageControls: some View {
         let stacked = readerWidth < 520 || readerTypeSize.isAccessibilitySize
         return VStack(spacing: 4) {
+            HStack(spacing: 12) {
+                Button { adjustZoom(-0.1) } label: { Image(systemName: "minus.magnifyingglass") }
+                    .accessibilityLabel(Text(tr("缩小"))).disabled(zoom <= 0.5)
+                Button { adjustZoom(0) } label: {
+                    Text(String(Int((zoom * 100).rounded())) + "%").monospacedDigit()
+                }.accessibilityLabel(Text(tr("重置缩放")))
+                Button { adjustZoom(0.1) } label: { Image(systemName: "plus.magnifyingglass") }
+                    .accessibilityLabel(Text(tr("放大"))).disabled(zoom >= 3)
+            }
+            .buttonStyle(.borderless)
+            .environment(\.layoutDirection, .leftToRight)
             if stacked && count > 1 { pageSlider }
             HStack(spacing: 12) {
                 Button { advance(-1) } label: { Image(systemName: "chevron.left") }
@@ -2416,19 +2431,20 @@ private struct ComicDirectoryAction: ViewModifier {
                 Button(tr("重试")) { retry += 1 }
             } else if readingSettings?.effective == .vertical, let images, count > 0 {
                 ComicPageStrip(session: session, images: images, appearance: appearance, count: count, aspects: pageAspects,
-                               initial: current, jump: scrollTarget, tr: tr,
+                               initial: current, jump: scrollTarget, zoom: zoom, panX: pan.width, tr: tr,
+                               ready: pageRendered,
                                original: { originalSelection = OriginalSelection(id: $0) },
                                measured: { page, aspect in
-                                   if pageAspects.indices.contains(Int(page)), pageAspects[Int(page)] == 0 {
+                                   if pageAspects.indices.contains(Int(page)), pageAspects[Int(page)] != aspect {
                                        pageAspects[Int(page)] = aspect
                                    }
                                }) { index in
-                    if let requested, scrollTarget != nil, index != requested { return }
-                    if current != index && requested != index { turn(index, scroll: false) }
+                    scrollTarget = nil
+                    if current != index { turn(index, scroll: false) }
                 }.background(readerBackground)
                 .task(id:visibleRead?.token){await saveVisiblePage()}
                 .modifier(ReaderTaps(tap: tapped, doubleTap: magnify))
-                .scaleEffect(zoomAnchor == nil ? 1 : 2, anchor: zoomAnchor ?? .center).clipped()
+                .modifier(ComicZoom(zoom: $zoom, pan: $pan, vertical: true))
             } else if let image {
                 GeometryReader { area in
                     let pages = spreads
@@ -2440,8 +2456,9 @@ private struct ComicDirectoryAction: ViewModifier {
                                 Group {
                                     if page == current { ReaderArtwork(image: image, appearance: appearance) }
                                     else {
-                                        ComicStripImage(session: session, chapter: images, index: page, tr: tr, appearance: appearance) { aspect in
-                                            if pageAspects.indices.contains(Int(page)), pageAspects[Int(page)] == 0 {
+                                        ComicStripImage(session: session, chapter: images, index: page, tr: tr, appearance: appearance,
+                                                        ready: pageRendered) { aspect in
+                                            if pageAspects.indices.contains(Int(page)), pageAspects[Int(page)] != aspect {
                                                 pageAspects[Int(page)] = aspect
                                             }
                                         }
@@ -2462,17 +2479,18 @@ private struct ComicDirectoryAction: ViewModifier {
                     }.environment(\.layoutDirection, .leftToRight)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("reading-canvas")
-                    .scaleEffect(zoomAnchor == nil ? 1 : 2, anchor: zoomAnchor ?? .center).clipped()
+                    .modifier(ComicZoom(zoom: $zoom, pan: $pan, vertical: false))
                     .background(readerBackground).contentShape(Rectangle())
                     .modifier(ReaderTaps(tap: tapped, doubleTap: magnify))
                     .simultaneousGesture(DragGesture(minimumDistance: 35).onEnded { drag in
-                        guard !busy, zoomAnchor == nil, abs(drag.translation.width) > abs(drag.translation.height) else { return }
+                        guard !busy, zoom <= 1, abs(drag.translation.width) > abs(drag.translation.height) else { return }
                         let next = (drag.translation.width < 0) != (readingSettings?.effective == .rightToLeft)
                         advance(next ? 1 : -1)
                     })
                 }
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("reader-viewport")
+                .overlay { if busy { ProgressView().allowsHitTesting(false) } }
                 .task(id:visibleRead?.token){await saveVisiblePage()}
             } else { ParkPageLoading() }
         }
@@ -2530,7 +2548,7 @@ private struct ComicDirectoryAction: ViewModifier {
         #if os(iOS)
         .statusBar(hidden: !controlsVisible)
         .background {
-            if phase == .active, !obscured, originalSelection == nil, !showAppearance, !showChapters, zoomAnchor == nil {
+            if phase == .active, !obscured, originalSelection == nil, !showAppearance, !showChapters, zoom <= 1 {
                 ReaderHardwareKeys(rtl: readingSettings?.effective == .rightToLeft,
                                    vertical: readingSettings?.effective == .vertical,
                                    showsPageButtons: controlsVisible,
@@ -2544,8 +2562,11 @@ private struct ComicDirectoryAction: ViewModifier {
             }
         }
         #else
-        .background(ReaderKeyboard { keyCode in
-            guard !busy, !obscured, originalSelection == nil, !showAppearance, !showChapters, zoomAnchor == nil else { return false }
+        .background(ReaderKeyboard(zoom: { step in
+            guard !obscured, originalSelection == nil, !showAppearance, !showChapters else { return }
+            adjustZoom(step)
+        }) { keyCode in
+            guard !busy, !obscured, originalSelection == nil, !showAppearance, !showChapters, zoom <= 1 else { return false }
             let delta: Int32
             switch keyCode {
             case 123: delta = readingSettings?.effective == .rightToLeft ? 1 : -1
@@ -2563,25 +2584,41 @@ private struct ComicDirectoryAction: ViewModifier {
         .background(GeometryReader { area in
             Color.clear.onAppear {
                 readerWidth = area.size.width
+                readerHeight = area.size.height
                 landscape = area.size.width > area.size.height
             }
             .onChange(of: area.size) {
                 readerWidth = $0.width
+                readerHeight = $0.height
+                pan = .zero
                 landscape = $0.width > $0.height
             }
         })
-        .task(id: retry) { await load() }
+        .task(id: retry) {
+            if readingSettings != nil || modeError { await load() }
+        }
          .task(id: settingsRevision) {
             do {
                 let settings = try await session.comicReadingSettings(key)
                 let view = try await session.comicAppearance()
                 try Task.checkCancellation()
                 let cropChanged = (appearance?.crop ?? false) != view.crop
+                let modeChanged = readingSettings == nil ||
+                    (readingSettings?.effective == .vertical) != (settings.effective == .vertical)
                 appearance = view
                 readingSettings = settings
-                if cropChanged { retry += 1 }
+                if cropChanged || modeChanged {
+                    rendered.removeAll()
+                    if count > 0 { requested = current }
+                    retry += 1
+                } else { recheckVisiblePage() }
                 modeError = false
-            } catch { if !Task.isCancelled { modeError = true } }
+            } catch {
+                if !Task.isCancelled {
+                    modeError = true
+                    if readingSettings == nil { retry += 1 }
+                }
+            }
          }
          .onReceive(NotificationCenter.default.publisher(for: .parkReaderModeChanged)) { _ in settingsRevision += 1 }
          .parkSheet(isPresented: $showChapters) {
@@ -2613,18 +2650,52 @@ private struct ComicDirectoryAction: ViewModifier {
          }
     }
 
-    private func saveVisiblePage() async {
-        guard let ticket=visibleRead, image != nil,!failed,!busy,!incognito,!obscured,phase == .active,
-              Int64(current)==ticket.turn.pageIndex,ticket.turn.key==key else{return}
-        do{
-            try Task.checkCancellation()
-            let result = try await session.turnReaderPage(ticket.turn)
-            if result.cleanupPending { cleanupPending = true }
-            if visibleRead?.token==ticket.token {visibleRead=nil}
-        }catch{if !Task.isCancelled && visibleRead?.token==ticket.token {requested=current;failed=true}}
+    private func pageRendered(_ page: Int32, _ ready: Bool) {
+        if ready {
+            rendered.insert(page)
+            if readingSettings?.effective != .vertical || page == current { recheckVisiblePage() }
+        } else { rendered.remove(page) }
     }
+
+    private func stagePage() {
+        visibleRead = incognito ? nil : VisibleRead(token: UUID(), index: current)
+    }
+
+    private func saveVisiblePage() async {
+        guard let ticket = visibleRead, current == ticket.index, !failed, !busy, !incognito,
+              !obscured, phase == .active, readingSettings != nil || modeError else { return }
+        let start: Int32
+        let finished: Bool
+        if readingSettings?.effective == .vertical {
+            guard rendered.contains(current) else { return }
+            start = current
+            finished = current == count - 1
+        } else {
+            let pages = spreads
+            guard image != nil, let position = ordinal(in: pages) else { return }
+            let spread = pages[position]
+            if let second = spread.second {
+                guard rendered.contains(current == second ? spread.first : second) else { return }
+            }
+            start = spread.first
+            finished = position == pages.count - 1 && (spread.second ?? start) == count - 1
+        }
+        lastWriteMs = max(lastWriteMs + 1, Int64(Date().timeIntervalSince1970 * 1000))
+        let turn = PageTurn(key: key, historyChapterId: key.chapterId,
+            chapterTitle: work.chapters.first(where: { $0.id == key.chapterId })?.title,
+            pageIndex: Int64(start), pageCount: Int64(count), updatedMs: lastWriteMs)
+        do {
+            try Task.checkCancellation()
+            let result = try await session.turnReaderPage(turn, finished: finished)
+            if result.cleanupPending { cleanupPending = true }
+            if visibleRead?.token == ticket.token { visibleRead = nil }
+        } catch {
+            if !Task.isCancelled && visibleRead?.token == ticket.token { requested = current; failed = true }
+        }
+    }
+
     private func recheckVisiblePage() {
-        if let pending=visibleRead {visibleRead=VisibleRead(token:UUID(),turn:pending.turn)}
+        if let pending = visibleRead { visibleRead = VisibleRead(token: UUID(), index: pending.index) }
     }
     private func stopPrefetch(){prefetch?.cancel();prefetch=nil}
     private func startPrefetch(_ chapter:ChapterImages,after index:Int32) {
@@ -2664,7 +2735,7 @@ private struct ComicDirectoryAction: ViewModifier {
     }
 
     private func tapped(_ point: UnitPoint) {
-        guard zoomAnchor == nil else { return }
+        guard zoom <= 1 else { controlsVisible.toggle(); return }
         switch appearance?.tap(x: Double(point.x), y: Double(point.y), mode: readingSettings?.effective ?? .leftToRight) {
         case .next: if !busy { advance(1) }
         case .previous: if !busy { advance(-1) }
@@ -2672,7 +2743,17 @@ private struct ComicDirectoryAction: ViewModifier {
         }
     }
 
-    private func magnify(_ point: UnitPoint) { zoomAnchor = zoomAnchor == nil ? point : nil }
+    private func adjustZoom(_ step: CGFloat) {
+        zoom = step == 0 ? 1 : min(3, max(0.5, ((zoom + step) * 100).rounded() / 100))
+        if zoom <= 1 { pan = .zero }
+    }
+
+    private func magnify(_ point: UnitPoint) {
+        if zoom > 1 { adjustZoom(0); return }
+        zoom = 2
+        pan = CGSize(width: readerWidth * (0.5 - point.x),
+                     height: readingSettings?.effective == .vertical ? 0 : readerHeight * (0.5 - point.y))
+    }
 
     private func halfImage(_ image: CGImage, _ half: ComicSpread.Half?) -> CGImage {
         guard let half, image.width >= 2 else { return image }
@@ -2689,7 +2770,7 @@ private struct ComicDirectoryAction: ViewModifier {
                 guard pages.indices.contains(target) else { openAdjacent(Int(delta)); return }
                 let next = pages[target]
                 let lastHalf = next.half != nil && target > 0 && pages[target - 1].first == next.first
-                if next.first == current { trailingHalf = lastHalf }
+                if next.first == current { trailingHalf = lastHalf; stagePage() }
                 else { turn(next.first, trailing: lastHalf) }
                 return
             }
@@ -2703,8 +2784,14 @@ private struct ComicDirectoryAction: ViewModifier {
         guard (0..<count).contains(index) else { return }
         stopPrefetch();visibleRead=nil
         trailingHalf = trailing
-        zoomAnchor = nil
-        if scroll { scrollTarget = index } else { scrollTarget = nil }
+        if readingSettings?.effective == .vertical {
+            current = index
+            scrollTarget = scroll ? index : nil
+            stagePage()
+            if let images { startPrefetch(images, after: index) }
+            return
+        }
+        pan = .zero
         busy = true
         requested = index
         retry += 1
@@ -2737,19 +2824,21 @@ private struct ComicDirectoryAction: ViewModifier {
                 let history = work.historyChapter == key.chapterId ? work.historyPage : 0
                 index = Int32(max(0, min(Int64(total - 1), previous?.pageIndex ?? history)))
             }
+            try Task.checkCancellation()
+            if pageAspects.count != total { pageAspects = chapter.aspects() }
+            if readingSettings?.effective == .vertical {
+                image = nil
+                count = total
+                current = index
+                requested = nil
+                stagePage()
+                startPrefetch(chapter, after: index)
+                return
+            }
             let asset = try await session.pageImage(chapter, index: index, crop: appearance?.crop == true)
             let pixels = try await decodedPage(asset,maxSize:4096)
             try Task.checkCancellation()
-            if (requested != nil || count == 0 && (initialPage != nil || work.historyChapter != key.chapterId)) && !incognito {
-                let turn = PageTurn(key: key, historyChapterId: key.chapterId,
-                    chapterTitle: work.chapters.first(where: { $0.id == key.chapterId })?.title,
-                    pageIndex: Int64(index), pageCount: Int64(total), updatedMs: Int64(Date().timeIntervalSince1970 * 1000))
-                // A decoded page becomes eligible only when its viewport has actually appeared.
-                visibleRead=VisibleRead(token:UUID(),turn:turn)
-            }
-            try Task.checkCancellation()
-            if pageAspects.count != total { pageAspects = chapter.aspects() }
-            if pageAspects.indices.contains(Int(index)), pageAspects[Int(index)] == 0 {
+            if pageAspects.indices.contains(Int(index)) {
                 pageAspects[Int(index)] = Double(pixels.width) / Double(pixels.height)
             }
             withAnimation(!reduceMotion && appearance?.animated != false && requested != nil && readingSettings?.effective != .vertical ? .easeOut(duration: 0.18) : nil) {
@@ -2758,6 +2847,7 @@ private struct ComicDirectoryAction: ViewModifier {
             }
             count = total
             requested = nil
+            stagePage()
             startPrefetch(chapter,after:index)
         } catch { if !Task.isCancelled { failed = true } }
     }
@@ -2778,7 +2868,10 @@ private struct ComicContentTop: PreferenceKey {
     let aspects: [Double]
     let initial: Int32
     let jump: Int32?
+    let zoom: CGFloat
+    let panX: CGFloat
     let tr: (String) -> String
+    let ready: (Int32, Bool) -> Void
     let original: (Int32) -> Void
     let measured: (Int32, Double) -> Void
     let visible: (Int32) -> Void
@@ -2854,19 +2947,22 @@ private struct ComicContentTop: PreferenceKey {
 
     var body: some View {
         GeometryReader { area in
-            let tops = layout(width: area.size.width)
+            let width = area.size.width * zoom
+            let tops = layout(width: width)
             ScrollViewReader { reader in
                 ScrollView {
                     LazyVStack(spacing: gap) {
                         ForEach(0..<Int(count), id: \.self) { n in
                             ComicStripImage(session: session, chapter: images, index: Int32(n), tr: tr, appearance: appearance,
-                                            measured: { aspect in
+                                            ready: ready, measured: { aspect in
                                                 if loaded[n] != aspect { loaded[n] = aspect }
                                                 measured(Int32(n), aspect)
                                             },
                                             // Rounded up to 256 px so resizing a window does not re-decode on every frame.
                                             fitWidth: area.size.width > 0 ? Int((area.size.width * displayScale / 256).rounded(.up)) * 256 : nil)
-                                .frame(width: area.size.width, height: pageHeight(n, width: area.size.width))
+                                .frame(width: width, height: pageHeight(n, width: width))
+                                .offset(x: panX)
+                                .frame(width: area.size.width).clipped()
                                 .accessibilityIdentifier("reader-page-" + String(n + 1))
                                 .contentShape(Rectangle()).contextMenu {
                                     Button(tr("第 {value0} 页").replacingOccurrences(of: "{value0}", with: String(n + 1))) { original(Int32(n)) }
@@ -2892,6 +2988,9 @@ private struct ComicContentTop: PreferenceKey {
                 }
                 .onChange(of: area.size) { _ in
                     align(aligningTo ?? jump ?? initial, tops: tops, height: area.size.height, using: reader)
+                }
+                .onChange(of: zoom) { _ in
+                    align(initial, tops: tops, height: area.size.height, using: reader)
                 }
                 .onChange(of: gap) { _ in
                     align(aligningTo ?? jump ?? initial, tops: tops, height: area.size.height, using: reader)
@@ -2968,6 +3067,7 @@ private struct ComicContentTop: PreferenceKey {
     let index: Int32
     let tr: (String) -> String
     let appearance: ComicAppearance?
+    let ready: (Int32, Bool) -> Void
     var measured: ((Double) -> Void)? = nil
     /// Target width in pixels for the vertical strip; nil keeps the long-edge bound used by paged layouts.
     var fitWidth: Int? = nil
@@ -2976,10 +3076,15 @@ private struct ComicContentTop: PreferenceKey {
     @State private var attempt = 0
     var body: some View {
         Group {
-            if let pixels { ReaderArtwork(image: pixels, appearance: appearance) }
+            if let pixels {
+                ReaderArtwork(image: pixels, appearance: appearance)
+                    .onAppear { ready(index, true) }
+                    .onDisappear { ready(index, false) }
+            }
             else if failed { Button(tr("重试")) { attempt += 1 } }
             else { ProgressView() }
-        }.task(id: "\(attempt)-\(appearance?.crop == true)-\(fitWidth ?? 0)") {
+        }.task(id: "\(index)-\(attempt)-\(appearance?.crop == true)-\(fitWidth ?? 0)") {
+            pixels = nil
             failed = false
             do {
                 let asset = try await session.pageImage(chapter, index: index, crop: appearance?.crop == true)

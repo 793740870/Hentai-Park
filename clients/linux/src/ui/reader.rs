@@ -385,6 +385,8 @@ fn load_chapter(
                 let picture2 = gtk::Picture::new();
                 picture.set_can_shrink(true);
                 picture2.set_can_shrink(true);
+                picture.set_valign(gtk::Align::Center);
+                picture2.set_valign(gtk::Align::Center);
                 picture2.set_visible(false);
                 let pictures = row(4);
                 pictures.set_halign(gtk::Align::Center);
@@ -460,6 +462,12 @@ fn load_chapter(
                     second_half: Cell::new(false),
                     backward: Cell::new(false),
                 });
+                let weak = Rc::downgrade(&reader);
+                attach_zoom(&viewport, move |step| {
+                    if let Some(r) = weak.upgrade() {
+                        r.set_zoom(r.zoom.get() + step);
+                    }
+                });
                 let zoom_out = gtk::Button::with_label("−");
                 let zoom_in = gtk::Button::with_label("+");
                 let zoom_reset = &reader.zoom_reset;
@@ -478,14 +486,12 @@ fn load_chapter(
                     let r = reader.clone();
                     zoom_out.connect_clicked(move |_| {
                         r.set_zoom(r.zoom.get() - 0.1);
-                        show_image(r.clone(), r.index.get());
                     });
                 }
                 {
                     let r = reader.clone();
                     zoom_in.connect_clicked(move |_| {
                         r.set_zoom(r.zoom.get() + 0.1);
-                        show_image(r.clone(), r.index.get());
                     });
                 }
                 {
@@ -493,7 +499,6 @@ fn load_chapter(
                     zoom_reset.connect_clicked(move |_| {
                         let Some(r) = weak.upgrade() else { return };
                         r.set_zoom(1.0);
-                        show_image(r.clone(), r.index.get());
                     });
                 }
                 dual.set_tooltip_text(Some(&app.tr("双页阅读")));
@@ -581,13 +586,11 @@ fn load_chapter(
                     } else if key == gdk::Key::plus || key == gdk::Key::equal {
                         if let Some(reader) = weak_reader.upgrade() {
                             reader.set_zoom(reader.zoom.get() + 0.1);
-                            show_image(reader.clone(), reader.index.get());
                         }
                         return glib::Propagation::Stop;
                     } else if key == gdk::Key::minus {
                         if let Some(reader) = weak_reader.upgrade() {
                             reader.set_zoom(reader.zoom.get() - 0.1);
-                            show_image(reader.clone(), reader.index.get());
                         }
                         return glib::Propagation::Stop;
                     } else if !flags.is_empty() || s.has_focus() {
@@ -673,6 +676,7 @@ fn save_position(
     title: &str,
     index: i64,
     count: i64,
+    finished: bool,
     message: &gtk::Box,
 ) {
     if app.incognito() {
@@ -691,7 +695,9 @@ fn save_position(
     let message = message.downgrade();
     let app = app.clone();
     glib::spawn_future_local(async move {
-        let saved = gio::spawn_blocking(move || store.turn_page(turn, Request::new())).await;
+        let saved = gio::spawn_blocking(move || {
+            store.save_reading_progress(turn, finished, Request::new())
+        }).await;
         if !matches!(saved, Ok(Ok(_))) {
             if let Some(m) = message.upgrade() {
                 m.append(&label(&app.tr("操作失败，请重试")));
@@ -736,6 +742,19 @@ fn half_bounds(width: usize, right: bool) -> std::ops::Range<usize> {
     } else {
         0..width / 2
     }
+}
+
+fn attach_zoom(scroll: &gtk::ScrolledWindow, change: impl Fn(f64) + 'static) {
+    let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+    wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
+    wheel.connect_scroll(move |event, _, dy| {
+        if !event.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) {
+            return glib::Propagation::Proceed;
+        }
+        change(-dy.clamp(-1., 1.) * 0.1);
+        glib::Propagation::Stop
+    });
+    scroll.add_controller(wheel);
 }
 
 // Keep the image allocation stable while the tool strip is shown or hidden.
@@ -895,6 +914,14 @@ impl Reader {
     }
     fn set_zoom(&self, value: f64) {
         self.zoom.set(value.clamp(0.5, 3.0));
+        for picture in [&self.picture, &self.picture2] {
+            if let Some(image) = picture.paintable() {
+                picture.set_size_request(
+                    (f64::from(image.intrinsic_width()) * self.zoom.get()).round() as i32,
+                    (f64::from(image.intrinsic_height()) * self.zoom.get()).round() as i32,
+                );
+            }
+        }
         self.zoom_reset.set_label(&format!("{:.0}%", self.zoom.get() * 100.));
     }
 }
@@ -930,6 +957,8 @@ fn show_image(reader: Rc<Reader>, index: i32) {
     reader.next.set_sensitive(index + 1 < count);
     reader.scope.cancel();
     reader.picture.set_paintable(gdk::Paintable::NONE);
+    reader.picture2.set_paintable(gdk::Paintable::NONE);
+    reader.picture2.set_visible(false);
     loading(&reader.message, &reader.app);
     let images = reader.images.clone();
     let crop = reader.app.pref_bool("readerCrop");
@@ -1024,6 +1053,7 @@ fn show_image(reader: Rc<Reader>, index: i32) {
                     &reader.title,
                     index.into(),
                     count.into(),
+                    index + reader.stride.get() == count && (!split || reader.second_half.get()),
                     &reader.message,
                 );
                 let backward = reader.backward.get();

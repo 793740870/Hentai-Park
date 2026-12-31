@@ -598,7 +598,7 @@ pub(super) fn load(
             let save = Rc::new(move || {
                 let pos = offsets[anchor.get() as usize];
                 if previous.replace(pos) != pos {
-                    save_position(&app, &key, &title, pos, max + 1, &status);
+                    save_position(&app, &key, &title, pos, max + 1, pos == max, &status);
                 }
             });
             let final_save = save.clone();

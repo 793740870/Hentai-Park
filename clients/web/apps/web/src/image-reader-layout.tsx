@@ -37,8 +37,8 @@ export function ImageReaderLayout({
   count: number;
   title?: string;
   initialPage?: number;
-  onPageChange?: (page: number) => void;
-  renderPage: (index: number, active: boolean, cropMargins: boolean) => ReactNode;
+  onPageChange?: (page: number, finished?: boolean) => void;
+  renderPage: (index: number, active: boolean, cropMargins: boolean, report: (index: number, aspect?: number) => void) => ReactNode;
   pageTransform: (index: number) => ImageTransform | undefined;
   pageNumber?: (index: number) => number;
   controls?: ReactNode;
@@ -128,6 +128,18 @@ export function ImageReaderLayout({
   }, []);
   const userScrolling = useRef(false);
   const [aspects, setAspects] = useState<Record<number, number>>({});
+  const [ready, setReady] = useState<Set<number>>(() => new Set());
+  const report = useCallback((index: number, aspect?: number) => {
+    if (aspect) setAspects(old => old[index] === aspect ? old : { ...old, [index]: aspect });
+    if (index < count - 2) return;
+    setReady(old => {
+      if (old.has(index) === Boolean(aspect)) return old;
+      const next = new Set(old);
+      if (aspect) next.add(index);
+      else next.delete(index);
+      return next;
+    });
+  }, [count]);
   const [half, setHalf] = useState<'left' | 'right' | undefined>();
   const [visiblePages, setVisiblePages] = useState<Set<number>>(() => new Set());
   const nearViewport = useRef<ReadonlySet<number>>(visiblePages);
@@ -183,13 +195,65 @@ export function ImageReaderLayout({
   const spreads = useMemo(() => layout === 'scroll' ? [] :
     buildSpreads(count, aspects, layout === 'double', !!cover, layout === 'single' && p.readerSplitWide === true, rtl),
     [layout, count, aspects, cover, p.readerSplitWide, rtl]);
-  const spreadIndex = Math.max(
-    0,
-    spreads.findIndex((item) => item.pages.includes(page) && (!half || item.half === half)),
-  );
+  const spreadIndex = Math.max(0, spreads.findIndex(item =>
+    item.pages.includes(page) && (!item.half || !half || item.half === half)));
   const spread = spreads[spreadIndex];
   const start = layout === 'scroll' ? page : spread?.pages[0] ?? page;
   const step = layout === 'scroll' ? 1 : spread?.pages.length ?? 1;
+
+  // A successful image request can still fail during restoration or cropping.
+  // Only promote the visible final spread once its rendered surfaces are ready.
+  const finalReady = layout === 'scroll'
+    ? page === count - 1 && ready.has(page)
+    : spreadIndex === spreads.length - 1 && !!spread && spread.pages.every(index => ready.has(index));
+  const modeResolved = !!selectedMode || !!workMode.error;
+  useEffect(() => {
+    if (!finalReady || !prefs.ready || !modeResolved ||
+        (effectiveMode === 'vertical') !== (layout === 'scroll')) return;
+    const figure = figures.current[start];
+    if (!figure) return;
+    let sent = false;
+    const check = () => {
+      if (sent || document.hidden || current.current !== page || figure.closest('[hidden],[inert],[aria-hidden="true"]')) return;
+      const box = figure.getBoundingClientRect();
+      if (box.bottom <= 0 || box.top >= innerHeight || !box.height) return;
+      sent = true;
+      save.current?.(start, true);
+    };
+    const observer = new IntersectionObserver(check);
+    observer.observe(figure);
+    document.addEventListener('visibilitychange', check);
+    check();
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [finalReady, page, start, layout, effectiveMode, prefs.ready, modeResolved]);
+
+  const focusZoom = useCallback((target: EventTarget | null, x: number, y: number) => {
+    const element = (target instanceof Element && target.closest('img,canvas,figure')) || viewport.current;
+    if (!element) return;
+    const bounds = element.getBoundingClientRect();
+    if (bounds.width && bounds.height) {
+      zoomAnchor.current = { element, x, y,
+        fractionX: (x - bounds.left) / bounds.width, fractionY: (y - bounds.top) / bounds.height };
+    }
+    setAnchor(null);
+    userScrolling.current = false;
+  }, [setAnchor]);
+
+  useEffect(() => {
+    const area = viewport.current;
+    if (!area) return;
+    const wheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.deltaY) return;
+      event.preventDefault();
+      focusZoom(event.target, event.clientX, event.clientY);
+      setZoom(z => Math.max(0.5, Math.min(3, Number((z * (event.deltaY < 0 ? 1.12 : 0.89)).toFixed(2)))));
+    };
+    area.addEventListener('wheel', wheel, { passive: false });
+    return () => area.removeEventListener('wheel', wheel);
+  }, [focusZoom]);
 
   const select = useCallback(
     (index: number) => {
@@ -198,7 +262,8 @@ export function ImageReaderLayout({
       setAnchor(layout === 'scroll' ? value : null);
       current.current = value;
       setPage(value);
-      save.current?.(value);
+      const selected = spreads.find(item => item.pages.includes(value))?.pages[0] ?? value;
+      save.current?.(selected, false);
       if (layout === 'scroll') {
         figures.current[value]?.scrollIntoView({
           block: 'start',
@@ -208,7 +273,7 @@ export function ImageReaderLayout({
         viewport.current?.scrollIntoView({ block: 'nearest' });
       }
     },
-    [count, layout, p.readerAnimate, setAnchor],
+    [count, layout, p.readerAnimate, setAnchor, spreads],
   );
 
   const move = (direction: number) => {
@@ -249,11 +314,13 @@ export function ImageReaderLayout({
     const update = () => {
       frame = 0;
       if (!userScrolling.current) return;
-      const best = pageAtReadingLine(figures.current, count, nearViewport.current, innerHeight);
+      const end = figures.current[count - 1]?.getBoundingClientRect();
+      const best = end && end.bottom > 0 && end.bottom <= innerHeight + 1 && window.scrollY > 0
+        ? count - 1 : pageAtReadingLine(figures.current, count, nearViewport.current, innerHeight);
       if (best >= 0 && best !== current.current) {
         current.current = best;
         setPage(best);
-        save.current?.(best);
+        save.current?.(best, false);
       }
     };
     const schedule = () => {
@@ -261,6 +328,7 @@ export function ImageReaderLayout({
     };
     // 图片解码、页面恢复和控件获焦也会滚动文档。只有用户滚动正文时才据此写回页码。
     const begin = (event?: Event) => {
+      if (pinch.current || (event instanceof WheelEvent && (event.ctrlKey || event.metaKey))) return;
       if (event?.target instanceof Element && event.target.closest('.mobile-reading-panel,.image-reader-pagination,dialog')) return;
       userScrolling.current = true;
       // 浏览器合成线程可以在主线程收到 wheel 前已经滚动。读取本帧的实际页面。
@@ -467,9 +535,9 @@ export function ImageReaderLayout({
               >
                 −
               </button>
-              <span role="status" aria-label={t('缩放比例')}>
+              <button className="chip" title={t('重置')} onClick={() => setZoom(1)}>
                 {Math.round(zoom * 100)}%
-              </span>
+              </button>
               <button
                 className="chip"
                 aria-label={t('放大')}
@@ -525,12 +593,6 @@ export function ImageReaderLayout({
         }}
         onPointerUp={cancelHold}
         onPointerCancel={cancelHold}
-        onWheel={(e) => {
-          if (e.ctrlKey) {
-            e.preventDefault();
-            setZoom((z) => Math.max(0.5, Math.min(3, Number((z * (e.deltaY < 0 ? 1.12 : 0.89)).toFixed(2)))));
-          }
-        }}
         onClick={(e) => {
           if (selectedPage || (e.target instanceof Element && e.target.closest('button,a,input')) || window.getSelection()?.toString()) return;
           const previous = pendingTap.current;
@@ -538,14 +600,7 @@ export function ImageReaderLayout({
             window.clearTimeout(previous.timer);
             pendingTap.current = null;
             if (Math.hypot(e.clientX - previous.x, e.clientY - previous.y) <= 32) {
-              const element = (e.target instanceof Element && e.target.closest('img,canvas,figure')) || e.currentTarget;
-              const bounds = element.getBoundingClientRect();
-              if (bounds.width && bounds.height) {
-                zoomAnchor.current = { element, x: e.clientX, y: e.clientY,
-                  fractionX: (e.clientX - bounds.left) / bounds.width, fractionY: (e.clientY - bounds.top) / bounds.height };
-              }
-              setAnchor(null);
-              userScrolling.current = false;
+              focusZoom(e.target, e.clientX, e.clientY);
               setZoom((z) => (z > 1.05 ? 1 : 2));
               return;
             }
@@ -554,7 +609,7 @@ export function ImageReaderLayout({
           const box = e.currentTarget.getBoundingClientRect();
           const x = (e.clientX - box.left) / box.width;
           const y = layout === 'scroll' ? e.clientY / innerHeight : (e.clientY - box.top) / box.height;
-          const action = p.tapToPage
+          const action = p.tapToPage && zoom <= 1
             ? tapAction(x, y, Number(p.readerTapLayout), layout === 'scroll', rtl, p.readerTapInvertH === true, p.readerTapInvertV === true)
             : 0;
           const run = () => {
@@ -570,6 +625,8 @@ export function ImageReaderLayout({
         }}
         onTouchStart={(e) => {
           if (e.touches.length === 2) {
+            cancelHold();
+            userScrolling.current = false;
             const dx = e.touches[0]!.clientX - e.touches[1]!.clientX;
             const dy = e.touches[0]!.clientY - e.touches[1]!.clientY;
             pinch.current = { dist: Math.hypot(dx, dy), zoom };
@@ -588,6 +645,8 @@ export function ImageReaderLayout({
             const dx = e.touches[0]!.clientX - e.touches[1]!.clientX;
             const dy = e.touches[0]!.clientY - e.touches[1]!.clientY;
             const ratio = Math.hypot(dx, dy) / Math.max(1, pinch.current.dist);
+            focusZoom(e.target, (e.touches[0]!.clientX + e.touches[1]!.clientX) / 2,
+              (e.touches[0]!.clientY + e.touches[1]!.clientY) / 2);
             setZoom(Math.max(0.5, Math.min(3, Number((pinch.current.zoom * ratio).toFixed(2)))));
           }
         }}
@@ -602,6 +661,7 @@ export function ImageReaderLayout({
           if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 2) move((dx < 0) !== rtl ? 1 : -1);
         }}
         onTouchCancel={() => {
+          pinch.current = null;
           swipe.current = null;
           pinch.current = null;
         }}
@@ -665,6 +725,7 @@ export function ImageReaderLayout({
                   ((layout === 'scroll' && visiblePages.has(index)) ||
                     (index >= Math.max(0, start - Number(p.preloadPages)) && index < start + step + Number(p.preloadPages))),
                 cropMargins,
+                report,
               )}
               <figcaption hidden={!p.readerShowPageNumber}>
                 {layout === 'scroll' && separated ? '— ' + (index + 1) + ' —' : t('第 {value0} 页', { value0: index + 1 })}

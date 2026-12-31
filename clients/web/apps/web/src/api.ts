@@ -1077,6 +1077,7 @@ export const api = {
     body: {
       page?: number;
       pageCount?: number;
+      comicFinished?: boolean;
       position?: number;
       duration?: number;
       authorEpoch?:string;

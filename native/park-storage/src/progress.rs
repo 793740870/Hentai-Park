@@ -281,7 +281,24 @@ impl Ledger {
         turn: PageTurn,
         cancelled: &impl Fn() -> bool,
     ) -> Result<(ChapterProgress, bool)> {
-        if turn.page_index < 0 || turn.page_index >= turn.page_count || turn.updated_ms < 0 {
+        let finished = turn.page_index == turn.page_count.saturating_sub(1);
+        self.save_reading_progress(turn, finished, cancelled)
+    }
+
+    // A reader may finish a spread while its resume point is the first page,
+    // or reach the last page before its image is ready.
+    pub fn save_reading_progress(
+        &self,
+        turn: PageTurn,
+        finished: bool,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<(ChapterProgress, bool)> {
+        // A completed two-page spread resumes at the penultimate page.
+        if turn.page_index < 0
+            || turn.page_index >= turn.page_count
+            || turn.updated_ms < 0
+            || (finished && turn.page_index < turn.page_count - 2)
+        {
             return Err(Error::InvalidProgress);
         }
         let mut db = self.lock()?;
@@ -295,6 +312,7 @@ impl Ledger {
                 return if old.page_updated_ms == Some(turn.updated_ms)
                     && old.page_index == turn.page_index
                     && old.page_count == turn.page_count
+                    && (!finished || already_read)
                 {
                     Ok((old, false))
                 } else {
@@ -303,7 +321,6 @@ impl Ledger {
             }
         }
         ensure_work(&tx, self.layout, key)?;
-        let finished = turn.page_index == turn.page_count - 1;
         tx.prepare_cached(self.layout.set_page)?.execute(params![
             key.source,
             key.work_id,

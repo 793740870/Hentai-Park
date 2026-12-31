@@ -475,8 +475,8 @@ public sealed class LibraryStore
             await _db.WriteTransactionAsync((conn, tx) => UpsertWorkSnapshotAsync(conn,tx,item,token),token).ConfigureAwait(false);
             var key = new ChapterKey(item.Source, item.Id, chapterId);
             await SaveProgressAsync(key, now, p => p.PageUpdatedMs,
-                time => _db.Progress.TurnPageAsync(
-                    new PageTurn(key, chapterId, chapterTitle, lastPage, pageCount, time), token), token).ConfigureAwait(false);
+                time => _db.Progress.SaveReadingProgressAsync(
+                    new PageTurn(key, chapterId, chapterTitle, lastPage, pageCount, time), completed, token), token).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 
         WorkChanged?.Invoke(item.Uid);

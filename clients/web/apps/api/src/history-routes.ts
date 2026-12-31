@@ -28,11 +28,13 @@ export function registerHistoryRoutes(
       const work = ensureWork(db, source, workId);
       if (work.category === 'live') return {saved:false,reason:'LIVE',requestId:request.id};
       const chapter = params.chapterId ?? body.chapterId;
+      if (body.comicFinished !== undefined && typeof body.comicFinished !== 'boolean') throw bad('comicFinished is invalid');
       const input = {
           source, workId,
           chapterId: chapter == null ? null : stringValue(chapter, 'chapterId',512),
           chapterTitle: body.chapterTitle == null ? null : stringValue(body.chapterTitle, 'chapterTitle',512),
           page: body.page == null ? null : integer(body.page,'page'),
+          ...(body.comicFinished === undefined ? {} : {comicFinished: body.comicFinished}),
           pageCount: body.pageCount == null ? null : integer(body.pageCount,'pageCount',1),
           position: body.position == null ? null : finiteNumber(body.position,'position'),
           duration: body.duration === undefined ? null : finiteNumber(body.duration,'duration',0,31536000),

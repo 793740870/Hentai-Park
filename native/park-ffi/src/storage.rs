@@ -318,15 +318,36 @@ impl ProgressStore {
             .ledger
             .turn_page(turn, &|| request.cancelled.is_cancelled())?)
     }
+    pub fn save_reading_progress(
+        &self,
+        turn: PageTurn,
+        finished: bool,
+        request: Arc<Request>,
+    ) -> Result<ChapterProgress> {
+        let (progress, _) = self
+            .ledger
+            .save_reading_progress(turn, finished, &|| request.cancelled.is_cancelled())?;
+        Ok(progress)
+    }
     pub fn turn_reader_page(
         &self,
         turn: PageTurn,
         delete_after_read: bool,
         request: Arc<Request>,
     ) -> Result<ReaderPageResult> {
+        let finished = turn.page_index == turn.page_count.saturating_sub(1);
+        self.commit_reader_page(turn, finished, delete_after_read, request)
+    }
+    pub fn commit_reader_page(
+        &self,
+        turn: PageTurn,
+        finished: bool,
+        delete_after_read: bool,
+        request: Arc<Request>,
+    ) -> Result<ReaderPageResult> {
         let (progress, became_read) = self
             .ledger
-            .turn_page_with_read_event(turn, &|| request.cancelled.is_cancelled())?;
+            .save_reading_progress(turn, finished, &|| request.cancelled.is_cancelled())?;
         let key = &progress.key;
         let cleanup_pending = delete_after_read
             && became_read

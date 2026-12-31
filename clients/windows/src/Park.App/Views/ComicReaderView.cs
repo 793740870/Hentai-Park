@@ -68,7 +68,8 @@ internal static class ComicReaderView
             VerticalAlignment = VerticalAlignment.Center,
         };
 
-        bool UseDualPages() => AppSettings.Instance.ReaderDual switch
+        var prefs = AppSettings.Instance;
+        bool UseDualPages() => prefs.ReaderDual switch
         {
             "always" => true,
             "landscape" => root.ActualWidth > root.ActualHeight,
@@ -86,6 +87,11 @@ internal static class ComicReaderView
         Storyboard? pageTransition = null;
         long lastTurn = 0;
         int? recorded = null;
+        bool recordedEnd = false;
+        bool scrolling = false;
+        bool regrouping = false;
+        ComicPageView[] spread = [];
+        int spreadEnd = -1;
         var pages = new List<ChapterPage>();
         string[]? offlineExtensions = null;
         var widePages = new HashSet<int>();
@@ -121,6 +127,7 @@ internal static class ComicReaderView
         pagePrompt.Children.Add(pageBadge);
         pagePrompt.Children.Add(pageArrow);
         var progressButton = new Button { Content = pagePrompt, IsEnabled = false, Padding = new Thickness(6, 5, 6, 5) };
+        var zoom = new ComicZoom();
         var dualBtn = ParkKit.TonalButton(L.Tr("双页并排"), selected: UseDualPages());
         var displayBtn = ParkKit.TonalButton(L.Tr("阅读设置"), "\uE713");
         var fullBtn = ParkKit.TonalButton(L.Tr("全屏"), "\uE740",
@@ -136,6 +143,7 @@ internal static class ComicReaderView
         root.RefreshLabels = () =>
         {
             LabelControls();
+            zoom.RefreshLabels();
             ToolTipService.SetToolTip(progressButton, L.Tr("阅读进度"));
             ParkKit.SetTonalButtonLabel(dualBtn, L.Tr("双页并排"));
             ParkKit.SetTonalButtonLabel(displayBtn, L.Tr("阅读设置"));
@@ -150,6 +158,7 @@ internal static class ComicReaderView
         async Task OpenChapter(ChapterInfo? target)
         {
             if (target is null || switchingChapter || !root.IsLoaded) return;
+            SavePage();
             switchingChapter = true;
             try
             {
@@ -188,6 +197,7 @@ internal static class ComicReaderView
         navigation.Children.Add(progressButton);
         navigation.Children.Add(nextBtn);
         chromeStack.Children.Add(navigation);
+        chromeStack.Children.Add(zoom);
         chromeStack.Children.Add(dualBtn);
         chromeStack.Children.Add(ParkKit.ToolGroup(6, displayBtn, fullBtn));
         chromeBar.Child = new StackPanel { Children = { chromeStack, chapterError } };
@@ -202,7 +212,6 @@ internal static class ComicReaderView
             Background = new SolidColorBrush(Windows.UI.Color.FromArgb(185, 0, 0, 0)),
         };
         root.Children.Add(counterFrame);
-        var prefs = AppSettings.Instance;
         var rotation = new ReaderRotation();
         void SyncDisplayRequest()
         {
@@ -259,12 +268,22 @@ internal static class ComicReaderView
         void DisplaySettingChanged(SettingsDomain domain, string key)
         {
             if (domain == SettingsDomain.Reader && key is "keepScreenOn" or "readerOrientation") root.DispatcherQueue.TryEnqueue(SyncDisplayRequest);
-            if (domain == SettingsDomain.Reader && key is "readerDual" or "readerCoverSingle")
+            if (domain == SettingsDomain.Reader && key is "readerDual" or "readerCoverSingle" or "readerSplitWide")
                 root.DispatcherQueue.TryEnqueue(() => { secondHalf = false; if (!verticalMode) RenderCurrentSpread(); });
-            if (domain == SettingsDomain.Reader && key == "readerSplitWide")
-                root.DispatcherQueue.TryEnqueue(() => { secondHalf = false; RenderCurrentSpread(); });
             if (domain == SettingsDomain.Reader && key is "readerGrayscale" or "readerInvert" or "readerGap" or "readerCrop")
-                root.DispatcherQueue.TryEnqueue(() => { strip = null; RenderCurrentSpread(); });
+                root.DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (lifetime.IsCancellationRequested) return;
+                    if (strip != null) strip.RefreshPages(key == "readerGap");
+                    else if (key == "readerGap")
+                    {
+                        if (pagedViewport?.Content is Grid grid) grid.ColumnSpacing = prefs.ReaderGap;
+                    }
+                    else
+                    {
+                        foreach (var page in spread) page.Reload();
+                    }
+                });
             if (domain == SettingsDomain.Reader && key == "readerMode")
                 root.DispatcherQueue.TryEnqueue(ApplyMode);
             if (domain == SettingsDomain.Reader && key is "readerBackground" or "readerDim" or "readerWarm" or "readerShowPageNumber")
@@ -349,37 +368,34 @@ internal static class ComicReaderView
         displayBtn.Flyout = displayFlyout;
 
         root.Unloaded+=(_,_)=>{
+            SavePage();
             lifetime.Cancel();
             hostWindow.Activated -= WindowActivity;
             rotation.Release();
             root.DisplayRequest?.Dispose();
             root.DisplayRequest = null;
         };
-        async Task ShowImageAsync(ChapterPage page,Image target,TextBlock error)
+        async Task<ImageSource> DecodePageAsync(ChapterPage page, CancellationToken token)
         {
-            try
-            {
-                bool? rightHalf = !verticalMode && !UseDualPages() && prefs.ReaderSplitWide
-                    ? (effectiveMode == ReaderPageMode.RightToLeft) != secondHalf : null;
-                using var stream = await OpenPageStreamAsync(page);
-                var image = await ComicPageColors.DecodeAsync(stream, prefs.ReaderGrayscale, prefs.ReaderInvert, prefs.ReaderCrop, lifetime.Token,
-                    rightHalf, wide =>
+            bool? rightHalf = !verticalMode && !UseDualPages() && prefs.ReaderSplitWide
+                ? (effectiveMode == ReaderPageMode.RightToLeft) != secondHalf : null;
+            using var stream = await OpenPageStreamAsync(page, token);
+            return await ComicPageColors.DecodeAsync(stream, prefs.ReaderGrayscale, prefs.ReaderInvert, prefs.ReaderCrop,
+                token, rightHalf, wide =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    var changed = wide ? widePages.Add(page.Index) : widePages.Remove(page.Index);
+                    if (!changed || verticalMode || !UseDualPages() || regrouping) return;
+                    regrouping = true;
+                    root.DispatcherQueue.TryEnqueue(() =>
                     {
-                        var changed = wide ? widePages.Add(page.Index) : widePages.Remove(page.Index);
-                        if (changed && !verticalMode && UseDualPages())
-                            target.DispatcherQueue.TryEnqueue(() =>
-                            {
-                                if (!lifetime.IsCancellationRequested && !verticalMode && UseDualPages()) RenderCurrentSpread();
-                            });
+                        regrouping = false;
+                        if (!lifetime.IsCancellationRequested && !verticalMode && UseDualPages()) RenderCurrentSpread();
                     });
-                if(!lifetime.IsCancellationRequested) target.Source=image;
-            }
-            catch(OperationCanceledException) when(lifetime.IsCancellationRequested) { }
-            catch(Exception) when (!lifetime.IsCancellationRequested) { error.Text=L.Tr(offline is null ? "加载失败" : "离线文件不可用，请检查存储位置后重试"); }
-            catch(Exception) when (lifetime.IsCancellationRequested) { }
+                });
         }
 
-        async Task<IRandomAccessStream> OpenPageStreamAsync(ChapterPage page)
+        async Task<IRandomAccessStream> OpenPageStreamAsync(ChapterPage page, CancellationToken ct)
         {
             if (offline is not null)
             {
@@ -389,67 +405,80 @@ internal static class ComicReaderView
                 {
                     if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint)) throw new IOException();
                     return File.OpenRead(path).AsRandomAccessStream();
-                }, lifetime.Token);
+                }, ct);
             }
-            var bytes = await AppHost.Instance.Images.FetchComicPageAsync(srcManifest, page, lifetime.Token,
+            var bytes = await AppHost.Instance.Images.FetchComicPageAsync(srcManifest, page, ct,
                 (retry, token) => AppHost.Instance.Sources.ResolveComicPageAsync(item.Source, item.Id, chapterId, page, retry, token,
                     (verification, ct) => SiteReview.ShowAsync(root, hostWindow, verification, ct)));
             return new MemoryStream(bytes, writable: false).AsRandomAccessStream();
         }
 
-        MenuFlyout PageMenu(ChapterPage page) => ComicPageMenu.Create(page, pages, root, hostWindow, OpenPageStreamAsync, lifetime.Token, message =>
+        MenuFlyout PageMenu(ChapterPage page) => ComicPageMenu.Create(page, pages, root, hostWindow,
+            p => OpenPageStreamAsync(p, lifetime.Token), lifetime.Token, message =>
         {
             chapterError.Text = message;
             chapterError.Visibility = chromeBar.Visibility = Visibility.Visible;
             ApplyAppearance();
         });
 
-        Grid PageView(ChapterPage page)
+        ComicPageView PageView(ChapterPage page) => new(
+            ct => DecodePageAsync(page, ct), OnPageReady, lifetime.Token, offline is not null)
         {
-            var panel = new Grid { ContextFlyout = PageMenu(page) };
-            var image = new Image { Stretch = Stretch.Uniform };
-            var error = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            panel.Children.Add(image);
-            var status = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-            status.Children.Add(error);
-            var retry = ParkKit.TonalButton(L.Tr("重试"));
-            retry.HorizontalAlignment = HorizontalAlignment.Center;
-            status.Children.Add(retry);
-            panel.Children.Add(status);
-            async Task LoadPage()
-            {
-                retry.Visibility = Visibility.Collapsed;
-                error.Text = "";
-                await ShowImageAsync(page, image, error);
-                if (error.Text.Length > 0) retry.Visibility = Visibility.Visible;
-            }
-            retry.Click += (_, _) => _ = LoadPage();
-            _ = LoadPage();
-            return panel;
+            ContextFlyout = PageMenu(page)
+        };
+
+        void OnPageReady()
+        {
+            if (!scrolling && !regrouping) SavePage();
         }
 
-        void RecordPage(int index)
+        bool Finished()
         {
-            currentIndex=Math.Clamp(index,0,pages.Count-1);
+            // 续读锚点仍是原页。只在当前画面加载成功后确认章节末尾。
+            if (verticalMode)
+                return currentIndex == pages.Count - 1 && strip?.IsReady(currentIndex) == true;
+            if (regrouping || spreadEnd != pages.Count - 1 || !spread.All(view => view.Ready)) return false;
+            return UseDualPages() || !prefs.ReaderSplitWide || !widePages.Contains(pages[currentIndex].Index) || secondHalf;
+        }
+
+        void SavePage()
+        {
+            if (lifetime.IsCancellationRequested || pages.Count == 0 || prefs.Incognito) return;
+            var completed = Finished();
+            if (recorded == currentIndex && (!completed || recordedEnd)) return;
+            recorded = currentIndex;
+            recordedEnd |= completed;
+            Park.Core.Lifecycle.PendingDisposals.Instance.Add(library.RecordReadingProgressAsync(
+                item, chapterId, chapterTitle, currentIndex, pages.Count, completed));
+        }
+
+        void UpdatePage(int index, bool isIntermediate = false)
+        {
+            if (lifetime.IsCancellationRequested) return;
+            scrolling = isIntermediate;
+            if (isIntermediate && index == currentIndex) return;
+            currentIndex = Math.Clamp(index, 0, pages.Count - 1);
             counter.Text = pageBadge.Text = $"{currentIndex+1} / {pages.Count}";
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(progressButton, $"{L.Tr("阅读进度")} {pageBadge.Text}");
-            if(recorded==currentIndex)return;
-            recorded=currentIndex;
-            _=AppHost.Instance.Library.RecordReadingProgressAsync(item,chapterId,chapterTitle,currentIndex,pages.Count,currentIndex==pages.Count-1);
+            if (!isIntermediate) SavePage();
         }
         int Stride(int index) => ComicSpreads.Width(index, pages.Count, prefs.ReaderCoverSingle,
             n => widePages.Contains(pages[n].Index));
         int SpreadStart(int index) => UseDualPages() ? ComicSpreads.Start(index, Stride) : index;
         void RenderCurrentSpread(bool animate = false)
         {
+            if (lifetime.IsCancellationRequested) return;
             dualBtn.IsEnabled = !verticalMode;
-            if(pages.Count==0)return;
-            RecordPage(currentIndex);
+            ParkKit.SetTonalButtonSelection(dualBtn, !verticalMode && UseDualPages());
+            if (pages.Count == 0) return;
+            spread = [];
+            spreadEnd = -1;
+            UpdatePage(currentIndex);
             if(verticalMode)
             {
                 pagedViewport = null;
                 if(strip==null){
-                    strip=new ComicStrip(pages,currentIndex,ShowImageAsync,RecordPage,PageMenu);
+                    strip = new ComicStrip(pages, currentIndex, PageView, UpdatePage, zoom);
                     if (next is not null) strip.Footer = ParkKit.TonalButton(L.Tr("下一章"), onClick: async () => await OpenChapter(next));
                     canvasHost.Children.Clear();
                     canvasHost.Children.Add(strip);
@@ -462,7 +491,10 @@ internal static class ComicReaderView
             Grid pageContent;
             if (single)
             {
-                pageContent = PageView(pages[start]);
+                var view = PageView(pages[start]);
+                spread = [view];
+                spreadEnd = start;
+                pageContent = view;
             }
             else
             {
@@ -476,6 +508,8 @@ internal static class ComicReaderView
 
                 var leftImg = PageView(leftPage);
                 var rightImg = PageView(rightPage);
+                spread = [leftImg, rightImg];
+                spreadEnd = start + 1;
                 Grid.SetColumn(leftImg, 0);
                 Grid.SetColumn(rightImg, 1);
                 spreadGrid.Children.Add(leftImg);
@@ -485,9 +519,8 @@ internal static class ComicReaderView
             // Keep the zoom/scroll presenter mounted across page turns.
             if (pagedViewport is null)
             {
-                pagedViewport = new ScrollViewer { ZoomMode = ZoomMode.Enabled, MinZoomFactor = 1,
-                    MaxZoomFactor = 4, HorizontalScrollMode = ScrollMode.Auto, VerticalScrollMode = ScrollMode.Auto,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden };
+                pagedViewport = new ScrollViewer { VerticalScrollMode = ScrollMode.Auto,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
                 pagedViewport.SizeChanged += (sender, size) =>
                 {
                     if (sender is not ScrollViewer { Content: Grid content }) return;
@@ -501,11 +534,13 @@ internal static class ComicReaderView
             {
                 pageContent.Width = pagedViewport.ActualWidth;
                 pageContent.Height = pagedViewport.ActualHeight;
-                if (pagedViewport.ZoomFactor != 1) pagedViewport.ChangeView(0, 0, 1f, true);
+                if (pagedViewport.ZoomFactor > 1)
+                    pagedViewport.ChangeView(pagedViewport.ScrollableWidth / 2, 0, null, true);
             }
             pageTransition?.Stop();
             pageTransition = null;
             pagedViewport.Content = pageContent;
+            zoom.Attach(pagedViewport);
             var now = Environment.TickCount64;
             var rapidTurn = now - lastTurn < 170;
             lastTurn = now;
@@ -656,6 +691,7 @@ internal static class ComicReaderView
             return true;
         }
         int wheelDelta = 0;
+        canvasHost.PointerWheelChanged += zoom.OnWheel;
         canvasHost.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) =>
         {
             var wheel = e.GetCurrentPoint(canvasHost).Properties;
@@ -687,14 +723,12 @@ internal static class ComicReaderView
         {
             if (pagedViewport is not { } viewport || !IsCanvasGesture(e.OriginalSource)) return;
             singleTap.Stop();
-            var point = e.GetPosition(viewport);
-            var zoom = viewport.ZoomFactor > 1.01f ? 1f : 2f;
-            double scale = zoom / viewport.ZoomFactor;
-            viewport.ChangeView((viewport.HorizontalOffset + point.X) * scale - point.X,
-                (viewport.VerticalOffset + point.Y) * scale - point.Y, zoom, true);
+            zoom.SetZoom(viewport.ZoomFactor > 1.01f ? 1f : 2f, e.GetPosition(viewport));
             e.Handled = true;
         }), true);
 
+        var chapterLoading = ParkKit.PageLoading();
+        canvasHost.Children.Add(chapterLoading);
         _ = LoadComicAsync(null);
         Task LoadComicAsync(SiteVerification? resume) => Task.Run(async () =>
         {
@@ -738,6 +772,7 @@ internal static class ComicReaderView
                 root.DispatcherQueue.TryEnqueue(() =>
                 {
                     if (lifetime.IsCancellationRequested) return;
+                    canvasHost.Children.Remove(chapterLoading);
                     var failure = new StackPanel
                     {
                         Spacing = 8, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 480,
@@ -749,6 +784,7 @@ internal static class ComicReaderView
                     {
                         if (lifetime.IsCancellationRequested || hostWindow.IsGated) return Task.CompletedTask;
                         canvasHost.Children.Remove(failure);
+                        canvasHost.Children.Add(chapterLoading);
                         return LoadComicAsync(verified);
                     }
                     var action = VerificationView.Action(error, RetryChapter)
