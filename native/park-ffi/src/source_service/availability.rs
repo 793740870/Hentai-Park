@@ -1,4 +1,5 @@
 use super::*;
+use park_net::ReadScope;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -8,11 +9,11 @@ enum Outcome {
     Attention,
     Unsupported,
     Failed,
-    Network,
+    Transient,
     Uncertain,
 }
 
-// QuickJS 会保留插件错误码，不能把下载流程中的通用 Unavailable 直接作为停用依据。
+// 保留插件错误码，区分需要用户处理、临时网络故障和列表本身不可用。
 fn feed_error(error: &Value) -> Outcome {
     let code = error["code"].as_str().unwrap_or_default();
     match code {
@@ -33,11 +34,12 @@ fn feed_error(error: &Value) -> Outcome {
         .find_map(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()));
     match status {
         Some(401 | 402 | 403 | 407 | 423 | 429 | 451 | 511) => Outcome::Attention,
-        // 临时网关故障可能同时影响多个站点。允许重试，不据此停用。
-        Some(408 | 425 | 500..=599) => Outcome::Uncertain,
+        Some(408 | 500 | 502 | 503 | 504) => Outcome::Transient,
+        Some(425 | 500..=599) => Outcome::Uncertain,
         Some(404 | 410) => Outcome::Failed,
-        _ => match code {
-            "NETWORK" | "TIMEOUT" => Outcome::Network,
+        Some(_) => Outcome::Attention,
+        None => match code {
+            "NETWORK" | "TIMEOUT" => Outcome::Transient,
             "PARSE" | "NOT_FOUND" => Outcome::Failed,
             _ => Outcome::Attention,
         },
@@ -48,7 +50,13 @@ impl SourceService {
     fn probe_feed(&self, row: &Value, request: &Request) -> Result<Outcome> {
         let key = row["key"].as_str().ok_or(SourceFailure::Storage)?;
         let call = request.invocation(10);
-        let manifest = self.catalog.management_manifest(key, call.clone())?;
+        let (manifest, digest) = self.catalog.manifest_with_digest(key, call.clone())?;
+        if row["sha256"]
+            .as_str()
+            .is_some_and(|sha| !sha.is_empty() && !sha.eq_ignore_ascii_case(&digest))
+        {
+            return Ok(Outcome::Attention);
+        }
         let Some(feeds) = manifest["feeds"].as_array() else {
             return Ok(Outcome::Unsupported);
         };
@@ -78,52 +86,51 @@ impl SourceService {
             feed["key"].clone(),
             json!({"page":1,"offset":0,"options":options,"common":{}}),
         ];
-        let response = self.catalog.check_feed(
-            key,
-            &args,
-            call,
-            row["sha256"].as_str().filter(|s| !s.is_empty()),
-        )?;
-        if response["ok"] != true {
-            return Ok(feed_error(&response["error"]));
-        }
-        let page = &response["value"];
-        if page["items"].is_array() || page["sections"].is_array() {
-            Ok(Outcome::Available)
-        } else {
-            Ok(Outcome::Failed)
-        }
-    }
-
-    fn check_one(&self, row: &Value, request: &Request) -> Result<Outcome> {
-        use SourceFailure::*;
-        let attempt = || match self.probe_feed(row, request) {
-            Ok(result) => Ok(result),
-            Err(_) if request.cancelled.is_cancelled() => Err(Cancelled),
-            Err(Unsupported) => Ok(Outcome::Unsupported),
-            // 单站脚本丢失或本地状态损坏不影响其他站点，不作为网络失效依据。
-            Err(
-                LoginRequired | Configuration | ConfirmationRequired | AccessDenied
-                | FirewallBlocked | AddressRejected | Proxy | Limit | Cancelled | Storage
-                | Unavailable,
-            ) => Ok(Outcome::Attention),
-            Err(Network | Connection | Dns | Timeout | ReceiveTimeout) => Ok(Outcome::Network),
-            Err(Parse | NotFound) => Ok(Outcome::Failed),
+        let attempt = |scope: Arc<ReadScope>, budget: Invocation| -> Result<Outcome> {
+            let response = self.catalog.invoke_installed(
+                key,
+                "feed",
+                &args,
+                budget.with_read_scope(scope),
+                Some(&digest),
+            );
+            let (_, response) = match response {
+                Ok(result) => result,
+                Err(error) => return classify_failure(error.into(), request),
+            };
+            if response["ok"] != true {
+                return Ok(feed_error(&response["error"]));
+            }
+            let page = &response["value"];
+            if page["items"].is_array() || page["sections"].is_array() {
+                Ok(Outcome::Available)
+            } else {
+                Ok(Outcome::Failed)
+            }
         };
-        let first = attempt()?;
-        if !matches!(
-            first,
-            Outcome::Failed | Outcome::Network | Outcome::Uncertain
-        ) {
-            return Ok(first);
+        // 同首页读取一样，只有首次调用的实际只读请求可以授权一次同源、同会话重试。
+        let trace = Arc::new(ReadScope::observe_home_feed());
+        let first = attempt(trace.clone(), call)?;
+        if first == Outcome::Transient && !request.cancelled.is_cancelled() {
+            if let Some(retry) = trace.feed_retry() {
+                return attempt(Arc::new(retry), request.invocation(10));
+            }
         }
-        let second = attempt()?;
-        // 只有同类故障连续出现两次才可能停用。复测成功或提示用户操作时以复测为准。
-        Ok(match second {
-            Outcome::Failed | Outcome::Network if second != first => Outcome::Uncertain,
-            _ => second,
-        })
+        Ok(first)
     }
+}
+
+fn classify_failure(error: SourceFailure, request: &Request) -> Result<Outcome> {
+    use SourceFailure::*;
+    if request.cancelled.is_cancelled() {
+        return Err(Cancelled);
+    }
+    Ok(match error {
+        Unsupported => Outcome::Unsupported,
+        Network | Connection | Dns | Timeout | ReceiveTimeout => Outcome::Transient,
+        Parse | NotFound => Outcome::Failed,
+        _ => Outcome::Attention,
+    })
 }
 
 #[uniffi::export]
@@ -144,25 +151,24 @@ impl SourceService {
                 row["key"]
                     .as_str()
                     .is_some_and(|key| selected.contains(key))
-                    && (row["enabled"] != false || row["disabledByCheck"] == true)
+                    && row["enabled"] != false
             })
             .collect();
         let results = site_batch::run(&request, rows.len(), 4, |index| {
             let row = rows[index];
-            Ok((row, self.check_one(row, &request)?))
+            let outcome = self
+                .probe_feed(row, &request)
+                .or_else(|error| classify_failure(error, &request))?;
+            Ok((row, outcome))
         })?;
-        let online = results
-            .iter()
-            .any(|(_, outcome)| *outcome == Outcome::Available);
         let mut checks = HashMap::new();
         for (row, result) in results {
             let status = match result {
                 Outcome::Available => "available",
                 Outcome::Attention => "attention",
                 Outcome::Unsupported => "unsupported",
-                Outcome::Uncertain => "uncertain",
-                Outcome::Network if !online => "uncertain",
-                Outcome::Failed | Outcome::Network => "unavailable",
+                Outcome::Uncertain | Outcome::Transient => "uncertain",
+                Outcome::Failed => "unavailable",
             };
             let key = row["key"].as_str().ok_or(SourceFailure::Storage)?;
             checks.insert(key.to_owned(), (row.clone(), status));

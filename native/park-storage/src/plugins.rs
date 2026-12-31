@@ -196,15 +196,14 @@ pub fn set_enabled(root: &Path, key: &str, enabled: bool) -> Result<()> {
         .iter_mut()
         .find(|s| s["key"] == key)
         .ok_or(Error::InvalidJournal)?;
-    if row["enabled"].as_bool().unwrap_or(true) != enabled || row["disabledByCheck"] == true {
-        row.as_object_mut().unwrap().remove("disabledByCheck");
+    if row["enabled"].as_bool().unwrap_or(true) != enabled {
         row["enabled"] = json!(enabled);
         put_json(root, "sources.json", &list)?;
     }
     Ok(())
 }
 
-/// 调用方持有登记表写锁。只提交本轮检测期间未变动的记录，不调整顺序。
+/// 调用方持有登记表写锁。检测只更新状态，启用开关始终由用户控制。
 pub fn save_checks(
     root: &Path,
     checks: &std::collections::HashMap<String, (Value, &'static str)>,
@@ -217,21 +216,14 @@ pub fn save_checks(
         let Some((snapshot, status)) = checks.get(key) else {
             continue;
         };
-        if row != snapshot || (row["enabled"] == false && row["disabledByCheck"] != true) {
+        if row != snapshot || row["enabled"] == false {
             continue;
         }
         applied.push(key.to_owned());
         if row["availability"] != *status {
             row["availability"] = json!(status);
+            changed = true;
         }
-        if *status == "unavailable" {
-            row["enabled"] = json!(false);
-            row["disabledByCheck"] = json!(true);
-        } else if *status == "available" && row["disabledByCheck"] == true {
-            row["enabled"] = json!(true);
-            row.as_object_mut().unwrap().remove("disabledByCheck");
-        }
-        changed |= row != snapshot;
     }
     if changed {
         put_json(root, "sources.json", &list)?;
