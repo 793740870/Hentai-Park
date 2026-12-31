@@ -16,6 +16,16 @@ use crate::app::App;
 use gtk::prelude::*;
 use std::path::Path;
 
+pub(crate) fn comic_export_error(error: park_ffi::StorageError) -> &'static str {
+    use park_ffi::StorageError;
+    match error {
+        StorageError::UnavailableDownload => "离线文件不可用，请检查存储位置后重试",
+        StorageError::IoFailure => "导出失败，请检查存储空间和写入权限",
+        StorageError::InvalidDownload => "下载内容无效或图片无法处理，请检查后重新下载",
+        _ => "导出失败，请重试",
+    }
+}
+
 fn settings(data: &Path) -> serde_json::Value {
     std::fs::read(data.join("park/settings.json"))
         .ok()

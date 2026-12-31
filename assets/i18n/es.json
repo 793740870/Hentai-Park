@@ -2002,6 +2002,8 @@
   "温度": "Temperatura",
   "最大输出 Token 数": "Máximo de tokens de salida",
   "HTTP 仅限本机或可信内网，会明文传输内容，不能使用 API 密钥。": "Usa HTTP solo en este dispositivo o en una red privada de confianza. El contenido se envía sin cifrar y no se admiten claves de API.",
+  "导出失败，请检查存储空间和写入权限": "Error al exportar. Comprueba el espacio libre y los permisos de escritura.",
+  "下载内容无效或图片无法处理，请检查后重新下载": "Descarga no válida o imagen ilegible. Revisa los archivos y vuelve a descargarlos.",
   "酒馆资源格式无效": "Formato de recurso de taberna no válido",
   "酒馆资源过大": "El recurso de la taberna es demasiado grande",
   "酒馆资源地址无效": "Dirección del recurso de taberna no válida",

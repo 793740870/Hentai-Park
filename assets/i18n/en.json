@@ -2002,6 +2002,8 @@
   "温度": "Temperature",
   "最大输出 Token 数": "Maximum output tokens",
   "HTTP 仅限本机或可信内网，会明文传输内容，不能使用 API 密钥。": "Use HTTP only on this device or a trusted private network. Content is sent unencrypted and API keys are disabled.",
+  "导出失败，请检查存储空间和写入权限": "Export failed. Check free space and write permissions.",
+  "下载内容无效或图片无法处理，请检查后重新下载": "Invalid download or unreadable image. Check the files and download again.",
   "酒馆资源格式无效": "Invalid tavern resource",
   "酒馆资源过大": "Tavern resource is too large",
   "酒馆资源地址无效": "Invalid tavern resource address",

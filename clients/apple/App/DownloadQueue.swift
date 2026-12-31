@@ -1011,7 +1011,7 @@ struct DownloadRemoval {
 
 @MainActor final class ComicExportJobs: ObservableObject {
   struct Job: Identifiable {
-    enum State { case running, done(Int), failed }
+    enum State { case running, done(Int), failed(String) }
     let id = UUID()
     let work: LibraryWorkID
     let title: String
@@ -1057,7 +1057,15 @@ struct DownloadRemoval {
       guard let index = jobs.firstIndex(where: { $0.id == job.id }) else { return }
       switch result {
       case .success(let count): jobs[index].state = .done(count)
-      case .failure: jobs[index].state = .failed
+      case .failure(let error):
+        let key: String
+        switch error {
+        case StorageError.UnavailableDownload: key = "离线文件不可用，请检查存储位置后重试"
+        case StorageError.IoFailure, is CocoaError: key = "导出失败，请检查存储空间和写入权限"
+        case StorageError.InvalidDownload: key = "下载内容无效或图片无法处理，请检查后重新下载"
+        default: key = "导出失败，请重试"
+        }
+        jobs[index].state = .failed(key)
       }
       revision += 1
     }
@@ -1144,8 +1152,8 @@ struct DownloadRemoval {
                 Text(job.title + (job.pdf ? " · PDF" : " · CBZ"))
                 switch job.state {
                 case .running: ProgressView(tr("正在导出…"))
-                case .failed:
-                  Text(tr("导出失败，请重试"))
+                case .failed(let key):
+                  Text(tr(key))
                   Button(tr("移除记录")) { jobs.dismiss(job.id) }
                 case .done(let count):
                   Text(tr("已导出 {value0} 个文件").replacingOccurrences(of: "{value0}", with: String(count)))
