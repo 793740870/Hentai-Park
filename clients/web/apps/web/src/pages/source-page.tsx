@@ -1083,8 +1083,7 @@ export function SourcePage({
   const directoryOpen = Boolean(directory && (browseParams.get('directory') === '1'
     || (selectedFeed?.directory?.mode === 'page' && !Object.hasOwn(parseFilters(browseParams.get('filters') ?? ''), directory.item.key))));
   const canLoadFeed = !directoryOpen && !suppressFeed && sourceInfo?.enabled === true && sourceInfo.installed !== false &&
-    feedCapabilities?.feed === true &&
-    (sourceInfo.manifest?.category !== 'shortvideo' || isShortVideoList);
+    feedCapabilities?.feed === true;
 
   const from = applied.get('from') ?? '';
   const to = applied.get('to') ?? '';
@@ -1096,14 +1095,20 @@ export function SourcePage({
   const authorLink = authorView && canLoadFeed ? browseLink : undefined;
   const profile = useAsync(async signal => authorLink ? api.searchAuthors(source, {url: authorLink}, signal) : null,
     [source, authorLink, version]);
+  // Switching to the player keeps all previously fetched pages. The URL still identifies
+  // the current page so opening the clip in a new tab can start at its own cursor.
+  const clipScope = JSON.stringify([source, browseLink, browseFeed, browseFilters, from, to]);
+  const start = useRef({scope: clipScope, cursor: browseCursor});
+  const playingClips = feedManifest.category === 'shortvideo' && !isShortVideoList;
+  if (!playingClips || start.current.scope !== clipScope) start.current = {scope: clipScope, cursor: browseCursor};
   const feed = useSourceFeed(
-    { source, link: authorView ? profile.data?.selected : browseLink, feed: browseFeed, filters: browseFilters, cursor: browseCursor, limit: 24 },
+    { source, link: authorView ? profile.data?.selected : browseLink, feed: browseFeed, filters: browseFilters, cursor: start.current.cursor, limit: 24 },
     canLoadFeed && check.ready && (!authorView || Boolean(profile.data?.selected)), prefs.settings.dataSavingMode !== 'super', prefs.settings.incognito === true, version,
     JSON.stringify([from, to]), work => withinWorkDates(work, from, to),
   );
   const { cursor, sentinelRef, moreError, loadingMore, loadMore } = feed;
 
-  useCardReturn(Boolean(feed.data));
+  useCardReturn(Boolean(feed.data) && !playingClips);
 
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1224,11 +1229,25 @@ export function SourcePage({
     setFilterDrawerOpen(false);
   };
 
+  const clipHref = isShortVideoList ? (work: ApiWork) => {
+    const query = new URLSearchParams(browseParams);
+    query.delete('view');
+    query.set('work', work.workId);
+    const page = feed.data?.cardPages.get(JSON.stringify([work.source, work.workId]));
+    const cursor = page && feed.data?.pageCursors.get(page);
+    if (cursor) query.set('cursor', cursor);
+    else query.delete('cursor');
+    return '/source/' + encodeURIComponent(source) + '?' + query;
+  } : undefined;
+
   if (!suppressFeed && details?.enabled && manifest.category === 'shortvideo' && !isShortVideoList) {
     return (
       <ShortVideoPage
+        key={clipScope}
         source={source}
         manifest={manifest}
+        collection={feed}
+        items={[...sections.flatMap(section => section.items), ...ungrouped].filter(item => !item.blocked)}
         navigate={navigate}
         renderReader={renderEmbeddedReader}
       />
@@ -1503,7 +1522,7 @@ export function SourcePage({
                       tabIndex={-1}
                     >
                       <h2>{section.title}</h2>
-                      <WorkGrid firstAspect={feed.data?.aspect} items={section.items} view="list" navigate={navigate} cacheScope="cards" />
+                      <WorkGrid openHref={clipHref} firstAspect={feed.data?.aspect} items={section.items} view="list" navigate={navigate} cacheScope="cards" />
                     </section>
                   ) : (
                     <ContentShelf
@@ -1511,7 +1530,7 @@ export function SourcePage({
                       local
                       shelf={{ ...section, source, sectionIndex }}
                       navigate={navigate}
-                      renderItem={(work) => <WorkCard coverAspect={feed.data?.aspect} work={work} navigate={navigate} cacheScope="cards" />}
+                      renderItem={(work) => <WorkCard openHref={clipHref?.(work)} coverAspect={feed.data?.aspect} work={work} navigate={navigate} cacheScope="cards" />}
                     />
                   );
                 })}
@@ -1520,7 +1539,7 @@ export function SourcePage({
                     <h2 className={currentTab && !sections.length ? 'sr-only' : undefined}>
                       {pluginText(manifest, currentTab?.label ?? t('内容列表'))}
                     </h2>
-                    <WorkGrid firstAspect={feed.data?.aspect} items={ungrouped} view={effectiveLayout} navigate={navigate} cacheScope="cards" />
+                    <WorkGrid openHref={clipHref} firstAspect={feed.data?.aspect} items={ungrouped} view={effectiveLayout} navigate={navigate} cacheScope="cards" />
                   </>
                 ) : null}
 
