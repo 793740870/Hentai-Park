@@ -11,7 +11,7 @@ Park.register({
   },
   key: 'missav',
   name: 'MissAV',
-  version: '0.0.20', minAppVersion: '0.13.6',
+  version: '0.0.21', minAppVersion: '0.13.6',
   type: 'video',
   category: 'jav',
   color: '#EF4444',
@@ -24,7 +24,7 @@ Park.register({
   idExample: 'bank-250',
   imageHeaders: {Referer: 'https://missav.live/'},
   network: {mode: 'browser', origin: 'https://missav.live', vpnHint: true},
-  media: {mode: 'browser', scope: 'session', origin: 'https://missav.live'},
+  media: {mode: 'native', scope: 'session', origin: 'https://missav.live'},
   settings: [{key: 'quality', type: 'select', label: '默认清晰度', default: '1080', options: [
     {value: '1080', label: '1080P'}, {value: '720', label: '720P'}, {value: '480', label: '480P'},
   ]}],
@@ -241,8 +241,8 @@ Park.register({
       const retry = error.code === 'TIMEOUT' ||
         (error.code === 'NETWORK' && (!reason || ['DNS', 'CONNECTION', 'CONNECT_TIMEOUT', 'RECEIVE_TIMEOUT', 'SEND_TIMEOUT', 'NETWORK'].includes(reason))) ||
         (error.code === 'BLOCKED' && reason === 'FIREWALL_BLOCKED') ||
-        // WebView 也可能把验证页报告为 200，备用站仍走它自己的浏览器验证。
-        (['CLOUDFLARE', 'CONFIRM_REQUIRED'].includes(error.code) && [200, 403, 503].includes(error.status));
+        // Windows 只允许验证并重读首次请求。需要确认或已有验证地址时交回宿主，不能再请求备用站。
+        (error.code === 'CLOUDFLARE' && !error.url && [200, 403, 503].includes(error.status));
       if (!retry) throw error;
     }
     return read(this.BACKUP);
@@ -481,7 +481,7 @@ Park.register({
 
   async videos(id) {
     const {html, origin} = await this.getPage('/cn/' + this.validId(id));
-    const headers = {Origin: origin};
+    const headers = {Origin: origin, Referer: origin + '/'};
     const wanted = Number(this.config.quality) || 1080;
     const master = this.packedMedia(html).map(payload =>
       (payload.match(/https:\/\/[^'"\s;]+\/playlist\.m3u8(?:\?[^'"\s;]*)?/) || [])[0]).find(Boolean);
