@@ -3,7 +3,12 @@ import {PageLoading, RecoveryPage} from './page-ui.js';
 import {restoreAlbum} from './voice-timeline.js';
 import {PreviewGrid,ThumbnailPanel} from './thumbnail-panel.js';
 import {MediaLightboxModal} from './shared/media-lightbox.js';
-import {t} from './i18n.js';
+import {
+  // 关联分组使用插件词典，保留未翻译的原站分组名。
+  pluginText,
+  // 读取通用界面文案和作品属性标签。
+  t,
+} from './i18n.js';
 import {useCallback,useContext,useEffect,useRef,useState,useId,type ReactNode} from 'react';
 import {api,request,type MediaTokenRequest} from './api.js';
 import {useSiteAccount} from './shared/source-account-sheet.js';
@@ -38,6 +43,7 @@ export function WorkFacts({work, expanded = false}: {work: Row; expanded?: boole
     ['rating',t("评分")],
     ['language',t("语言")],
     ['pages',t('页数')],
+    ['characterCount',t('字数')],
     ['likes',t('点赞数')],
     ['views',t('观看次数')],
     ['uploaded',t('上传时间')],
@@ -76,9 +82,11 @@ export function WorkAuthors({work,source,navigate}:{work:Row;source:string;navig
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const current=useRef<AbortController|undefined>(undefined);
  useEffect(()=>{setBusy(false);setError('');return()=>current.current?.abort();},[source,work.workId]);
- if(authors.some(name=>tags.some(tag=>tag.label===name)))return null;
  if(!authors.length && !spec)return null;
  const link=typeof spec?.url==='string'?spec.url:undefined;
+ // 同名标签不指向作者主页，保留精确的作者入口。
+ const hasProfile=link && (work.capabilities as Row|undefined)?.searchAuthors===true;
+ if(!hasProfile && authors.some(name=>tags.some(tag=>tag.label===name)))return null;
  const names=authors.length?authors:[t(link?'浏览作者主页':'浏览作者作品')];
  async function follow(address:string,author:string){
    current.current?.abort();const controller=new AbortController();current.current=controller;
@@ -115,6 +123,8 @@ export function WorkEditions({work,source,navigate}: WorkDetailsProps) {
  </>;
 }
 export function WorkDetails({work,source,workId,navigate,readHref}:WorkDetailsProps){const caps=(work.capabilities??{}) as Record<string,boolean>,base='/api/v1/works/'+[source,workId].map(enc).join('/'),images=useContent<{images:Array<{mediaAuthorization:MediaTokenRequest;thumbnailAuthorization:MediaTokenRequest}>;thumbnails?:import("./thumbnail-panel.js").Thumbnail[]}>(base+'/content');const [image,setImage]=useState<number>();useEffect(()=>{setImage(undefined);},[base]);const magnets=useContent<Page>(caps.metadataMagnets?base+'/magnets':undefined);
+ const manifest=useContext(SourceCatalog).data?.find(record=>record.source===source)?.manifest;
+ const remoteRelated=!!caps.related && work.relatedAvailable!==false;
  const commentContext=typeof work.sourceUrl==='string' && /^https?:\/\//.test(work.sourceUrl) ? {url:work.sourceUrl} : {};
  return <section className="section-block" aria-label={t("完整作品资料")}>
  {images.data?<ThumbnailPanel initialItems={images.data.thumbnails??[]} readHref={readHref} navigate={navigate} source={source} workId={workId} available={caps.thumbnails===true} total={typeof work.thumbnailsTotal==='number'?work.thumbnailsTotal:undefined}/>:null}
@@ -126,8 +136,8 @@ export function WorkDetails({work,source,workId,navigate,readHref}:WorkDetailsPr
    ? <details><summary>{t("系列")}</summary><PublicFacts value={work.series}/></details>
    : <RelatedShelf key={base+'/series'} title={t("系列")} source={source} items={work.series} navigate={navigate}/>}
  {Array.isArray(work.relatedSections) && work.relatedSections.map((section,index) =>
-   <RelatedShelf key={base+"/section/"+index} title={typeof section?.title === "string" && section.title.trim() ? section.title : t("相关作品")} source={source} items={section?.items} navigate={navigate}/>)}
- <RelatedPanel key={base+"/related/"+!!caps.related} source={source} workId={workId} initial={work.related} remote={!!caps.related} navigate={navigate}/>
+   <RelatedShelf key={base+"/section/"+index} title={typeof section?.title === "string" && section.title.trim() ? pluginText(manifest ?? {}, section.title) : t("相关作品")} source={source} items={section?.items} navigate={navigate}/>)}
+ <RelatedPanel key={base+"/related/"+remoteRelated} source={source} workId={workId} initial={work.related} remote={remoteRelated} navigate={navigate}/>
  </section>;
 }
 function PublicFacts({value}:{value:unknown}):ReactNode {if(value===null||value===undefined)return null;if(typeof value==='string')return /^https:\/\//.test(value)?<a href={value} target="_blank" rel="noreferrer">{value}</a>:<span>{value}</span>;if(typeof value!=='object')return <span>{String(value)}</span>;if(Array.isArray(value))return <ul>{value.map((v,i)=><li key={i}><PublicFacts value={v}/></li>)}</ul>;return <dl>{Object.entries(value).map(([key,v])=><div key={key}><dt>{key}</dt><dd><PublicFacts value={v}/></dd></div>)}</dl>;}

@@ -428,6 +428,8 @@ WorkItem의 모든 필드에 더해:
 
 ### 소설: `textChapter`
 
+Web, macOS, Linux, Windows에서는 혼합 소스가 기존 유형을 유지하면서 작품의 `mediaKind: 'novel'` 및 `textChapter`로 소설을 제공할 수 있습니다. 매체 간 작품 ID는 중복되지 않아야 합니다. 선택 항목 `characterCount`는 0 이상의 정수인 글자 수입니다. 작품에서 `interactionAvailable: false`로 원본 사이트 상호작용을, `relatedAvailable: false`로 원격 추천을 끌 수 있습니다. 정적 관련 그룹은 유지됩니다. 피드 또는 검색 필터 선택지에서 `albumAvailable: false`로 앨범을 끌 수 있습니다. 생략하면 소스 기능을 따릅니다. Pixiv는 호스트가 `Park.__native.mixedNovel === true`를 선언한 경우에만 소설 목록, 검색 필터, 링크 및 본문을 제공합니다.
+
 소설 플러그인은 `type: 'novel', category: 'novel'`을 선언하고, `textChapter`를 구현하면 `capabilities.textChapter: true`가 나옵니다. 목록과 상세에는 `mediaKind: 'novel'`과 `language: 'zh'` 또는 `'en'`을 지정합니다. 실제 표지가 없으면 `cover: ''`를 반환하며, 앱은 가짜 이미지를 요청하지 않고 글자 표지를 보여 줍니다.
 
 ```js
@@ -720,6 +722,10 @@ comments(workId, {page = 1, cursor = null, parentId = null, sort = 'default', co
 resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {type: 'external', url}
 searchLink(url, request) // WorkPage
 ```
+
+호스트(Web, macOS, Linux, Windows)가 `Park.__native.authorSearch === true`를 제공할 때만 Pixiv가 `searchAuthors`와 `searchLink`를 등록하고 작가 링크를 활성화합니다. 후보는 `{keyword, page}`, 작가 한 명과 탭은 `{url}`로 조회합니다. 작가는 작품과 구분하고 사이트 ID로 식별합니다. 아바타는 세션 권한을 사용합니다.
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 
 - `WorkItem`, `WorkDetail`, `SubscriptionPost`의 선택적 최상위 필드 `commentsAvailable?: boolean`은 해당 작품의 댓글 활성화 여부를 나타냅니다. 엄격한 불리언 값 `false`이면 댓글 진입 버튼을 숨기며, `true`여도 소스의 `capabilities.comments`가 필요합니다. 생략하거나 불리언이 아니면 알 수 없는 상태로 보고 소스 기능에 따라 표시합니다. 댓글 수 0은 댓글이 비활성화되었다는 뜻이 아닙니다. 읽는 중 원본 게시물의 댓글이 비활성화된 것으로 확인되면 빈 목록으로 감추지 말고 `UNSUPPORTED`를 발생시킵니다.
 - `workId`는 소스의 작품 식별자이며 `context`는 원본 페이지, 회차 또는 순위 정보를 담습니다. 작품과 회차별 댓글을 분리하세요.

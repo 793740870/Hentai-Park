@@ -26,6 +26,16 @@ export function registerContentRoutes(app:FastifyInstance,catalog:SourceCatalog,
      query.aggregate === 'true', s(request)), requestId: request.id};
  });
  app.post('/api/v1/sources/:source/random',async request=>({...await catalog.random(source(request),contentObject(payload(request).filters??{}),options.sessionId(request),s(request)),requestId:request.id}));
+ // 只接收明确提交的昵称、UID 或作者链接，不把查询放进请求路径或聚合联想。
+ app.post('/api/v1/sources/:source/authors', async request => {
+   const body = payload(request);
+   if ((body.url === undefined) === (body.keyword === undefined)) throw contentError('BAD_REQUEST', 400);
+   const input = body.url !== undefined
+     ? {url: contentText(body.url, 4096), page: 1}
+     : {keyword: contentText(body.keyword, 512).trim(), page: page(body.page)};
+   if (input.keyword === '') throw contentError('BAD_REQUEST', 400);
+   return {...await catalog.searchAuthors(source(request), input, options.sessionId(request), s(request)), requestId: request.id};
+ });
  app.post('/api/v1/search/resolve', async request => {
    const body = payload(request);
    const site = body.source === undefined ? undefined : contentText(body.source, 100);

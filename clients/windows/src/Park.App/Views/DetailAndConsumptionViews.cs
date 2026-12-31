@@ -168,6 +168,8 @@ public static class WorkDetailAndReadersViews
                     var titles = new DiscoveryTitles();
                     titles.BindText(title);
                     rightCol.Children.Add(titles.Controls);
+                    if (detail.Item.CharacterCount is long count)
+                        rightCol.Children.Add(new TextBlock { Text = $"{L.Tr("字数")} · {count:N0}", Foreground = c.OnSurfaceVariant });
                     bool hasSubtitle = !string.IsNullOrWhiteSpace(detail.Item.Subtitle) && detail.Item.Subtitle != detail.Item.Title;
                     if (hasSubtitle)
                     {
@@ -282,7 +284,7 @@ public static class WorkDetailAndReadersViews
                         finally { favBtn.IsEnabled = true; }
                     };
                     actionRow.Children.Add(favBtn);
-                    if (srcRec?.Manifest.Capabilities.Interaction == true &&
+                    if (detail.Item.InteractionAvailable && srcRec?.Manifest.Capabilities.Interaction == true &&
                         srcRec.Manifest.RawManifest["capabilities"]?["favorites"]?.GetValue<bool>() == true)
                     {
                         var original = ParkKit.TonalButton(L.Tr("原站收藏"));
@@ -351,7 +353,7 @@ public static class WorkDetailAndReadersViews
 
                     var more = ParkKit.TonalButton(L.Tr("更多"));
                     var menu = new MenuFlyout();
-                    if (srcRec?.Manifest.Capabilities.Interaction == true &&
+                    if (detail.Item.InteractionAvailable && srcRec?.Manifest.Capabilities.Interaction == true &&
                         srcRec.Manifest.RawManifest["capabilities"]?["favorites"]?.GetValue<bool>() != true)
                     {
                         var interaction = new MenuFlyoutItem { Text = L.Tr("原站互动") };
@@ -401,11 +403,13 @@ public static class WorkDetailAndReadersViews
                         hostWindow.OpenSource(source, keyword, filters, returnView: stageHost), tagLabels, TranslateGroup) is { } multiTag)
                         overview.Children.Add(multiTag);
                     var tagList = DetailTagSearch.Groups();
-                    if (detail.Item.Authors.Count > 0 && !detail.TagGroups.SelectMany(group => group.Tags)
-                        .Any(tag => detail.Item.Authors.Contains(tag.Name)))
+                    // 同名标签只检索作品，不能替代插件提供的精确作者主页。
+                    var authorSearch = detail.Item.RawJson["authorSearch"] as System.Text.Json.Nodes.JsonObject;
+                    var hasProfile = srcRec?.Manifest.Capabilities.SearchAuthors == true && authorSearch?["url"] is not null;
+                    if (detail.Item.Authors.Count > 0 && (hasProfile || !detail.TagGroups.SelectMany(group => group.Tags)
+                        .Any(tag => detail.Item.Authors.Contains(tag.Name))))
                     {
                         var authors = DetailTagSearch.AddGroup(tagList, L.Tr("作者"));
-                        var authorSearch = detail.Item.RawJson["authorSearch"] as System.Text.Json.Nodes.JsonObject;
                         foreach (var author in detail.Item.Authors)
                         {
                             var authorButton = DetailTagSearch.Chip(author);
@@ -694,7 +698,7 @@ public static class WorkDetailAndReadersViews
                     }
                     AddRecommendations(L.Tr("同系列"), detail.Series);
                     foreach (var section in detail.RelatedSections)
-                        AddRecommendations(string.IsNullOrWhiteSpace(section.Title) ? L.Tr("相关作品") : section.Title, section.Items);
+                        AddRecommendations(string.IsNullOrWhiteSpace(section.Title) ? L.Tr("相关作品") : L.Tr(section.Title), section.Items);
                     if (detail.HasRelated)
                         outer.Children.Add(WorkDetailSection.Create(detail, srcRec?.Manifest, false, callbacks, ReviewSection, (address, label) => ContentLink(address, label), titles));
                     else AddRecommendations(L.Tr("相关作品"), detail.Related);

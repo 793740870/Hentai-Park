@@ -846,6 +846,8 @@
         danmaku: typeof def.danmaku === 'function',
         resolveContentLink: typeof def.resolveContentLink === 'function',
         searchLink: typeof def.searchLink === 'function',
+        ...(Park.__native?.authorSearch === true && typeof def.searchAuthors === 'function'
+          ? { searchAuthors: true } : {}),
         liveChat: typeof def.liveChat === 'function' && typeof def.liveChatEvent === 'function',
         reverseSearch: typeof def.reverseSearch === 'function',
         interaction: typeof def.interaction === 'function',

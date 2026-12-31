@@ -585,6 +585,46 @@ export class SourceCatalog {
     const requestKey = JSON.stringify(['browse',fingerprint,input.cursor,this.sourceEpochs.get(input.source)]);
     return this.browseRequests.run(requestKey,active=>load(active),signal);
   }
+  /** 作者目录不写作品库。头像只向当前会话发放授权，主页和分类只允许本站 HTTPS 链接。 */
+  async searchAuthors(source: string, input: {keyword?: string; url?: string; page: number}, sessionId: string, signal?: AbortSignal) {
+    const manifest = this.manifest(source);
+    const siteUrl = (value: unknown) => {
+      const url = new URL(contentUrl(value));
+      if (!manifest.domains.some(d => url.hostname === d || url.hostname.endsWith('.' + d))) {
+        throw fail('BLOCKED', 403);
+      }
+      return url.href;
+    };
+    if (input.url) siteUrl(input.url);
+    const result = object(await this.invoke(source, 'searchAuthors', input, signal));
+    if (!Array.isArray(result.items) || result.items.length > 100 || typeof result.hasNext !== 'boolean') {
+      throw fail('PARSE', 502);
+    }
+    const items = result.items.map(raw => {
+      const author = object(raw);
+      const id = contentText(author.id, 128);
+      const avatar = author.avatar ? contentUrl(author.avatar) : undefined;
+      return {
+        id, name: contentText(author.name, 512), url: siteUrl(author.url),
+        ...(avatar ? {coverAuthorization: this.coverAuthorization(source, 'author:' + id, avatar, sessionId)} : {}),
+      };
+    });
+    if (!input.url) {
+      const total = typeof result.total === 'number' && Number.isSafeInteger(result.total) && result.total >= 0
+        ? result.total : undefined;
+      return {items, hasNext: result.hasNext, total};
+    }
+    if (items.length !== 1 || !Array.isArray(result.tabs) || !result.tabs.length || result.tabs.length > 32) {
+      throw fail('PARSE', 502);
+    }
+    const tabs = result.tabs.map(raw => {
+      const tab = object(raw);
+      return {label: contentText(tab.label, 128), url: siteUrl(tab.url)};
+    });
+    const selected = siteUrl(result.selected);
+    if (!tabs.some(tab => tab.url === selected)) throw fail('PARSE', 502);
+    return {items, tabs, selected, hasNext: false};
+  }
   private rankingBoard(source:string,board:string){const manifest=this.manifest(source);const declaration=manifest.rankings?.find(value=>value.key===board);if(!manifest.capabilities?.rankings||!declaration)throw fail('UNSUPPORTED',422);return {manifest,declaration};}
   async rankingOptions(source:string,board:string,signal?:AbortSignal){const {declaration}=this.rankingBoard(source,board);const declared=Array.isArray(declaration.options)?declaration.options:[];const raw=declared.some(o=>object(o).dynamic===true)?await this.invoke(source,'rankings',{board,queryOptions:true},signal):declared;if(!Array.isArray(raw)||raw.length>128)throw fail('PARSE');return {items:raw.flatMap(value=>{const item=object(value);const key=text(item.key,'key',128),label=text(item.label,'label',256);const optType=typeof item.type==='string'?item.type:'select';if(optType!=='select'&&optType!=='multi')return [];if(!Array.isArray(item.values)||item.values.length>500)throw fail('PARSE');const values=item.values.map(v=>{const option=object(v);if(typeof option.value!=='string'&&typeof option.value!=='number')throw fail('PARSE');return {value:option.value,label:text(option.label,'label',256)};});return [{key,label,type:optType,default:item.default,values}];})};}
   async rankings(input:{source:string;board:string;options?:Record<string,unknown>;cursor?:string;limit:number},signal?:AbortSignal){const {manifest,declaration}=this.rankingBoard(input.source,input.board);const fingerprint=createHash('sha256').update(JSON.stringify(['rankings',input.source,manifest.version,this.registered(input.source).packagePath,input.board,input.options,input.limit])).digest('hex');const timeout=AbortSignal.timeout(20000);const active=signal?AbortSignal.any([signal,timeout]):timeout;

@@ -430,6 +430,8 @@ async resolveGameResource(workId, resourceId, channelId) {}
 
 ### الروايات: `textChapter`
 
+في Web وmacOS وLinux وWindows يمكن للمصدر المختلط الاحتفاظ بنوعه وتقديم الروايات عبر `mediaKind: 'novel'` و `textChapter`. يجب ألا تتكرر معرّفات الأعمال بين أنواع الوسائط. الحقل الاختياري `characterCount` عدد صحيح غير سالب يمثل عدد الأحرف. يعطّل `interactionAvailable: false` التفاعل مع الموقع ويعطّل `relatedAvailable: false` التوصيات البعيدة مع إبقاء المجموعات الثابتة. يمكن تعطيل الألبوم في قسم أو خيار بحث باستخدام `albumAvailable: false`. عند غياب هذه الحقول تُعتمد إمكانات المصدر. يتيح Pixiv قوائم الروايات ومرشحات البحث والروابط وقراءة النصوص فقط عندما يعلن المضيف `Park.__native.mixedNovel === true`.
+
 تعلن إضافات الروايات `type: 'novel', category: 'novel'`، وتنفيذ `textChapter` يُخرج `capabilities.textChapter: true`. تحدد القوائم والتفاصيل `mediaKind: 'novel'` و`language: 'zh'` أو `'en'`. بلا غلاف حقيقي أعد `cover: ''` فيعرض التطبيق غلافًا نصيًا بدل طلب صورة وهمية.
 
 ```js
@@ -724,6 +726,10 @@ comments(workId, {page = 1, cursor = null, parentId = null, sort = 'default', co
 resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {type: 'external', url}
 searchLink(url, request) // WorkPage
 ```
+
+يسجّل Pixiv الدالتين `searchAuthors` و`searchLink` ويفعّل روابط المؤلفين فقط عندما يوفّر المضيف (Web أو macOS أو Linux أو Windows) القيمة `Park.__native.authorSearch === true`. استخدم `{keyword, page}` للبحث أو `{url}` للحصول على مؤلف واحد وتبويباته. تُفصل بيانات المؤلفين عن الأعمال ويُميّز بينهم بمعرّف الموقع. تخضع صورهم لتفويض الجلسة.
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 
 - يشير الحقل الاختياري على المستوى الأعلى `commentsAvailable?: boolean` في `WorkItem` و`WorkDetail` و`SubscriptionPost` إلى إتاحة التعليقات للعمل. تُخفي القيمة المنطقية الصريحة `false` مدخل التعليقات؛ وتظل `true` مشروطة بدعم المصدر لـ `capabilities.comments`. يعني غياب القيمة أو كونها غير منطقية أن الحالة غير معروفة، فتُحدَّد الإتاحة وفق قدرة المصدر. لا يعني العدد 0 تعطيل التعليقات. إذا تبيّن أثناء القراءة أن المنشور الأصلي عطّل التعليقات، فأصدر `UNSUPPORTED` بدل إخفاء الحالة بقائمة فارغة.
 - يحدد `workId` العمل داخل المصدر، ويحمل `context` الصفحة الأصلية أو الحلقة أو قائمة الترتيب. افصل التعليقات حسب العمل والحلقة.

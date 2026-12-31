@@ -108,6 +108,9 @@ export type WorkReaderMode = { mode: ComicReaderMode | null; version: number };
 export type ApiWork = {
   source: string;
   workId: string;
+  characterCount?: number;
+  interactionAvailable?: boolean;
+  relatedAvailable?: boolean;
   blocked?: boolean;
   previewOnly?: boolean;
   previewBlocked?: boolean;
@@ -356,6 +359,7 @@ export type DomainEvent = Omit<Partial<ModelDomainEvent<Record<string, unknown>>
   eventType: EventType | 'sync.required' | 'download.telemetry';
 };
 export type HistoryEntry = {
+  interactionAvailable?: boolean;
   nodeType?: VoiceNodeType | null;
   source: string;
   workId: string;
@@ -388,6 +392,16 @@ async function historySnapshot(rows: HistoryEntry[]) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return { expectedDigest: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('') };
 }
+
+/** 作者候选与作品使用不同身份，只有读取主页时才返回栏目和当前栏目链接。 */
+export type SourceAuthor = {id: string; name: string; url: string; coverAuthorization?: MediaTokenRequest};
+export type AuthorPage = {
+  items: SourceAuthor[];
+  total?: number;
+  hasNext: boolean;
+  tabs?: Array<{label: string; url: string}>;
+  selected?: string;
+};
 
 export type RankingItem = {
   source: string;
@@ -854,6 +868,10 @@ export const api = {
         : '/api/v1/suggestions' + query({ keyword, sources: selection.sources, category: selection.category }),
       { signal },
     ),
+  searchAuthors: (source: string, input: {keyword: string; page: number} | {url: string}, signal: AbortSignal) =>
+    request<AuthorPage>('/api/v1/sources/' + enc(source) + '/authors', {
+      method: 'POST', body: JSON.stringify(input), signal,
+    }),
   resolveSearch: (input: string, source?: string, signal?: AbortSignal, automatic?: SuggestionSelection) =>
     request<{ items: Array<{ source: string; type: string; workId?: string; href?: string; url?: string }> }>(
       '/api/v1/search/resolve',

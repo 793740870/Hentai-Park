@@ -123,6 +123,7 @@ public struct InstalledSite: Identifiable, Sendable {
   public let entryFeed: Feed?
   public let search: Bool?
   public let searchSuggestions: Bool
+  public let searchAuthors: Bool
   public let searchEnabled: Bool
   let workIDPattern: String?
   public let detail: Bool
@@ -176,6 +177,7 @@ public struct InstalledSite: Identifiable, Sendable {
     searchEnabled = site["enabled"] as? Bool != false
     workIDPattern = site["idPattern"] as? String
     searchSuggestions = site["searchSuggestions"] as? Bool == true
+    searchAuthors = site["searchAuthors"] as? Bool == true
     detail = site["detail"] as? Bool == true
     comments = site["comments"] as? Bool == true
     related = site["related"] as? Bool == true
@@ -359,6 +361,26 @@ public struct AuthorSearch: Decodable, Sendable {
   public let url: String?
 }
 
+#if os(macOS)
+/// 候选与主页共用作者卡片，作者 ID 与作品 ID 各自独立。
+public struct SiteAuthorPage: Decodable, Sendable {
+  public struct Author: Decodable, Identifiable, Sendable {
+    public let id, name: String
+    public let url: URL
+    public let avatar: String?
+  }
+  public struct Tab: Decodable, Sendable {
+    public let label: String
+    public let url: URL
+  }
+  public let items: [Author]
+  public let hasNext: Bool
+  public let total: Int?
+  public let tabs: [Tab]?
+  public let selected: URL?
+}
+#endif
+
 public enum SiteLinkTarget: Sendable {
   case work(InstalledSite, String)
   case search(InstalledSite, URL)
@@ -453,6 +475,9 @@ public struct SiteWork: Decodable, Identifiable, Sendable {
   public let badgeColor: String?
   public let language: String?
   public let mediaKind: String?
+  public let interactionAvailable, relatedAvailable: Bool?
+  private let rawCharacterCount: FlexibleIntValue?
+  public var characterCount: Int? { rawCharacterCount?.value.flatMap { $0 >= 0 ? $0 : nil } }
   public let coverBlurred: Bool?
   public let previewOnly: Bool?
   public let locked: Bool?
@@ -520,6 +545,8 @@ public struct SiteWork: Decodable, Identifiable, Sendable {
     case rawCoverAspect = "coverAspect"
     case rawDuration = "duration"
     case rawPageCount = "pages"
+    case rawCharacterCount = "characterCount"
+    case interactionAvailable, relatedAvailable
     case rawRating = "rating"
     case rawViews = "views"
     case badge, badgeColor, language, mediaKind, coverBlurred, previewOnly, locked
@@ -658,7 +685,9 @@ extension ProgressSession {
         let siteMedia = manifest["type"] as? String, let domain = manifest["category"] as? String,
         let capabilities = manifest["capabilities"] as? [String: Any]
       else { throw SiteReadError.malformed }
-      let media = item.subscriptionPost ? "article" : siteMedia
+      // 混合站点的单篇小说使用正文阅读器，订阅帖子仍按文章打开。
+      let workMedia = item.mediaKind == "novel" ? "novel" : siteMedia
+      let media = item.subscriptionPost ? "article" : workMedia
       let readable =
         (media == "novel" && capabilities["textChapter"] as? Bool == true)
         || (media == "comic" && capabilities["chapter"] as? Bool == true)
@@ -685,6 +714,7 @@ extension ProgressSession {
           ?? [:]
         summary["id"] = item.id
         summary["title"] = item.title
+        if let allowed = item.interactionAvailable { summary["interactionAvailable"] = allowed }
         if summary["mediaKind"] == nil { summary["mediaKind"] = media }
         if summary["contentDomain"] == nil { summary["contentDomain"] = domain }
         let json = String(
@@ -981,15 +1011,45 @@ extension ProgressSession {
     }
   }
 
+  #if os(macOS)
+  /// 关键词查询候选，已识别的主页地址查询分类。继续由站点服务处理会话与确认。
+  public func siteAuthors(_ library: SourceLibrary, site: InstalledSite, keyword: String,
+    profile: URL?, page: Int, confirmation: ManualRead?) async throws -> SiteAuthorPage {
+    guard site.searchAuthors else { throw SourceFailure.Unsupported }
+    let input: [String: Any]
+    if let profile { input = ["url": profile.absoluteString] }
+    else { input = ["keyword": keyword, "page": page] }
+    let data = try JSONSerialization.data(withJSONObject: [input])
+    let raw = try await siteRead(library, site: site.key, method: .searchAuthors,
+      arguments: String(decoding: data, as: UTF8.self), confirmation: confirmation)
+    let result = try JSONDecoder().decode(SiteAuthorPage.self, from: Data(raw.utf8))
+    func validAddress(_ url: URL) -> Bool {
+      url.scheme == "https" && url.host != nil && (url.port ?? 443) == 443 &&
+        url.user == nil && url.password == nil
+    }
+    guard result.items.count <= 100, result.items.allSatisfy({
+      !$0.id.isEmpty && !$0.name.isEmpty && validAddress($0.url)
+    }) else { throw SiteReadError.malformed }
+    if let profile {
+      guard result.items.count == 1, let tabs = result.tabs, (1...32).contains(tabs.count),
+            let selected = result.selected, tabs.contains(where: { $0.url == selected }),
+            Set(tabs.map(\.url)).count == tabs.count,
+            tabs.allSatisfy({ validAddress($0.url) && $0.url.host == profile.host && !$0.label.isEmpty })
+      else { throw SiteReadError.malformed }
+    }
+    return result
+  }
+  #endif
+
   public func contentLink(_ library: SourceLibrary, source: InstalledSite, address: String,
-    confirmation: ManualRead? = nil) async throws -> SiteLinkTarget {
+    confirmation: ManualRead? = nil, currentSiteOnly: Bool = false) async throws -> SiteLinkTarget {
     func webURL(_ value: String) -> URL? {
       guard let url = URL(string: value), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
             url.host != nil, url.user == nil, url.password == nil else { return nil }
       return url
     }
     guard let url = webURL(address) else { throw SiteReadError.malformed }
-    let sites = try await installedSites(library)
+    let sites = currentSiteOnly ? [] : try await installedSites(library)
     let root = directory
     for site in [source] + sites.filter({ $0.key != source.key }) {
       let data = try await run { _, request in
@@ -1009,21 +1069,27 @@ extension ProgressSession {
       if capabilities?["resolveContentLink"] as? Bool == true {
         let args = String(decoding: try JSONEncoder().encode([address]), as: UTF8.self)
         let data = try await siteRead(library, site: site.key, method: .resolveContentLink, arguments: args, confirmation: confirmation)
-        guard let row = try JSONSerialization.jsonObject(with: Data(data.utf8), options: .fragmentsAllowed) as? [String: Any] else { continue }
-        switch row["type"] as? String {
-        case "work":
-          if let id = row["id"] as? String, !id.isEmpty, id.utf8.count <= 8192 { return .work(site, id) }
-        case "search", "external":
-          if let value = row["url"] as? String, let result = webURL(value), owns(result) {
-            if row["type"] as? String == "external" { return .external(result) }
-            if capabilities?["searchLink"] as? Bool == true {
-              if row["authorPlaylist"] as? Bool == true, site.nativeVideo { return .authorPlaylist(site, result) }
-              return .search(site, result)
+        let result = try JSONSerialization.jsonObject(with: Data(data.utf8), options: .fragmentsAllowed)
+        if let row = result as? [String: Any] {
+          switch row["type"] as? String {
+          case "work":
+            if let id = row["id"] as? String, !id.isEmpty, id.utf8.count <= 8192 { return .work(site, id) }
+          case "search", "external":
+            if let value = row["url"] as? String, let result = webURL(value), owns(result) {
+              if row["type"] as? String == "external" { return .external(result) }
+              if capabilities?["searchLink"] as? Bool == true {
+                if row["authorPlaylist"] as? Bool == true, site.nativeVideo { return .authorPlaylist(site, result) }
+                return .search(site, result)
+              }
             }
+          default: break
           }
-        default: break
+          continue
         }
-      } else if site.detail {
+        // 插件返回 null 时仍可用同站静态规则识别画作。
+        guard result is NSNull else { throw SiteReadError.malformed }
+      }
+      if site.detail {
         for pattern in manifest["linkPatterns"] as? [String] ?? [] {
           guard let regex = try? NSRegularExpression(pattern: pattern),
                 let hit = regex.firstMatch(in: address, range: NSRange(address.startIndex..., in: address)),

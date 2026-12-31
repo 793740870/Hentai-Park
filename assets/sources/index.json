@@ -666,11 +666,11 @@
     {
       "key": "pixiv",
       "name": "Pixiv",
-      "version": "0.0.16",
+      "version": "0.0.19",
       "type": "comic",
       "category": "other",
       "file": "pixiv.js",
-      "description": "插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读",
+      "description": "插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读",
       "minAppVersion": "0.9.2"
     },
     {

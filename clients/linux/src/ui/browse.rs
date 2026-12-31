@@ -2,6 +2,8 @@ use super::*;
 use park_ffi::{BrowseMethod, DownloadBook, OfflineChapter};
 use std::{cell::Cell, collections::VecDeque};
 
+// 作者候选和主页交给独立面板，作者的作品仍使用当前目录和分页器。
+mod authors;
 mod comments;
 mod community;
 pub(super) mod covers;
@@ -20,9 +22,16 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
             .or_else(|| m["feeds"][0]["key"].as_str())
             .unwrap_or("")
             .to_string();
-        let list = Catalog::new(s.clone(), p.clone(), Rc::new(m), feed, false);
+        // 作者和作品的输入互斥显示。单独容纳作品区，切换时不销毁已加载的目录。
+        let author_mode = authors::enabled(&m);
+        let mut works = p.clone();
+        if author_mode {
+            works.body = column(14);
+        }
+        let list = Catalog::new(s.clone(), works, Rc::new(m), feed, false);
         let search = gtk::SearchEntry::new();
         let toolbar = row(8);
+        let work_tools = if author_mode { row(8) } else { toolbar.clone() };
         let can_search = list.manifest["capabilities"]["search"] == true;
         let target = Rc::downgrade(&list);
         let search_works = button(&s.tr("搜索作品"), move || {
@@ -32,7 +41,7 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
         });
         let feeds = rows(&list.manifest["feeds"]);
         if feeds.len() > 1 {
-            let labels: Vec<_> = feeds.iter().map(|f| s.tr(&string(f, "label"))).collect();
+            let labels: Vec<_> = feeds.iter().map(|f| list.option_label(&string(f, "label"))).collect();
             let choices =
                 gtk::DropDown::from_strings(&labels.iter().map(String::as_str).collect::<Vec<_>>());
             choices.set_enable_search(feeds.len() > 8);
@@ -55,7 +64,7 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
                     c.enter_feed();
                 }
             });
-            toolbar.append(&choices);
+            work_tools.append(&choices);
         }
         p.body.append(&toolbar);
         if can_search {
@@ -63,8 +72,8 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
             search.set_visible(!directory);
             search_works.set_visible(directory);
             bind_site_search(&list, &search);
-            toolbar.append(&search);
-            toolbar.append(&search_works);
+            work_tools.append(&search);
+            work_tools.append(&search_works);
         } else {
             bind_directory_focus(&list, &p);
         }
@@ -97,6 +106,9 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
         more.set_halign(gtk::Align::End);
         toolbar.append(&more);
         list.mount();
+        if author_mode {
+            authors::bind_search(&list, &p, &toolbar, &work_tools);
+        }
         if !list.feed.borrow().is_empty() {
             list.enter_feed();
         }
@@ -107,19 +119,51 @@ fn bind_site_search(list: &Rc<Catalog>, search: &gtk::SearchEntry) {
     search.set_hexpand(true);
     search.set_placeholder_text(Some(&list.shell.tr("在此站点搜索")));
     let c = list.clone();
+    let pending = Scope::default();
+    let request = pending.clone();
     search.connect_activate(move |v| {
         let next = v.text().trim().to_string();
-        if next == *c.query.borrow() {
-            if !next.is_empty() {
-                c.reload();
-            }
+        request.cancel();
+        // 仅在提交时交给当前站点解析所属域名的链接，不把地址转发至其他源。
+        if !c.can_resolve_link(&next) {
+            c.submit_keyword(next);
             return;
         }
-        *c.query.borrow_mut() = next;
-        c.enter_feed();
+        let catalog = c.clone();
+        let field = v.downgrade();
+        read_scoped(
+            c.shell.clone(),
+            request.clone(),
+            string(&c.manifest, "key"),
+            BrowseMethod::ResolveContentLink,
+            json!([next]),
+            true,
+            move |result| {
+                if !field.upgrade().is_some_and(|entry| entry.is_mapped()) {
+                    return;
+                }
+                match result {
+                    Ok(target) if target["type"] == "work" => {
+                        let id = string(&target, "id");
+                        if id.is_empty() || id.len() > 8192 {
+                            catalog.shell.toast(&catalog.shell.tr("站点返回了无效结果"));
+                            return;
+                        }
+                        let item = json!({"id":id,"title":catalog.shell.tr("作品详情")});
+                        detail(catalog.shell.clone(), catalog.manifest.clone(), item);
+                    }
+                    Ok(target) if target["type"] == "search" && authors::enabled(&catalog.manifest) => {
+                        authors::open(catalog.shell.clone(), catalog.manifest.clone(), string(&target, "url"));
+                    }
+                    Ok(_) => catalog.submit_keyword(next),
+                    Err(message) => catalog.shell.toast(&catalog.shell.tr(message)),
+                }
+            },
+        );
     });
     let c = list.clone();
     search.connect_changed(move |v| {
+        pending.cancel();
         if v.text().trim().is_empty() && !c.query.borrow().is_empty() {
             c.query.borrow_mut().clear();
             c.enter_feed();
@@ -173,7 +217,12 @@ fn open_site_search(c: &Rc<Catalog>) {
         String::new(),
         false,
     );
-    list.list_layout.set(c.list_layout.get());
+    list.layout_override.set(c.layout_override.get());
+    list.set_layout(
+        c.layout_override
+            .get()
+            .unwrap_or_else(|| list_layout(&c.manifest)),
+    );
     page.body.append(&search);
     bind_site_search(&list, &search);
     list.mount();
@@ -356,10 +405,14 @@ struct LocalFilters {
 
 struct Catalog {
     list_layout: Cell<bool>,
+    layout_override: Cell<Option<bool>>,
+    layout_button: gtk::Button,
     filters: RefCell<LocalFilters>,
     controls: gtk::Box,
     filter_button: gtk::Button,
     directory_button: gtk::Button,
+    album_button: glib::WeakRef<gtk::Button>,
+    option_copy: park_domain::LocalizedCopy,
     lookup: glib::WeakRef<gtk::SearchEntry>,
     context: gtk::Label,
     empty_hint: gtk::Box,
@@ -376,6 +429,8 @@ struct Catalog {
     shell: Rc<Shell>,
     page: Page,
     manifest: Rc<Value>,
+    // 有值时由插件的作者栏目地址决定请求，不叠加站内搜索或推荐筛选。
+    author_link: RefCell<Option<String>>,
     feed: RefCell<String>,
     query: RefCell<String>,
     options: RefCell<Value>,
@@ -396,15 +451,20 @@ impl Catalog {
         explicit_search: bool,
     ) -> Rc<Self> {
         Rc::new(Self {
+            option_copy: park_domain::LocalizedCopy::new(&shell.app.locale(), m["i18n"].clone()),
             shell,
             page,
             list_layout: Cell::new(list_layout(&m)),
+            layout_override: Cell::new(None),
+            layout_button: gtk::Button::new(),
             manifest: m,
+            author_link: RefCell::default(),
             feed: RefCell::new(feed),
             filters: Default::default(),
             controls: row(6),
             filter_button: gtk::Button::new(),
             directory_button: gtk::Button::new(),
+            album_button: glib::WeakRef::new(),
             lookup: glib::WeakRef::new(),
             context: dim_label(""),
             empty_hint: column(6),
@@ -431,6 +491,25 @@ impl Catalog {
 
     fn searching(&self) -> bool {
         self.explicit_search || !self.query.borrow().is_empty()
+    }
+
+    // 静态筛选词优先采用插件翻译，动态内容保留原文。
+    fn option_label(&self, key: &str) -> String {
+        self.option_copy.text(key, &Default::default())
+    }
+
+    fn submit_keyword(self: &Rc<Self>, next: String) {
+        if next != *self.query.borrow() {
+            *self.query.borrow_mut() = next;
+            self.enter_feed();
+        } else if !next.is_empty() {
+            self.reload();
+        }
+    }
+
+    fn can_resolve_link(&self, input: &str) -> bool {
+        self.manifest["capabilities"]["resolveContentLink"] == true
+            && authors::data::site_url(&self.manifest, input)
     }
 
     fn channel(&self) -> &Value {
@@ -460,6 +539,15 @@ impl Catalog {
         }
         let f = self.filters.borrow();
         let remote = self.options.borrow();
+        if let Some(album) = self.album_button.upgrade() {
+            let disabled = self.fields().iter().any(|field| {
+                let value = remote.get(string(field, "key")).unwrap_or(&field["default"]);
+                rows(&field["values"]).iter().any(|choice| {
+                    choice["albumAvailable"] == false && choice["value"] == *value
+                })
+            });
+            album.set_visible(self.channel()["albumAvailable"] != false && !disabled);
+        }
         let count = usize::from(f.show_blocked)
             + usize::from(f.hide_previews)
             + usize::from(!f.form.is_empty())
@@ -536,6 +624,21 @@ impl Catalog {
         }
     }
 
+    fn set_layout(&self, list: bool) {
+        self.list_layout.set(list);
+        self.layout_button.set_icon_name(if list {
+            "view-grid-symbolic"
+        } else {
+            "view-list-symbolic"
+        });
+        self.layout_button
+            .set_tooltip_text(Some(&self.shell.tr(if list {
+                "切换为网格"
+            } else {
+                "切换为列表"
+            })));
+    }
+
     fn append_matches(self: &Rc<Self>, mut items: Vec<Value>, continuation: Option<Value>) -> bool {
         let c = self;
         let source = string(&c.manifest, "key");
@@ -568,6 +671,11 @@ impl Catalog {
         });
         if items.is_empty() {
             return false;
+        }
+        if c.layout_override.get().is_none() && c.grid.borrow().is_none() {
+            c.set_layout(
+                list_layout(&c.manifest) || items.iter().all(|item| item["mediaKind"] == "novel"),
+            );
         }
         let list = c.list_layout.get();
         let (w, h) = c
@@ -640,22 +748,10 @@ impl Catalog {
             }
         });
         bar.append(&self.directory_button);
-        let toggle = gtk::Button::new();
-        let update = |button: &gtk::Button, shell: &Shell, list: bool| {
-            button.set_icon_name(if list {
-                "view-grid-symbolic"
-            } else {
-                "view-list-symbolic"
-            });
-            button.set_tooltip_text(Some(&shell.tr(if list {
-                "切换为网格"
-            } else {
-                "切换为列表"
-            })));
-        };
-        update(&toggle, &self.shell, self.list_layout.get());
+        let toggle = &self.layout_button;
+        self.set_layout(self.list_layout.get());
         let owner = Rc::downgrade(self);
-        toggle.connect_clicked(move |b| {
+        toggle.connect_clicked(move |_| {
             let Some(c) = owner.upgrade() else { return };
             let anchor = c.grid.borrow().as_ref().and_then(|grid| {
                 let mut child = grid.first_child();
@@ -671,8 +767,9 @@ impl Catalog {
                 }
                 None
             });
-            c.list_layout.set(!c.list_layout.get());
-            update(b, &c.shell, c.list_layout.get());
+            let list = !c.list_layout.get();
+            c.layout_override.set(Some(list));
+            c.set_layout(list);
             if c.loaded.borrow().is_empty() {
                 return;
             }
@@ -697,7 +794,7 @@ impl Catalog {
                 }
             }
         });
-        bar.append(&toggle);
+        bar.append(toggle);
         let popup = gtk::Popover::new();
         let jump = gtk::MenuButton::builder()
             .label(self.shell.tr("跳转指定页"))
@@ -810,6 +907,7 @@ impl Catalog {
         if self.shell.app.data_saving()
             || !self.shell.window.is_active()
             || !self.page.scroll.is_mapped()
+            || !self.page.body.is_mapped()
             || self.jump.get().is_some()
             || self.loading_page.get().is_some()
             || *self.filters.borrow() != LocalFilters::default()
@@ -829,7 +927,7 @@ impl Catalog {
     fn reload(self: &Rc<Self>) {
         self.jump.set(None);
         *self.cursors.borrow_mut() = vec![Value::Null];
-        if self.displayed.borrow().is_null() {
+        if self.author_link.borrow().is_none() && self.displayed.borrow().is_null() {
             filters::load_restored(self.clone());
         } else {
             self.load(0);
@@ -883,7 +981,12 @@ impl Catalog {
         } else {
             self.cursors.borrow()[index].clone()
         };
-        let (method, args) = if query.is_empty() && !self.explicit_search {
+        let (method, args) = if let Some(url) = self.author_link.borrow().as_deref() {
+            (
+                BrowseMethod::SearchLink,
+                json!([url, {"page":index+1,"cursor":cursor}]),
+            )
+        } else if query.is_empty() && !self.explicit_search {
             (
                 BrowseMethod::Feed,
                 json!([*self.feed.borrow(),{"page":index+1,"cursor":cursor,"options":*self.options.borrow(),"common":*self.common.borrow()}]),
@@ -902,10 +1005,10 @@ impl Catalog {
             clear(&self.out);
         }
         let next_args = args.clone();
-        let short_method = if matches!(method, BrowseMethod::Feed) {
-            "feed"
-        } else {
-            "search"
+        let short_method = match method {
+            BrowseMethod::Feed => "feed",
+            BrowseMethod::SearchLink => "searchLink",
+            _ => "search",
         };
         read(
             self.shell.clone(),
@@ -1684,6 +1787,9 @@ fn render_detail(
         text.set_selectable(true);
         info.append(&text);
     }
+    if let Some(count) = item["characterCount"].as_u64() {
+        info.append(&dim_label(&format!("{} · {count}", shell.tr("字数"))));
+    }
     info.append(&dim_label(&string(&m, "name")));
     if item["previewOnly"] == true || item["locked"] == true {
         info.append(&dim_label(&shell.tr("公开预览，完整内容请到原站查看")));
@@ -1786,7 +1892,7 @@ fn render_detail(
                 let label = s.tr(if blocked { "取消屏蔽" } else { "屏蔽作者" });
                 let toggle = gtk::Button::with_label(&format!("{label} · {name}"));
                 let update = refresh.clone();
-                toggle.connect_clicked(move |b| {
+                toggle.connect_clicked(move |_| {
                     s.toggle_author_block(src.clone(), name.clone(), &id, b, update.clone());
                 });
                 management.append(&toggle);
@@ -1832,8 +1938,13 @@ fn render_detail(
                     author_lists::collect(s.clone(), source.clone(), url.clone(), name.clone())
                 }));
             }
+            let manifest = m.clone();
             let chip = button(author, move || {
-                open_site(s.clone(), p.clone(), source.clone(), url.clone())
+                if authors::enabled(&manifest) {
+                    authors::open(s.clone(), manifest.clone(), url.clone());
+                } else {
+                    open_site(s.clone(), p.clone(), source.clone(), url.clone());
+                }
             });
             chip.add_css_class("park-action-tag");
             wrap_chip(&chip);

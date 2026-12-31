@@ -428,6 +428,8 @@ WorkItem 的全部欄位，再加：
 
 ### 小說：`textChapter`
 
+Web、macOS、Linux 和 Windows 混合站點可保留外掛的原有類型，透過作品的 `mediaKind: 'novel'` 和 `textChapter` 提供小說。不同媒體的作品 ID 不得衝突。`characterCount` 是選填的非負整數字數。作品可用 `interactionAvailable: false` 和 `relatedAvailable: false` 分別關閉原站互動及遠端推薦，保留靜態關聯分組。分區或搜尋篩選值可用 `albumAvailable: false` 關閉相簿。省略時沿用站點能力。 Pixiv 僅在宿主宣告 `Park.__native.mixedNovel === true` 時開放小說欄目、搜尋篩選、連結和正文。
+
 小說外掛宣告 `type: 'novel', category: 'novel'`，實現 `textChapter` 後執行時匯出 `capabilities.textChapter: true`。列表和詳情填寫 `mediaKind: 'novel'` 和 `language: 'zh'` 或 `'en'`。沒有真實封面時返回 `cover: ''`，應用顯示文字封面，不請求虛構圖片。
 
 ```js
@@ -720,6 +722,10 @@ comments(workId, {page = 1, cursor = null, parentId = null, sort = 'default', co
 resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {type: 'external', url}
 searchLink(url, request) // WorkPage
 ```
+
+只有宿主（Web、macOS、Linux、Windows）提供 `Park.__native.authorSearch === true` 時，Pixiv 才會註冊 `searchAuthors` 和 `searchLink` 並擴充作者連結。用 `{keyword, page}` 搜尋候選，或用 `{url}` 讀取單一作者與分類。作者獨立於作品，按站內 ID 區分，頭像使用工作階段授權。
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 
 - `WorkItem`、`WorkDetail` 和 `SubscriptionPost` 的頂層欄位 `commentsAvailable?: boolean` 表示該作品是否開放留言。嚴格布林值 `false` 隱藏留言入口；`true` 仍要求來源支援 `capabilities.comments`；省略或非布林值表示未知，依來源能力顯示。留言數為 0 不代表關閉留言。讀取時若發現原貼文已關閉留言，拋出 `UNSUPPORTED`，不得以空清單掩蓋。
 - `workId` 使用來源的作品識別；`context` 攜帶原頁面、分集或排行榜脈絡。分集留言須依作品與集數隔離，不得混入其他集。

@@ -1,4 +1,13 @@
 {
+  "作品": "Works",
+  "浏览作者主页": "Browse the author's homepage",
+  "作者昵称、UID 或主页链接": "Author nickname, UID or profile link",
+  "无法识别作者主页链接": "Unrecognized author profile link",
+  "昵称搜索需要登录，仍可输入 UID 或主页链接。": "Sign in to search by nickname. You can still use a UID or profile link.",
+  "没有找到匹配的作者": "No matching authors",
+  "字数": "Character count",
+  "上一篇": "Previous story",
+  "下一篇": "Next story",
   "加入本地收藏": "Add to local favorites",
   "取消本地收藏": "Remove from local favorites",
   "已在本地收藏": "In local favorites",

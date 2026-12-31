@@ -439,6 +439,8 @@ Devuelve `[{ quality: 1080, label: '1080P', url, headers?, format?, preferred?, 
 
 ### Novelas: `textChapter`
 
+En Web, macOS, Linux y Windows, las fuentes mixtas pueden conservar su tipo y ofrecer novelas con `mediaKind: 'novel'` y `textChapter`. Los ID deben ser únicos entre medios. El campo opcional `characterCount` indica el número de caracteres como entero no negativo. Una obra puede desactivar las interacciones con `interactionAvailable: false` y las recomendaciones remotas con `relatedAvailable: false` sin perder los grupos estáticos. Una sección u opción de búsqueda puede desactivar el álbum con `albumAvailable: false`. Si se omiten estos campos se usan las capacidades de la fuente. Pixiv solo habilita las listas, los filtros, los enlaces y la lectura de novelas cuando el cliente declara `Park.__native.mixedNovel === true`.
+
 Los plugins de novelas declaran `type: 'novel', category: 'novel'`; implementar `textChapter` exporta `capabilities.textChapter: true`. Listas y detalles indican `mediaKind: 'novel'` y `language: 'zh'` o `'en'`. Sin portada real, devuelve `cover: ''` y la app mostrará una portada de texto en lugar de pedir una imagen inventada.
 
 ```js
@@ -731,6 +733,10 @@ comments(workId, {page = 1, cursor = null, parentId = null, sort = 'default', co
 resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {type: 'external', url}
 searchLink(url, request) // WorkPage
 ```
+
+Pixiv registra `searchAuthors` y `searchLink` y activa los enlaces de autor solo si el entorno (Web, macOS, Linux o Windows) ofrece `Park.__native.authorSearch === true`. Usa `{keyword, page}` para obtener candidatos o `{url}` para un autor y sus pestañas. Los autores se identifican por su ID en el sitio y se gestionan aparte de las obras. Los avatares usan la autorización de sesión.
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 
 - El campo opcional de nivel superior `commentsAvailable?: boolean` de `WorkItem`, `WorkDetail` y `SubscriptionPost` indica si la obra tiene comentarios habilitados. El booleano estricto `false` oculta la entrada; `true` sigue requiriendo `capabilities.comments` de la fuente. Un valor omitido o no booleano indica un estado desconocido, por lo que la capacidad de la fuente determina su visibilidad. Un recuento de 0 no significa que estén desactivados. Si durante la lectura se descubre que la publicación original desactivó los comentarios, lanza `UNSUPPORTED` en lugar de ocultar ese estado con una lista vacía.
 - `workId` identifica la obra en la fuente; `context` conserva la página original, el episodio o la clasificación. Separe los comentarios por obra y episodio.

@@ -1,4 +1,8 @@
 {
+  "作者昵称、UID 或主页链接": "Apodo, UID o enlace al perfil",
+  "无法识别作者主页链接": "No se reconoce el enlace al perfil del autor",
+  "昵称搜索需要登录，仍可输入 UID 或主页链接。": "Inicia sesión para buscar por apodo. Puedes seguir usando el UID o el enlace al perfil.",
+  "没有找到匹配的作者": "No se encontraron autores",
   "加入本地收藏": "Añadir a favoritos locales",
   "取消本地收藏": "Quitar de favoritos locales",
   "已在本地收藏": "En favoritos locales",
@@ -1279,6 +1283,7 @@
   "音声目录": "Directorio de sonidos",
   "音声目录导航": "Navegación por el directorio de audio",
   "页": "página",
+  "字数": "Número de caracteres",
   "页数": "Páginas",
   "页面内订阅更新通知": "Suscríbete para recibir notificaciones de actualización en la página",
   "项": "elemento",

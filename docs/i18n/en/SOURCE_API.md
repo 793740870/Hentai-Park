@@ -439,6 +439,8 @@ Returns `[{ quality: 1080, label: '1080P', url, headers?, format?, preferred?, f
 
 ### Novels: `textChapter`
 
+On Web, macOS, Linux and Windows, mixed sources can keep their existing type and provide novels through `mediaKind: 'novel'` and `textChapter`. Work IDs must be unique across media. The optional `characterCount` is a nonnegative integer. A work can set `interactionAvailable: false` to disable site interactions and `relatedAvailable: false` to disable remote recommendations while retaining static sections. A feed or search filter choice can set `albumAvailable: false` to disable the album. Omitted flags inherit source capabilities. Pixiv enables novel feeds, filters, links and reading only when the host declares `Park.__native.mixedNovel === true`.
+
 Novel plugins declare `type: 'novel', category: 'novel'`; implementing `textChapter` exports `capabilities.textChapter: true`. Lists and details set `mediaKind: 'novel'` and `language: 'zh'` or `'en'`. Without a real cover, return `cover: ''` and the app shows a text cover instead of requesting a fake image.
 
 ```js
@@ -731,6 +733,10 @@ comments(workId, {page = 1, cursor = null, parentId = null, sort = 'default', co
 resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {type: 'external', url}
 searchLink(url, request) // WorkPage
 ```
+
+Pixiv registers `searchAuthors` and `searchLink` and enables profile links only when the host (Web, macOS, Linux or Windows) provides `Park.__native.authorSearch === true`. Pass `{keyword, page}` for candidates or `{url}` for one author and their tabs. Authors are separate from works and identified by site ID. Avatars use session authorization.
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 
 - The optional top-level `commentsAvailable?: boolean` field on `WorkItem`, `WorkDetail` and `SubscriptionPost` indicates whether comments are enabled for that work. Strict boolean `false` hides the comment entry; `true` still requires the source's `capabilities.comments`. An omitted or non-boolean value means unknown, so source capabilities determine visibility. A count of 0 does not mean comments are disabled. If a read discovers that the original post has disabled comments, throw `UNSUPPORTED` instead of hiding that state behind an empty list.
 - `workId` identifies the source work; `context` carries the original page, episode or ranking board. Keep episode comments separate by work and episode.

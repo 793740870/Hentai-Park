@@ -32,12 +32,13 @@ pub(super) fn show(shell: Rc<Shell>, page: Page, manifest: Rc<Value>, item: &Val
     let related = shell.tr("相关作品");
     for section in rows(&item["relatedSections"]) {
         let name = section["title"].as_str().filter(|s| !s.trim().is_empty());
-        group(name.unwrap_or(&related), rows(&section["items"]), false);
+        let heading = name.map(|title| shell.tr(title));
+        group(heading.as_deref().unwrap_or(&related), rows(&section["items"]), false);
     }
     group(
         &related,
         rows(&item["related"]),
-        manifest["capabilities"]["related"] == true,
+        manifest["capabilities"]["related"] == true && item["relatedAvailable"] != false,
     );
 }
 

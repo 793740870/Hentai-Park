@@ -141,6 +141,7 @@ export function DiscoverPage({
               source: entry.source,
               workId: entry.workId,
               title: entry.workTitle,
+              interactionAvailable: entry.interactionAvailable,
               sourceUrl: '',
               mediaKind: entry.mediaKind ?? 'comic',
               version: 1,

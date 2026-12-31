@@ -439,6 +439,8 @@ WorkItem の全フィールドに加えて：
 
 ### 小説：`textChapter`
 
+Web、macOS、Linux、Windows の混合ソースでは既存の種類を維持し、作品の `mediaKind: 'novel'` と `textChapter` で小説を提供できます。異なるメディアで作品 ID が重複しないようにします。任意の `characterCount` は文字数を表す非負整数です。作品の `interactionAvailable: false` はサイト上の操作を、`relatedAvailable: false` はリモートのおすすめを無効にします。静的な関連項目は残ります。フィードや検索フィルターの選択肢で `albumAvailable: false` を指定するとアルバムが無効になります。省略時はソースの機能に従います。 Pixiv の小説一覧、検索フィルター、リンク、本文はホストが `Park.__native.mixedNovel === true` を宣言した場合のみ利用できます。
+
 小説プラグインは `type: 'novel', category: 'novel'` を宣言し、`textChapter` を実装すると `capabilities.textChapter: true` が出力されます。一覧と詳細では `mediaKind: 'novel'` と `language: 'zh'` または `'en'` を指定します。本物の表紙がなければ `cover: ''` を返し、アプリは架空の画像を要求せずに文字の表紙を表示します。
 
 ```js
@@ -731,6 +733,10 @@ comments(workId, {page = 1, cursor = null, parentId = null, sort = 'default', co
 resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {type: 'external', url}
 searchLink(url, request) // WorkPage
 ```
+
+Pixiv はホスト（Web、macOS、Linux、Windows）が `Park.__native.authorSearch === true` を提供する場合に限り、`searchAuthors` と `searchLink` を登録し作者リンクを有効にします。候補には `{keyword, page}`、作者とタブの取得には `{url}` を渡します。作者は作品と別にサイト内 ID で識別し、アバターにはセッション認可を使います。
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 
 - `WorkItem`、`WorkDetail`、`SubscriptionPost` の任意のトップレベルフィールド `commentsAvailable?: boolean` は、その作品でコメントが有効かを示します。厳密な真偽値 `false` はコメント入口を非表示にし、`true` でもソースの `capabilities.comments` が必要です。省略または真偽値以外は不明として、ソースの能力に従って表示します。件数 0 はコメントの無効化を意味しません。読み取り時に元投稿のコメントが無効だと判明した場合は、空の一覧で隠さず `UNSUPPORTED` を送出します。
 - `workId` はソース内の作品識別子です。`context` は元のページ、エピソード、ランキングの情報を保持します。コメントを作品とエピソードごとに分離してください。

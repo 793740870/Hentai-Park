@@ -428,6 +428,8 @@ async resolveGameResource(workId, resourceId, channelId) {}
 
 ### Новеллы: `textChapter`
 
+В Web, macOS, Linux и Windows смешанный источник может сохранить свой тип и предоставлять тексты через `mediaKind: 'novel'` и `textChapter`. Идентификаторы разных типов произведений не должны совпадать. Необязательное поле `characterCount` содержит неотрицательное целое число символов. Для произведения `interactionAvailable: false` отключает взаимодействие с сайтом, а `relatedAvailable: false` отключает загрузку рекомендаций, сохраняя статические разделы. Для ленты или варианта фильтра поиска `albumAvailable: false` отключает альбом. По умолчанию действуют возможности источника. Каталоги, фильтры, ссылки и тексты романов Pixiv доступны, только если клиент объявляет `Park.__native.mixedNovel === true`.
+
 Плагины новелл объявляют `type: 'novel', category: 'novel'`; реализация `textChapter` выводит `capabilities.textChapter: true`. Списки и описания указывают `mediaKind: 'novel'` и `language: 'zh'` или `'en'`. Без настоящей обложки возвращайте `cover: ''` — приложение покажет текстовую обложку вместо запроса вымышленной картинки.
 
 ```js
@@ -720,6 +722,10 @@ comments(workId, {page = 1, cursor = null, parentId = null, sort = 'default', co
 resolveContentLink(url) // null | {type: 'work', id} | {type: 'search', url} | {type: 'external', url}
 searchLink(url, request) // WorkPage
 ```
+
+Pixiv регистрирует `searchAuthors` и `searchLink` и включает ссылки на авторов, только если клиент (Web, macOS, Linux или Windows) предоставляет `Park.__native.authorSearch === true`. Для поиска передайте `{keyword, page}`, для профиля и вкладок — `{url}`. Авторы отделены от произведений и различаются по ID сайта. Доступ к аватарам привязан к сеансу.
+
+`searchAuthors({keyword, page} | {url}) → {items: [{id, name, url, avatar?}], hasNext, total?, tabs?: [{label, url}], selected?}`
 
 - Необязательное поле верхнего уровня `commentsAvailable?: boolean` в `WorkItem`, `WorkDetail` и `SubscriptionPost` показывает, включены ли комментарии к произведению. Только логическое `false` скрывает вход в комментарии; при `true` всё равно требуется `capabilities.comments` источника. Отсутствующее или нелогическое значение означает неизвестное состояние, и видимость определяется возможностями источника. Счётчик 0 не означает отключение комментариев. Если при чтении выясняется, что комментарии исходной публикации отключены, выдавайте `UNSUPPORTED`, а не скрывайте это состояние пустым списком.
 - `workId` — идентификатор произведения в источнике; `context` содержит исходную страницу, эпизод или рейтинг. Разделяйте комментарии по произведению и эпизоду.
