@@ -324,9 +324,9 @@ pub(super) fn manage(shell: Rc<Shell>) {
                 }
             };
             let actions = row(8);
-            let (s, p) = (shell.clone(), page.clone());
+            let s = shell.clone();
             actions.append(&button(&shell.tr("检查更新"), move || {
-                updates(s.clone(), p.clone())
+                updates(s.clone())
             }));
             let (s, p) = (shell.clone(), page.clone());
             actions.append(&button(&shell.tr("导入"), move || {
@@ -536,7 +536,7 @@ fn import(shell: Rc<Shell>, page: Page) {
     });
 }
 
-fn updates(shell: Rc<Shell>, _: Page) {
+pub(super) fn updates(shell: Rc<Shell>) {
     let page = shell.page(&shell.tr("检查更新"), false);
     loading(&page.body, &shell.app);
     let service = shell.app.service.clone();
@@ -557,6 +557,15 @@ fn updates(shell: Rc<Shell>, _: Page) {
                     } else if updates.items().is_empty() {
                         page.body.append(&label(&shell.tr("站点已是最新版本")));
                     }
+                    let batch: VecDeque<_> = updates.items().into_iter().filter(|change|
+                        parse(&change.description()).is_ok_and(|info| info["entry"].is_object())
+                    ).collect();
+                    if batch.len() > 1 {
+                        let (s, p) = (shell.clone(), page.clone());
+                        page.body.append(&button(&shell.tr("更新全部"), move || {
+                            review_updates(s.clone(), p.clone(), batch.clone());
+                        }));
+                    }
                     for change in updates.items() {
                         let Ok(info) = parse(&change.description()) else {
                             continue;
@@ -567,7 +576,7 @@ fn updates(shell: Rc<Shell>, _: Page) {
                                 "{}   {} → {}",
                                 string(&info["existing"], "key"),
                                 string(&info["existing"], "version"),
-                                string(&info["entry"], "version")
+                                if info["entry"].is_null() {shell.tr("官方插件已撤回")} else {string(&info["entry"], "version")}
                             ),
                             move || {
                                 let (service, c, s, p) =
@@ -589,6 +598,24 @@ fn updates(shell: Rc<Shell>, _: Page) {
                     }
                 }
             }
+        },
+    );
+}
+
+// Recheck each candidate immediately before showing the existing consent dialog.
+fn review_updates(shell: Rc<Shell>, page: Page, mut queue: VecDeque<Arc<park_ffi::PluginChange>>) {
+    let Some(change) = queue.pop_front() else {
+        manage(shell);
+        return;
+    };
+    let service = shell.app.service.clone();
+    let next = page.clone();
+    page.body.set_sensitive(false);
+    page.scope.clone().run(
+        move |r| service.preview_plugin_change(change, env!("CARGO_PKG_VERSION").into(), r).map_err(source_error),
+        move |offer| {
+            page.body.set_sensitive(true);
+            review_then(shell, page, offer, move |shell| review_updates(shell, next, queue))
         },
     );
 }

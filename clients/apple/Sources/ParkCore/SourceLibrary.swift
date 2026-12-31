@@ -892,11 +892,28 @@ extension ProgressSession {
     }
   }
 
-  public func siteUpdates(_ library: SourceLibrary) async throws -> ([SiteUpdate], Bool) {
+  public func applicationUpdate(_ library: SourceLibrary, manual: Bool) async throws -> AppRelease? {
+    let root = directory, current = try pluginClientVersion
+    return try await run { _, request in
+      let service = try library.service(directory: root, request: request)
+      return try service.checkAppRelease(current: current, manual: manual, call: request)
+    }
+  }
+
+  public func downloadUpdate(_ release: AppRelease, platform: String, progress: UpdateProgress) async throws -> URL {
+    try await run { _, request in
+      let path = try release.preparePackage(platform: platform, progress: progress, call: request)
+      return URL(fileURLWithPath: path)
+    }
+  }
+
+  public func siteUpdates(_ library: SourceLibrary, officialOnly: Bool = false) async throws -> ([SiteUpdate], Bool) {
     let root = directory, app = try pluginClientVersion
     return try await run { _, request in
       let service = try library.service(directory: root, request: request)
-      let changes = try service.checkAllPluginUpdates(app: app, request: request)
+      let changes = try officialOnly
+        ? service.checkPluginUpdates(request: request)
+        : service.checkAllPluginUpdates(app: app, request: request)
       let items = try changes.items().compactMap { change -> SiteUpdate? in
         struct Entry: Decodable { let key, version, url: String; let name: String? }
         struct Existing: Decodable { let origin: String? }

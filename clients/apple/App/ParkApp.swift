@@ -132,6 +132,7 @@ struct ParkApp: App {
 #endif
 
 @MainActor private final class LibraryAccess: ObservableObject {
+    var checkedUpdates = false
     let backupStatus = ScheduledBackupStatus()
     @Published private(set) var privacy: LibraryPrivacy?
     @Published private var protection = LibraryLockState()
@@ -842,7 +843,7 @@ private enum AppleSettingsSection: String, Hashable, CaseIterable, Identifiable 
         case .backup: return ["备份与恢复", "创建备份", "从文件恢复", "自动备份", "保留份数", "本机备份", "备份密码",
                              "备份内容", "书库", "应用设置", "站点列表与站点设置", "站点登录与确认状态", "密码加密",
                              "新自动备份使用本机密钥加密，仅可在本机恢复。"]
-        case .about: return ["运行日志", "HentaiPark"]
+        case .about: return ["运行日志", "HentaiPark", "检查软件更新", "启动时检查软件更新"]
         }
     }
 
@@ -1240,6 +1241,7 @@ extension View {
 
     var body: some View {
         libraryLayout
+        .modifier(StartupUpdates(access: access, session: model.session, order: siteDisplayOrder))
         .environmentObject(siteDisplayOrder)
         #if os(macOS)
         .parkSheet(isPresented: $searchPresented) {
@@ -4503,7 +4505,7 @@ private struct AppleSettingsForm<Content: View>: View {
     @ViewBuilder private var networkSettings: some View {
         Section(header: Text(access.tr("网络"))) {
             Toggle(access.tr("启动时检查插件更新"), isOn: Binding(
-                get: { access.privacy?.autoSourceUpdates == true },
+                get: { access.privacy?.autoSourceUpdates != false },
                 set: { enabled in Task { await access.updatePrivacy("autoSourceUpdates", enabled: enabled) } }
             ))
             SiteProxyField(access: access)
@@ -4653,7 +4655,8 @@ private struct AppleSettingsForm<Content: View>: View {
                     let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.17.1"
                     let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
                     Text("HentaiPark \(version) (\(build))").foregroundStyle(.secondary)
-                    if session != nil {
+                    if let session {
+                        SoftwareCheck(access: access, session: session)
                         Button(access.tr("运行日志")) { runtimeLog = true }.accessibilityIdentifier("settings-runtime-log")
                     }
                 }
@@ -5229,6 +5232,222 @@ private struct AppleSettingsForm<Content: View>: View {
                     }
                 }
             }
+        }
+    }
+}
+
+@MainActor private struct StartupUpdates: ViewModifier {
+    @ObservedObject var access: LibraryAccess
+    let session: ProgressSession?
+    let order: SiteDisplayOrder
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("autoAppUpdates") private var autoApp = true
+    @AppStorage("ignoredAppUpdate") private var ignored = ""
+    @State private var offer: AppleOffer?
+    @State private var changes: [ProgressSession.SiteUpdate] = []
+    @State private var reviewing = false
+    @State private var installing = false
+    @State private var failed = false
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: phase == .active && session != nil && access.privacy?.incognito != true) {
+                guard phase == .active, let session, !access.checkedUpdates, !access.locked,
+                      access.privacy?.incognito != true, let library = InstalledSources.library else { return }
+                access.checkedUpdates = true
+                if autoApp, let release = try? await session.applicationUpdate(library, manual: false),
+                   let candidate = try? AppleOffer(release, access.locale), candidate.info.version != ignored,
+                   autoApp, !Task.isCancelled { offer = candidate }
+                if access.privacy?.autoSourceUpdates != false, !Task.isCancelled,
+                   let result = try? await session.siteUpdates(library, officialOnly: true), !Task.isCancelled,
+                   access.privacy?.autoSourceUpdates != false {
+                    let skipped = UserDefaults.standard.dictionary(forKey: "ignoredSourceUpdates") as? [String:String] ?? [:]
+                    changes = result.0.filter { skipped[$0.id] != $0.version }
+                    if offer == nil { reviewing = !changes.isEmpty }
+                }
+            }
+            .parkSheet(item: $offer, onDismiss: { reviewing = !changes.isEmpty }) { item in
+                if let session { AppleReleaseView(access: access, session: session, selected: item) }
+            }
+            .parkSheet(isPresented: $reviewing) {
+                VStack(spacing: 14) {
+                    Text(access.tr("发现 {count} 个插件更新").replacingOccurrences(of: "{count}", with: String(changes.count))).font(.headline)
+                    Text(access.tr("确认前请核对插件来源和版本。"))
+                    ScrollView {
+                        ForEach(changes) { item in
+                            Text("\(item.name) · \(item.version) · \(item.host)").frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    if failed { Text(access.tr("部分站点更新失败")) }
+                    if installing { ProgressView() }
+                    Button(access.tr("更新全部")) { Task { await install() } }.buttonStyle(ParkPrimaryPillButtonStyle())
+                    Button(access.tr("不再提醒")) {
+                        var skipped = UserDefaults.standard.dictionary(forKey: "ignoredSourceUpdates") as? [String:String] ?? [:]
+                        for item in changes { skipped[item.id] = item.version }
+                        UserDefaults.standard.set(skipped, forKey: "ignoredSourceUpdates")
+                        reviewing = false
+                    }
+                    Button(access.tr("稍后")) { reviewing = false }
+                }
+                .disabled(installing).interactiveDismissDisabled(installing).padding()
+                #if os(macOS)
+                .frame(minWidth: 420, minHeight: 340)
+                #endif
+            }
+    }
+
+    private func install() async {
+        guard !installing, let session, let library = InstalledSources.library else { return }
+        installing = true
+        failed = false
+        defer { installing = false }
+        for item in changes {
+            guard !access.locked, !Task.isCancelled else { return }
+            do {
+                try await session.installUpdate(library, update: item)
+                changes.removeAll { $0.id == item.id }
+                order.clear()
+                NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
+            } catch { failed = true }
+        }
+        reviewing = !changes.isEmpty
+    }
+}
+
+private struct AppleOffer: Identifiable {
+    struct Info: Decodable {
+        let version, notes: String
+        let url: URL
+        let downgrade: Bool
+    }
+    let release: AppRelease
+    let info: Info
+    var id: String { info.version }
+    init(_ release: AppRelease, _ locale: String) throws {
+        self.release = release
+        let json = release.description(chinese: locale.hasPrefix("zh"), abis: [])
+        info = try JSONDecoder().decode(Info.self, from: Data(json.utf8))
+    }
+}
+
+@MainActor private struct SoftwareCheck: View {
+    @ObservedObject var access: LibraryAccess
+    let session: ProgressSession
+    @AppStorage("autoAppUpdates") private var autoApp = true
+    @State private var offer: AppleOffer?
+    @State private var notice: String?
+    @State private var checking = false
+
+    var body: some View {
+        Toggle(access.tr("启动时检查软件更新"), isOn: $autoApp)
+        Button(access.tr(checking ? "正在检查软件更新…" : "检查软件更新")) {
+            checking = true
+            notice = nil
+            Task {
+                defer { checking = false }
+                do {
+                    guard let library = InstalledSources.library else { throw CocoaError(.fileNoSuchFile) }
+                    if let release = try await session.applicationUpdate(library, manual: true) {
+                        offer = try AppleOffer(release, access.locale)
+                    } else { notice = "软件已是最新版本" }
+                } catch { notice = "无法检查软件更新，请检查网络后重试" }
+            }
+        }.disabled(checking)
+        .parkSheet(item: $offer) { item in AppleReleaseView(access: access, session: session, selected: item) }
+        if let notice { Text(access.tr(notice)).foregroundStyle(.secondary) }
+    }
+}
+
+private final class PackageProgress: UpdateProgress, Sendable {
+    let report: @Sendable (Double) -> Void
+    init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+    func received(bytes: UInt64, total: UInt64) { report(Double(bytes) / Double(max(1, total))) }
+}
+
+@MainActor private struct AppleReleaseView: View {
+    @ObservedObject var access: LibraryAccess
+    let session: ProgressSession
+    @State var selected: AppleOffer
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("ignoredAppUpdate") private var ignored = ""
+    @State private var file: URL?
+    @State private var task: Task<Void, Never>?
+    @State private var fraction = 0.0
+    @State private var failed = false
+    #if os(iOS)
+    private let platform = "ios"
+    #else
+    private var platform: String {
+        if Bundle.main.bundleURL.standardizedFileURL.path == "/Applications/HentaiPark.app",
+           selected.release.packageName(platform: "macos-installer") != nil { return "macos-installer" }
+        return "macos"
+    }
+    #endif
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(access.tr("发现软件新版本") + " · " + selected.id).font(.headline)
+            if selected.info.downgrade {
+                Text(access.tr("官方最新版本的版本号低于当前已安装版本。继续将回退版本号，请确认后再安装。"))
+            }
+            ScrollView { Text(selected.info.notes).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled) }
+            if let name = selected.release.packageName(platform: platform) {
+                Text(name).font(.caption)
+                #if os(iOS)
+                Text(access.tr("请使用原签名身份和相同的 Bundle ID 重新签名安装 IPA。"))
+                #else
+                if platform == "macos-installer" {
+                    Text(access.tr("此安装包未签名，请确认信任发布来源后继续。"))
+                    Text(access.tr("确认后在应用内下载安装包，再由系统提示你确认安装。"))
+                } else { Text(access.tr("请解压并替换原应用，保留钥匙串中的密钥。")) }
+                #endif
+                if let file {
+                    SavedFileExportButton(url: file, filename: name, label: access.tr("导出"), tr: access.tr)
+                    #if os(iOS)
+                    FileShareButton(url: file, label: access.tr("分享"))
+                    #else
+                    Button(access.tr("打开")) { failed = !NSWorkspace.shared.open(file) }
+                    #endif
+                } else if let task {
+                    ProgressView(value: fraction)
+                    Button(access.tr("取消")) { task.cancel() }
+                } else {
+                    Button(access.tr(platform == "macos-installer" ? "下载并安装" : "下载")) { download() }.buttonStyle(ParkPrimaryPillButtonStyle())
+                }
+            } else { Text(access.tr("没有适合此设备的安装包，请前往官方发布页下载")) }
+            if failed { Text(access.tr("无法下载或安装更新，请重试或前往官方发布页")) }
+            Link(access.tr("官方发布页"), destination: selected.info.url)
+            if task == nil {
+                if let other = selected.release.latest(), let next = try? AppleOffer(other, access.locale) {
+                    Button(access.tr("切换版本") + " · " + next.id) { selected = next; file = nil; failed = false }
+                }
+                Button(access.tr("不再提醒")) { ignored = selected.id; dismiss() }
+                Button(access.tr("稍后")) { dismiss() }
+            }
+        }
+        .interactiveDismissDisabled(task != nil).padding()
+        #if os(macOS)
+        .frame(minWidth: 440, minHeight: 480)
+        #endif
+    }
+
+    private func download() {
+        guard task == nil else { return }
+        fraction = 0
+        failed = false
+        let progress = PackageProgress { value in Task { @MainActor in fraction = value } }
+        task = Task {
+            defer { task = nil }
+            do {
+                let package = try await session.downloadUpdate(selected.release, platform: platform, progress: progress)
+                file = package
+                #if os(macOS)
+                if platform == "macos-installer", !access.locked {
+                    failed = !NSWorkspace.shared.open(package)
+                }
+                #endif
+            }
+            catch { failed = !Task.isCancelled }
         }
     }
 }

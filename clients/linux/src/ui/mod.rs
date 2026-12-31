@@ -12,6 +12,7 @@ mod site_settings;
 mod sites;
 mod tavern;
 mod notices;
+pub(crate) mod updates;
 pub mod theme;
 
 use crate::app::App;
@@ -1470,6 +1471,7 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
         glib::Propagation::Proceed
     });
 
+    updates::startup(shell.clone());
     sites::discover(shell);
     window.present();
 }

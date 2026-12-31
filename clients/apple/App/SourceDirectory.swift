@@ -1121,8 +1121,8 @@ private extension ProgressSession.ManagedSite {
     .task {
       await update {}
       if let settings = try? await session.privacySettings() {
-        autoCheck = settings.autoSourceUpdates == true
-        if autoCheck { await checkUpdates() }
+        autoCheck = settings.autoSourceUpdates != false
+        if autoCheck && settings.incognito != true { await checkUpdates() }
       }
     }
     .parkSheet(isPresented: $adding) {

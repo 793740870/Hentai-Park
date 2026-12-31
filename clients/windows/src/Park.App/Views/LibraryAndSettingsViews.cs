@@ -2090,6 +2090,7 @@ public static partial class LibraryAndSettingsViews
         };
         AddSection("关于", SettingsCard($"HentaiPark Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
         [
+            UpdateControls(hostWindow),
             licenses,
             debugMode,
             retained,

@@ -821,6 +821,11 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     blocked.buffer().set_text(&words);
     stacked_row(&filter, &app.tr("屏蔽标签"), &blocked_scroll);
 
+    let auto_app = gtk::CheckButton::with_label(&app.tr("启动时检查软件更新"));
+    let auto_sources = gtk::CheckButton::with_label(&app.tr("启动时检查插件更新"));
+    auto_app.set_active(app.pref("autoAppUpdates") != false);
+    auto_sources.set_active(app.pref("autoSourceUpdates") != false);
+    let auto_controls = [auto_app.clone(), auto_sources.clone()];
     let auto_new = gtk::CheckButton::with_label(&app.tr("自动下载新章节"));
     auto_new.set_active(app.pref_bool("autoDownloadNew"));
     downloads.append(&auto_new);
@@ -1038,6 +1043,8 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                     "subscriptionNotifications".into(),
                     json!(notify.is_active()),
                 ),
+                ("autoAppUpdates".into(), json!(auto_app.is_active())),
+                ("autoSourceUpdates".into(), json!(auto_sources.is_active())),
                 ("autoDownloadNew".into(), json!(auto_new.is_active())),
                 ("siteDnsFallback".into(), json!(dns.is_active())),
                 (
@@ -1383,6 +1390,8 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     let maintenance_sec = group("存储空间");
     storage(&maintenance_sec, &win, &app);
     let about = group("关于");
+    for control in auto_controls { about.append(&control); }
+    crate::ui::updates::controls(&about, &win, &app);
     crate::diagnostics::controls(&about, &win, &app, &status);
 
     // Restore theme if user closes settings without saving

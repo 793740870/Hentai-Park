@@ -495,7 +495,8 @@ impl SourceService {
             if !park_storage::plugins::is_official(old) {
                 continue;
             }
-            let entry = entries.get(value(old, "key")?);
+            let key = value(old, "key")?;
+            let entry = entries.get(key);
             match entry {
                 Some(e)
                     if release(value(e, "version")?)?
@@ -503,7 +504,8 @@ impl SourceService {
                 {
                     ()
                 }
-                None if !incomplete => (),
+                // An incompatible release is still published. It must never trigger removal.
+                None if !incomplete && !seen.contains(key) => (),
                 _ => continue,
             }
             items.push(Arc::new(PluginChange {

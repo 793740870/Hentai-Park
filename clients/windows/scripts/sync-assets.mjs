@@ -53,6 +53,7 @@ ${contract.languages.map((l) => `        new(${q(l.id)}, ${q(l.name)}, ${q(l.tra
     ];
 
     public const string OfficialRepositoryBase = ${q(contract.officialRepositories.base)};
+    public const string LegacyOfficialRepositoryBase = ${q(contract.officialRepositories.legacyBase)};
     public static IReadOnlyList<string> OfficialChannels { get; } = [${arr(contract.officialRepositories.channels)}];
     public const string OfficialTagTranslationsChannel = ${q(contract.officialRepositories.tagTranslations)};
 }

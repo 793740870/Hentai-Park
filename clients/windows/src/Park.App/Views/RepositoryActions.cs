@@ -273,6 +273,7 @@ public static partial class LibraryAndSettingsViews
             if (await Confirm("添加站点", address, "确定"))
                 await Browse(new Uri(address.Text.Trim(), UriKind.Absolute));
         });
+        AddAction("检查官方插件更新", () => ReviewOfficialUpdates(tools, false, lifetime.Token, ShowStatus));
         AddAction("第三方站点更新", () => Browse(null));
         AddAction("批量操作", async () =>
         {

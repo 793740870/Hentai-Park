@@ -2505,5 +2505,12 @@
   "安装并检测": "Install and check",
   "部分站点未通过检查": "Some sites did not pass the check",
   "仅检测已启用站点的默认列表。检测不会更改站点的启用状态。": "Only the default lists of enabled sites are checked. Checking never enables or disables a site.",
-  "外置插件源": "External plugin repositories"
+  "外置插件源": "External plugin repositories",
+  "切换版本": "Switch version",
+  "检查官方插件更新": "Check for official plugin updates",
+  "此安装包未签名，请确认信任发布来源后继续。": "This package is unsigned. Continue only if you trust the publisher.",
+  "请使用原签名身份和相同的 Bundle ID 重新签名安装 IPA。": "Sign the IPA again with the original identity and Bundle ID before installing.",
+  "请先关闭其他窗口": "Close other windows first",
+  "请解压并替换原应用，保留钥匙串中的密钥。": "Unzip and replace the app. Keep the key in Keychain.",
+  "退出后更新便携版并重新启动，保留数据目录。": "The portable app will close, update and restart. Your data folder will be kept."
 }

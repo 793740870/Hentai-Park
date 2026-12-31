@@ -302,6 +302,7 @@ public sealed class MainWindow : Window
         BuildShellLayout();
         ApplySecurityAndTheme();
         OpenWindows.Add(this);
+        _rootGrid.Loaded += (_, _) => LibraryAndSettingsViews.CheckAtStartup(this, _rootGrid);
         Park.Engine.Runtime.BrowserProgress.Changed += OnBrowserProgress;
 
         AppSettings.Instance.Changed += OnSettingsChanged;
@@ -1765,6 +1766,7 @@ public sealed class MainWindow : Window
         foreach (var child in _rootGrid.Children.Take(2))
             child.Visibility = IsGated ? Visibility.Collapsed : Visibility.Visible;
         if (IsGated) ClearToasts();
+        else DispatcherQueue.TryEnqueue(() => LibraryAndSettingsViews.CheckAtStartup(this, _rootGrid));
         if (_browserProgress is not null) _browserProgress.Visibility = IsGated ? Visibility.Collapsed : Visibility.Visible;
         if (_browserNotice is not null) _browserNotice.Visibility = IsGated ? Visibility.Collapsed : Visibility.Visible;
         if (_compactPlayer is not null) _compactPlayer.Visibility = IsGated ? Visibility.Collapsed : Visibility.Visible;
@@ -2050,6 +2052,18 @@ public sealed class MainWindow : Window
         _ = RequestExitAsync();
     }
 
+    internal bool CanUpgrade => !IsGated && OpenWindows.Count == 1;
+
+    internal async Task ExitForUpdateAsync(Action launch)
+    {
+        if (!CanUpgrade || _allowClose) return;
+        _launchUpdate = launch;
+        try { await RequestExitAsync(); }
+        finally { _launchUpdate = null; }
+    }
+
+    private Action? _launchUpdate;
+
     private async Task RequestExitAsync()
     {
         if (_closing || _allowClose) return;
@@ -2092,6 +2106,8 @@ public sealed class MainWindow : Window
         var shutdown = AppHost.Instance.Shutdown;
         if (await shutdown.ExitAsync(DetachViews))
         {
+            try { _launchUpdate?.Invoke(); }
+            catch { NativeWindowHelper.ShowStartupError(L.Tr("无法打开安装程序，请重试或前往官方发布页下载"), L.IsRtl); }
             _allowClose = true;
             Close();
             return;
