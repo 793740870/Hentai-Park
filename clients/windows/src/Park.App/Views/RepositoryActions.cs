@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Park.App.Controls;
 using Park.App.Theme;
 using Park.App.Services;
 using Park.Core.Configuration;
@@ -350,10 +351,6 @@ public static partial class LibraryAndSettingsViews
             }
         });
         tools.Children.Add(updates);
-        return new ScrollViewer {
-            HorizontalScrollMode=ScrollMode.Enabled, HorizontalScrollBarVisibility=ScrollBarVisibility.Auto,
-            VerticalScrollMode=ScrollMode.Disabled, VerticalScrollBarVisibility=ScrollBarVisibility.Disabled,
-            Content=tools
-        };
+        return HorizontalStrip.Create(tools);
     }
 }

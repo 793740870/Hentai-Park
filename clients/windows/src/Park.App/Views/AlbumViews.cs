@@ -62,12 +62,13 @@ internal static class AlbumViews
         var columns = new ComboBox { Header = L.Tr("相册列数"), ItemsSource = Enumerable.Range(1,6).ToArray(), SelectedItem = settings.AlbumColumns };
         var collapse = new CheckBox { Content = L.Tr("收起同一作品的媒体"), IsChecked = settings.AlbumCollapsed };
         filters.Children.Add(columns); filters.Children.Add(collapse);
-        var filterScroll = new ScrollViewer { Content = filters, HorizontalScrollMode = ScrollMode.Enabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var filterScroll = HorizontalStrip.Create(filters);
         Grid.SetRow(filterScroll, 1); root.Children.Add(filterScroll);
 
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         Grid.SetRow(scroll, 2); root.Children.Add(scroll);
         scroll.Content = state;
+        HorizontalStrip.ForwardVerticalWheel(filterScroll, () => scroll);
         Grid.SetRow(initialLoad, 2);
         root.Children.Add(initialLoad);
 

@@ -56,7 +56,7 @@ public static class DiscoverAndSearchViews
         toolsRow.Children.Add(titles.Controls);
         toolsRow.Children.Add(ParkKit.CompactIconButton("\uE8CB", L.Tr("排行榜"), onClick: onOpenRankings));
         toolsRow.Children.Add(ParkKit.CompactIconButton("\uE722", L.Tr("图片反搜"), onClick: onOpenReverseSearch));
-        var actions = new HorizontalShelfScroller(true, shelfName: titleText) { ShelfContent = toolsRow };
+        var actions = new HorizontalShelfScroller(shelfName: titleText) { ShelfContent = toolsRow };
         headerGrid.RowDefinitions.Add(new() { Height = GridLength.Auto });
         headerGrid.RowDefinitions.Add(new() { Height = GridLength.Auto });
         headerGrid.SizeChanged += (_, size) =>
@@ -120,11 +120,11 @@ public static class DiscoverAndSearchViews
                     AppSettings.Instance.HomeDimension = AppSettings.Instance.HomeMedia = "all";
                     onSelectDomain(null);
                 }));
-            contentStack.Children.Add(new HorizontalShelfScroller(true, shelfName: L.Tr("筛选")) { ShelfContent = filterBar });
+            contentStack.Children.Add(new HorizontalShelfScroller(shelfName: L.Tr("筛选")) { ShelfContent = filterBar });
         }
 
         // Group mutually exclusive domains, even when the strip scrolls.
-        var domainStripScroll = new HorizontalShelfScroller(true, shelfName: L.Tr("分类"));
+        var domainStripScroll = new HorizontalShelfScroller(shelfName: L.Tr("分类"));
         var domainRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
         void AddDomain(string? key, string label)
         {
@@ -552,7 +552,7 @@ public static class DiscoverAndSearchViews
 
         // Feed tabs strip
         var feedStrip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var feeds = new HorizontalShelfScroller(true, shelfName: rec.Manifest.Name) { ShelfContent = feedStrip };
+        var feeds = new HorizontalShelfScroller(shelfName: rec.Manifest.Name) { ShelfContent = feedStrip };
         var feedLine = new Border
         {
             BorderBrush = c.OutlineVariant, BorderThickness = new Thickness(0, 0, 0, 1),
@@ -566,6 +566,7 @@ public static class DiscoverAndSearchViews
         var resultsScroll = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         Grid.SetRow(resultsScroll, 1);
         pageGrid.Children.Add(resultsScroll);
+        HorizontalStrip.ForwardVerticalWheel(feeds, () => InfiniteScrollHelper.FindScrollViewer(resultsScroll));
 
         var cachedItems = new List<WorkItem>();
         var hasNextPage = false;

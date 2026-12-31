@@ -1,31 +1,25 @@
-using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Park.App.Theme;
 using Park.Core.Localization;
-using Windows.System;
-using Windows.UI.Core;
 
 namespace Park.App.Controls;
 
 /// <summary>
 /// Reusable horizontal shelf container aligned with WINDOWS.md:
-/// - Smooth horizontal mouse-wheel scrolling (horizontal wheel, Shift+Wheel, or plain wheel on compact strips)
+/// - Horizontal wheel and Shift+wheel, with ordinary wheel scrolling left to the page
 /// - Subtle Left / Right boundary navigation arrow buttons appearing when scrollable
 /// - Optional near-end callback for horizontal auto-pagination
 /// </summary>
 public sealed class HorizontalShelfScroller : Grid
 {
-    private readonly ScrollViewer _scrollViewer;
+    private readonly ScrollView _scrollViewer;
     private readonly Button _leftArrow;
     private readonly Button _rightArrow;
-    private readonly bool _allowPlainWheelHorizontal;
     private readonly string _shelfName;
     private double _lastNearEndScrollable = -1;
 
-    public ScrollViewer ScrollViewer => _scrollViewer;
+    public ScrollView ScrollViewer => _scrollViewer;
 
     public UIElement? ShelfContent
     {
@@ -40,20 +34,12 @@ public sealed class HorizontalShelfScroller : Grid
 
     public event Action? NearEndReached;
 
-    public HorizontalShelfScroller(bool allowPlainWheelHorizontal = false, bool showScrollBar = false, string shelfName = "")
+    public HorizontalShelfScroller(string shelfName)
     {
-        _allowPlainWheelHorizontal = allowPlainWheelHorizontal;
         _shelfName = shelfName;
         HorizontalAlignment = HorizontalAlignment.Stretch;
 
-        _scrollViewer = new ScrollViewer
-        {
-            HorizontalScrollBarVisibility = showScrollBar ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            HorizontalScrollMode = ScrollMode.Enabled,
-            VerticalScrollMode = ScrollMode.Disabled,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
+        _scrollViewer = HorizontalStrip.Create(wheelHost: this);
         Children.Add(_scrollViewer);
 
         _leftArrow = CreateArrowButton("\uE76B", HorizontalAlignment.Left, () => PageBy(-0.78));
@@ -70,16 +56,19 @@ public sealed class HorizontalShelfScroller : Grid
         Children.Add(_leftArrow);
         Children.Add(_rightArrow);
 
-        _scrollViewer.ViewChanged += (_, e) =>
+        _scrollViewer.ViewChanged += (_, _) =>
         {
             UpdateArrows();
-            if (!e.IsIntermediate) CheckNearEnd();
+            // Instant scrolls can change the offset without leaving Idle.
+            if (_scrollViewer.State == ScrollingInteractionState.Idle) CheckNearEnd();
+        };
+        _scrollViewer.StateChanged += (_, _) =>
+        {
+            if (_scrollViewer.State == ScrollingInteractionState.Idle) CheckNearEnd();
         };
         _scrollViewer.SizeChanged += (_, _) => UpdateArrows();
-        _scrollViewer.RegisterPropertyChangedCallback(ScrollViewer.ScrollableWidthProperty, (_, _) => UpdateArrows());
+        _scrollViewer.ExtentChanged += (_, _) => UpdateArrows();
         Loaded += (_, _) => DispatcherQueue.TryEnqueue(UpdateArrows);
-
-        AddHandler(PointerWheelChangedEvent, new PointerEventHandler(OnPointerWheelChanged), handledEventsToo: true);
     }
 
     public void ResetNearEndGuard()
@@ -126,32 +115,7 @@ public sealed class HorizontalShelfScroller : Grid
             _scrollViewer.HorizontalOffset + (viewportFraction > 0 ? step : -step),
             0,
             _scrollViewer.ScrollableWidth);
-        _scrollViewer.ChangeView(target, null, null, disableAnimation: false);
-    }
-
-    private void OnPointerWheelChanged(object sender, PointerRoutedEventArgs e)
-    {
-        if (_scrollViewer.ScrollableWidth <= 1) return;
-
-        var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
-        if (ctrl) return;
-
-        var props = e.GetCurrentPoint(_scrollViewer).Properties;
-        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
-        var isHorizontalWheel = props.IsHorizontalMouseWheel;
-
-        if (!isHorizontalWheel && !shift && !_allowPlainWheelHorizontal) return;
-
-        var delta = props.MouseWheelDelta;
-        if (delta == 0) return;
-
-        // Horizontal tilt wheel positive = right; vertical wheel positive = up (scroll left)
-        var offsetDelta = isHorizontalWheel ? delta : -delta;
-        var next = Math.Clamp(_scrollViewer.HorizontalOffset + offsetDelta * 1.15, 0, _scrollViewer.ScrollableWidth);
-        if (Math.Abs(next - _scrollViewer.HorizontalOffset) < 0.5 && !_allowPlainWheelHorizontal) return;
-
-        _scrollViewer.ChangeView(next, null, null, disableAnimation: false);
-        e.Handled = true;
+        _scrollViewer.ScrollTo(target, 0);
     }
 
     private void UpdateArrows()
