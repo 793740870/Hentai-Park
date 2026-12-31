@@ -500,6 +500,7 @@ private extension ProgressSession.ManagedSite {
   private enum Retry {
     case repository(String), preview, check([String])
   }
+  @Environment(\.dynamicTypeSize) private var textSize
   @EnvironmentObject private var displayOrder: SiteDisplayOrder
   let session: ProgressSession
   let library: SourceLibrary
@@ -959,6 +960,66 @@ private extension ProgressSession.ManagedSite {
     }
   }
 
+  private func siteControls(_ row: ProgressSession.ManagedSite, index: Int, count: Int, expanded: Bool) -> some View {
+    func icon(_ name: String) -> some View {
+      Image(systemName: name)
+        .frame(minWidth: expanded ? 44 : nil, minHeight: expanded ? 44 : nil)
+        .contentShape(Rectangle())
+    }
+    return HStack(spacing: 10) {
+      Button { editingSite = row } label: { icon("gearshape") }
+        .accessibilityLabel(Text(tr("站点设置") + " " + row.name))
+        .accessibilityIdentifier("managed-options:" + row.id)
+      Toggle(tr("启用"), isOn: Binding(get: { row.enabled }, set: { enabled in
+        Task { await update {
+          try await session.setSiteEnabled(library, key: row.id, enabled: enabled)
+          displayOrder.clear()
+          NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
+        } }
+      })).labelsHidden().accessibilityLabel(tr("启用") + " " + row.name)
+        .accessibilityIdentifier("site-enabled:" + row.id)
+      Button { move(index, -1) } label: { icon("arrow.up") }
+        .accessibilityLabel(Text(tr("上移") + " " + row.name)).disabled(index == 0)
+      Button { move(index, 1) } label: { icon("arrow.down") }
+        .accessibilityLabel(Text(tr("下移") + " " + row.name)).disabled(index + 1 == count)
+        .accessibilityIdentifier("site-down:" + row.id)
+    }
+  }
+
+  @ViewBuilder private func siteRow(_ row: ProgressSession.ManagedSite, index: Int, count: Int) -> some View {
+    let latency = displayOrder.elapsed[row.id].map { "\(Int(($0 * 1000).rounded())) ms" }
+    let disabled = row.enabled ? nil : tr(row.disabledByCheck ? "自动停用" : "手动停用")
+    let status = [latency, tr(row.statusTitle), disabled].compactMap { $0 }.joined(separator: " · ")
+    let title = HStack(spacing: 10) {
+      ParkSiteBadge(name: row.name, size: 28)
+      VStack(alignment: .leading, spacing: 2) {
+        Text(row.name).font(.body.weight(.medium))
+          .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+        Text(status).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+      }.fixedSize(horizontal: false, vertical: true)
+    }
+    let stacked = VStack(alignment: .leading, spacing: 4) {
+      title
+      siteControls(row, index: index, count: count, expanded: true)
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+    let inline = HStack(spacing: 10) {
+      title
+      Spacer(minLength: 0)
+      siteControls(row, index: index, count: count, expanded: false)
+    }
+    if textSize >= .xLarge {
+      stacked
+    } else if #available(iOS 16.0, macOS 13.0, *) {
+      ViewThatFits(in: .horizontal) {
+        inline
+        stacked
+      }
+    } else {
+      inline
+    }
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       ParkSubpageHeader(title: tr("站点管理"), backLabel: tr("返回"), back: back) {
@@ -1034,38 +1095,10 @@ private extension ProgressSession.ManagedSite {
                 }
               }
             } else {
-            HStack(spacing: 10) {
-              ParkSiteBadge(name: row.name, size: 28)
-              VStack(alignment: .leading, spacing: 2) {
-                Text(row.name).font(.body.weight(.medium)).lineLimit(1)
-                HStack(spacing: 6) {
-                  if let elapsed = displayOrder.elapsed[row.id] {
-                    Text("\(Int((elapsed * 1000).rounded())) ms").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                  }
-                  Text(tr(row.statusTitle)).font(.caption).foregroundStyle(.secondary)
-                  if !row.enabled { Text(tr(row.disabledByCheck ? "自动停用" : "手动停用")).font(.caption) }
-                }
-              }
-              Spacer()
-              Button { editingSite = row } label: { Image(systemName: "gearshape") }
-                .accessibilityLabel(Text(tr("站点设置") + " " + row.name))
-                .accessibilityIdentifier("managed-options:" + row.id)
-              Toggle(tr("启用"), isOn: Binding(get: { row.enabled }, set: { enabled in
-                Task { await update {
-                  try await session.setSiteEnabled(library, key: row.id, enabled: enabled)
-                  displayOrder.clear()
-                  NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
-                } }
-              })).labelsHidden().accessibilityLabel(tr("启用") + " " + row.name)
-                .accessibilityIdentifier("site-enabled:" + row.id)
-              Button { move(index, -1) } label: { Image(systemName: "arrow.up") }
-                .accessibilityLabel(Text(tr("上移") + " " + row.name)).disabled(index == 0)
-              Button { move(index, 1) } label: { Image(systemName: "arrow.down") }
-                .accessibilityLabel(Text(tr("下移") + " " + row.name)).disabled(index + 1 == results.count)
-                .accessibilityIdentifier("site-down:" + row.id)
-            }.buttonStyle(.borderless).disabled(measuring)
+              siteRow(row, index: index, count: results.count)
+                .buttonStyle(.borderless).disabled(measuring)
             }
-            }
+          }
         }
       }
       .parkPageSurface()
