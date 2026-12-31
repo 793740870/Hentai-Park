@@ -169,6 +169,22 @@ import SwiftUI
     return tr("参与搜索的站点") + " · " + String(count) + "/" + String(scope?.sites.count ?? 0)
   }
 
+  private var visibilityMenu: some View {
+    Menu {
+      Button(tr(revealBlocked ? "隐藏被过滤内容" : "显示被过滤内容")) {
+        if revealBlocked { setReveal(false) } else { confirmReveal = true }
+      }
+      if previewsAvailable {
+        Button(tr(hidePreviews ? "显示预览内容" : "隐藏预览内容")) { hidePreviews.toggle() }
+      }
+    } label: {
+      Label(tr("筛选"), systemImage: "slider.horizontal.3")
+    }
+    .disabled(scope == nil)
+    .accessibilityLabel(Text(tr("筛选")))
+    .accessibilityIdentifier("aggregate-result-visibility")
+  }
+
   private var searchTools: some View {
     ParkAdaptiveToolbar { compact in
         if group == nil {
@@ -193,28 +209,22 @@ import SwiftUI
           }
         }
         if !metadataOnly {
-          Menu {
-            Button(tr(revealBlocked ? "隐藏被过滤内容" : "显示被过滤内容")) {
-              if revealBlocked { setReveal(false) } else { confirmReveal = true }
-            }
-            if previewsAvailable {
-              Button(tr(hidePreviews ? "显示预览内容" : "隐藏预览内容")) { hidePreviews.toggle() }
-            }
-          } label: {
-            Image(systemName: "slider.horizontal.3")
-          }.buttonStyle(ParkCircleGlassButtonStyle(size: 34)).disabled(scope == nil)
-            .accessibilityLabel(Text(tr("筛选"))).accessibilityIdentifier("aggregate-result-visibility")
-          if group == nil {
-            Button { queryFocused = false; translatePrompt = true } label: {
-              Label(tr("多语言搜索"), systemImage: "character.bubble").labelStyle(.iconOnly)
-            }.buttonStyle(ParkCircleGlassButtonStyle())
-              .disabled(scope == nil || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            if #available(iOS 16.0, macOS 13.0, *) {
-              PasteButton(payloadType: String.self) { values in
-                guard let text = values.first?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
-                query = text
-                submit()
-              }.labelStyle(.iconOnly).disabled(scope == nil)
+          if group != nil {
+            visibilityMenu.labelStyle(.titleAndIcon).buttonStyle(ParkGlassPillButtonStyle())
+          } else {
+            HStack(spacing: 8) {
+              visibilityMenu.labelStyle(.iconOnly).buttonStyle(ParkCircleGlassButtonStyle(size: 34))
+              Button { queryFocused = false; translatePrompt = true } label: {
+                Label(tr("多语言搜索"), systemImage: "character.bubble").labelStyle(.iconOnly)
+              }.buttonStyle(ParkCircleGlassButtonStyle())
+                .disabled(scope == nil || query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+              if #available(iOS 16.0, macOS 13.0, *) {
+                PasteButton(payloadType: String.self) { values in
+                  guard let text = values.first?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+                  query = text
+                  submit()
+                }.labelStyle(.iconOnly).disabled(scope == nil)
+              }
             }
           }
         }

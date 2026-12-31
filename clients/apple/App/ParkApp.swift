@@ -594,6 +594,31 @@ private extension FocusedValues {
             && (access.privacy?.secureScreen == true || access.privacy?.appLock == true)
     }
     @State private var section: AppleSettingsSection = .appearance
+    @State private var query = ""
+    @FocusState private var searchFocused: Bool
+
+    private var matches: [AppleSettingsSection] {
+        AppleSettingsSection.allCases.filter { $0.match(query, access: access) != nil }
+    }
+
+    private var lookup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ParkSearchCapsule(text: $query, placeholder: access.tr("搜索设置"), clearLabel: access.tr("清空"),
+                              focus: $searchFocused) {}
+                .onAppear { searchFocused = true }
+            if matches.isEmpty { Text(access.tr("没有结果")).foregroundStyle(.secondary) }
+        }.padding(10)
+    }
+
+    private func sidebarLabel(_ item: AppleSettingsSection) -> some View {
+        VStack(alignment: .leading) {
+            Label(access.tr(item.title), systemImage: item.symbol)
+            if !query.isEmpty, let match = item.match(query, access: access), !match.isEmpty {
+                Text(match).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+        }
+    }
+
     @State private var session: ProgressSession?
 
     @ViewBuilder private var detailPane: some View {
@@ -613,28 +638,30 @@ private extension FocusedValues {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if #available(macOS 13.0, *) {
                 NavigationSplitView {
-                    List(AppleSettingsSection.allCases, selection: Binding<AppleSettingsSection?>(
+                    List(matches, selection: Binding<AppleSettingsSection?>(
                         get: { section },
                         set: { if let value = $0 { section = value } }
                     )) { item in
-                        Label(access.tr(item.title), systemImage: item.symbol).tag(item)
+                        sidebarLabel(item).tag(item)
                     }
                     .listStyle(.sidebar)
+                    .safeAreaInset(edge: .top) { lookup }
                     .navigationSplitViewColumnWidth(min: 170, ideal: 196, max: 230)
                 } detail: {
                     detailPane
                 }
             } else {
                 HStack(spacing: 0) {
-                    List(AppleSettingsSection.allCases) { item in
+                    List(matches) { item in
                         Button { section = item } label: {
-                            Label(access.tr(item.title), systemImage: item.symbol)
+                            sidebarLabel(item)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .buttonStyle(.plain)
                         .padding(.vertical, 3)
                     }
                     .listStyle(.sidebar)
+                    .safeAreaInset(edge: .top) { lookup }
                     .frame(width: 196)
                     Divider()
                     detailPane.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -702,6 +729,22 @@ private struct ScreenCapture: UIViewRepresentable {
 
 private let librarySections = ["发现", "收藏", "下载", "我的"]
 
+@MainActor private func settingsMatch(_ query: String, category: String, title: String, summary: String,
+                                       labels: [String], access: LibraryAccess) -> String? {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    let subtitle = access.tr(summary)
+    if term.isEmpty || access.tr(title).localizedCaseInsensitiveContains(term)
+        || subtitle.localizedCaseInsensitiveContains(term)
+        || (!category.isEmpty && access.tr(category).localizedCaseInsensitiveContains(term)) {
+        return subtitle
+    }
+    for label in labels {
+        let caption = access.tr(label)
+        if caption.localizedCaseInsensitiveContains(term) { return caption }
+    }
+    return nil
+}
+
 private enum AppleSettingsSection: String, Hashable, CaseIterable, Identifiable {
     case appearance, reading, playback, shortVideo, shelf, searchTranslation, network, privacySecurity, subscriptions, filter, storage, backup, about
     var id: String { rawValue }
@@ -722,6 +765,61 @@ private enum AppleSettingsSection: String, Hashable, CaseIterable, Identifiable 
         case .about: return "关于"
         }
     }
+    var category: String {
+        switch self {
+        case .appearance, .reading, .playback, .shortVideo, .shelf, .searchTranslation: return "使用"
+        case .network, .privacySecurity, .subscriptions, .filter: return "连接与隐私"
+        case .storage, .backup, .about: return "数据"
+        }
+    }
+
+    @MainActor func summary(_ access: LibraryAccess) -> String {
+        switch self {
+        case .appearance: return ["跟随系统", "浅色", "深色"][min(max(access.privacy?.themeMode ?? 0, 0), 2)]
+        case .reading: return "漫画、小说阅读与图片加载设置"
+        case .playback: return "弹幕显示区域"
+        case .shortVideo: return "预加载与缓存保留设置"
+        case .shelf: return "更新策略"
+        case .searchTranslation: return "多语言搜索、内容翻译与词包"
+        case .network: return "省流量模式"
+        case .privacySecurity: return access.privacy?.incognito == true ? "无痕模式" : "应用锁、模糊封面、安全屏幕"
+        case .subscriptions: return access.privacy?.subscriptionNotifications == true ? "已启用" : "已关闭"
+        case .filter: return "管理屏蔽的作品、作者和标签"
+        case .storage: return "缓存、下载、数据库占用与清理"
+        case .backup: return "导出、恢复与自动备份"
+        case .about: return "运行日志与版本信息"
+        }
+    }
+
+    private var labels: [String] {
+        switch self {
+        case .appearance: return ["主题", "强调色", "界面语言", "首页兴趣", "屏幕刷新率", "每行预览数", "优先最新",
+                                  "每行封面数", "相册列数", "收起同一作品的媒体"]
+        case .reading: return ["默认阅读模式", "字号", "朗读速度", "自动滚动速度", "预加载页数"]
+        case .playback: return ["音声", "后台播放", "直播弹幕", "弹幕显示区域"]
+        case .shortVideo: return ["短视频设置", "预加载视频数", "保留已看视频数"]
+        case .shelf: return ["下载并发设置", "收藏", "浏览历史", "站点图标", "未读数徽标", "已下载徽标",
+                            "导出 PDF", "每个文件最多页数", "读完后删除", "章节被标记为已读后删除它的下载（本地导入的作品除外）"]
+        case .searchTranslation: return ["参与搜索的站点", "在线搜索联想", "开启后，输入中的关键词可能发送给多个站点。无痕模式下暂停。",
+            "目标语言", "自动翻译搜索关键词", "按站点语言补充译词，无痕模式下暂停", "自动翻译可见内容", "官方标签翻译包", "翻译包管理",
+            "内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。"]
+        case .network: return ["HTTP 代理", "自定义 DoH", "备用 DNS", "启动时检查插件更新", "每个站点的图片并发数",
+                              "原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"]
+        case .privacySecurity: return ["无痕模式", "暂停记录历史、阅读进度与已读状态", "模糊封面", "安全屏幕",
+                                      screenPrivacyExplanation, "应用锁", "离开多久后重新锁定", "回复解锁并获取链接"]
+        case .subscriptions: return ["订阅通知", "通知显示预览", "订阅与通知设置"]
+        case .filter: return ["屏蔽词", "预设屏蔽", "普通规则", "扩大范围规则", "恢复默认标签"]
+        case .storage: return ["存储空间", "主页数据缓存", "媒体缓存", "删除已读章节的下载", "清除某个站点的 Cookie"]
+        case .backup: return ["备份与恢复", "创建备份", "从文件恢复", "自动备份", "保留份数", "本机备份", "备份密码",
+                             "新自动备份使用本机密钥加密，仅可在本机恢复。"]
+        case .about: return ["运行日志", "HentaiPark"]
+        }
+    }
+
+    @MainActor func match(_ query: String, access: LibraryAccess) -> String? {
+        settingsMatch(query, category: category, title: title, summary: summary(access), labels: labels, access: access)
+    }
+
     var symbol: String {
         switch self {
         case .appearance: return "paintpalette"
@@ -956,6 +1054,8 @@ extension View {
     @State private var savedAnchors: [Int: NovelReaderAnchor] = [:]
     @State private var subscriptionParent: LibraryDestination?
     @State private var searchPresented = false
+    @State private var settingsQuery = ""
+    @FocusState private var settingsFocused: Bool
     @State private var interactionSources = Set<String>()
     @StateObject private var siteDisplayOrder = SiteDisplayOrder()
     @Binding var group: Int
@@ -1211,6 +1311,7 @@ extension View {
     private func choose(_ index: Int) {
         if index != group {
             searchPresented = false
+            settingsQuery = ""
             if access.privacy?.incognito == false {
                 savedRoutes[group] = destination
                 savedAnchors[group] = novelAnchor
@@ -1397,7 +1498,7 @@ extension View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(access.tr(title)).font(.body.weight(selected ? .semibold : .medium))
                         .foregroundStyle(selected ? Color.accentColor : Color.primary)
-                    Text(access.tr(subtitle)).font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilityCategory ? nil : 2)
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilityCategory ? nil : 2)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
@@ -1414,79 +1515,78 @@ extension View {
         return false
     }
 
+    private struct ProfileItem: Identifiable {
+        let category: String
+        let icon: String
+        let title: String
+        let subtitle: String
+        let selected: Bool
+        let open: () -> Void
+        var id: String { title }
+    }
+
+    private var profileItems: [ProfileItem] {
+        var items = [ProfileItem]()
+        func add(_ category: String, _ icon: String, _ title: String, _ summary: String,
+                 labels: [String] = [], open: @escaping () -> Void) {
+            guard let subtitle = settingsMatch(settingsQuery, category: category, title: title, summary: summary,
+                                               labels: labels, access: access) else { return }
+            items.append(ProfileItem(category: category, icon: icon, title: title, subtitle: subtitle, selected: false, open: open))
+        }
+        add("", "clock.arrow.circlepath", "浏览历史", "查看最近看过的作品并继续播放") { presentedHistory = .all }
+        for section in AppleSettingsSection.allCases {
+            if section == .storage {
+                add("数据", "slider.horizontal.3", "站点", "启用、排序、测速与添加站点") { destination = .manageSites }
+            }
+            if let subtitle = section.match(settingsQuery, access: access) {
+                items.append(ProfileItem(category: section.category, icon: section.symbol, title: section.title,
+                                         subtitle: subtitle, selected: isSettingsSelected(section)) {
+                    destination = .settings(section)
+                })
+            }
+            if section == .searchTranslation {
+                if model.session != nil {
+                    add("使用", "sparkles", "AI 服务设置", "酒馆",
+                        labels: ["接口地址", "模型名称", "API 密钥", "系统 Prompt", "温度", "最大输出 Token 数",
+                                 "上下文 Token 数", "获取模型"]) { showServiceSettings = true }
+                }
+                add("使用", "person.text.rectangle", "角色卡与世界书", "本地酒馆角色与世界书管理") { destination = .localTavern }
+            }
+        }
+        return items
+    }
+
     @ViewBuilder private func section(_ index: Int) -> some View {
         if index == 3 {
-            let themeLabel = ["跟随系统", "浅色", "深色"][min(max(access.privacy?.themeMode ?? 0, 0), 2)]
+            let items = profileItems
             VStack(alignment: .leading, spacing: 0) {
                 Text(access.tr("我的")).font(.largeTitle.bold())
                     .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 20)
-                .padding(.top, 10)
-                .padding(.bottom, 6)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
+                ParkSearchCapsule(text: $settingsQuery, placeholder: access.tr("搜索设置"), clearLabel: access.tr("清空"),
+                                  focus: $settingsFocused) {}
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+                    .onAppear { if group == 3 && destination == nil { settingsFocused = true } }
+                    .onChange(of: group) { value in settingsFocused = value == 3 && destination == nil }
 
                 List {
-                    Section {
-                        profileRow(icon: "clock.arrow.circlepath", title: "浏览历史", subtitle: "查看最近看过的作品并继续播放") {
-                            presentedHistory = .all
-                        }
-                    }
-
-                    Section(header: Text(access.tr("使用"))) {
-                        profileRow(icon: "paintpalette", title: "外观", subtitle: themeLabel, selected: isSettingsSelected(.appearance)) {
-                            destination = .settings(.appearance)
-                        }
-                        profileRow(icon: "book", title: "阅读", subtitle: "漫画、小说阅读与图片加载设置", selected: isSettingsSelected(.reading)) {
-                            destination = .settings(.reading)
-                        }
-                        profileRow(icon: "speaker.wave.2", title: "播放设置", subtitle: "弹幕显示区域", selected: isSettingsSelected(.playback)) {
-                            destination = .settings(.playback)
-                        }
-                        profileRow(icon: "play.rectangle.on.rectangle", title: "短视频", subtitle: "预加载与缓存保留设置", selected: isSettingsSelected(.shortVideo)) {
-                            destination = .settings(.shortVideo)
-                        }
-                        profileRow(icon: "books.vertical", title: "书架与下载", subtitle: "更新策略", selected: isSettingsSelected(.shelf)) {
-                            destination = .settings(.shelf)
-                        }
-                        profileRow(icon: "character.book.closed", title: "搜索与翻译", subtitle: "多语言搜索、内容翻译与词包", selected: isSettingsSelected(.searchTranslation)) {
-                            destination = .settings(.searchTranslation)
-                        }
-                        if model.session != nil {
-                            profileRow(icon: "sparkles", title: "AI 服务设置", subtitle: "酒馆") {
-                                showServiceSettings = true
+                    if items.isEmpty { Text(access.tr("没有结果")).foregroundStyle(.secondary) }
+                    ForEach(["", "使用", "连接与隐私", "数据"], id: \.self) { category in
+                        let rows = items.filter { $0.category == category }
+                        if !rows.isEmpty {
+                            Section {
+                                ForEach(rows) { row in
+                                    profileRow(icon: row.icon, title: row.title, subtitle: row.subtitle, selected: row.selected) {
+                                        settingsFocused = false
+                                        row.open()
+                                    }
+                                }
+                            } header: {
+                                if !category.isEmpty { Text(access.tr(category)) }
                             }
-                        }
-                        profileRow(icon: "person.text.rectangle", title: "角色卡与世界书", subtitle: "本地酒馆角色与世界书管理") {
-                            destination = .localTavern
-                        }
-                    }
-
-                    Section(header: Text(access.tr("连接与隐私"))) {
-                        profileRow(icon: "wifi", title: "网络", subtitle: "省流量模式", selected: isSettingsSelected(.network)) {
-                            destination = .settings(.network)
-                        }
-                        profileRow(icon: "checkmark.shield", title: "隐私与安全", subtitle: access.privacy?.incognito == true ? "无痕模式" : "应用锁、模糊封面、安全屏幕", selected: isSettingsSelected(.privacySecurity)) {
-                            destination = .settings(.privacySecurity)
-                        }
-                        profileRow(icon: "bell", title: "订阅与通知", subtitle: access.privacy?.subscriptionNotifications == true ? "已启用" : "已关闭", selected: isSettingsSelected(.subscriptions)) {
-                            destination = .settings(.subscriptions)
-                        }
-                        profileRow(icon: "line.3.horizontal.decrease.circle", title: "内容过滤", subtitle: "管理屏蔽的作品、作者和标签", selected: isSettingsSelected(.filter)) {
-                            destination = .settings(.filter)
-                        }
-                    }
-
-                    Section(header: Text(access.tr("数据"))) {
-                        profileRow(icon: "slider.horizontal.3", title: "站点", subtitle: "启用、排序、测速与添加站点") {
-                            destination = .manageSites
-                        }
-                        profileRow(icon: "internaldrive", title: "存储", subtitle: "缓存、下载、数据库占用与清理", selected: isSettingsSelected(.storage)) {
-                            destination = .settings(.storage)
-                        }
-                        profileRow(icon: "icloud.and.arrow.up", title: "备份", subtitle: "导出、恢复与自动备份", selected: isSettingsSelected(.backup)) {
-                            destination = .settings(.backup)
-                        }
-                        profileRow(icon: "info.circle", title: "关于", subtitle: "运行日志与版本信息", selected: isSettingsSelected(.about)) {
-                            destination = .settings(.about)
                         }
                     }
                 }
@@ -1603,7 +1703,7 @@ extension View {
                             Label(access.tr(downloadMode == "grid" ? "列表" : "网格"), systemImage: downloadMode == "grid" ? "list.bullet" : "square.grid.2x2").labelStyle(.iconOnly)
                         }
                         .buttonStyle(ParkCircleGlassButtonStyle())
-                        .disabled(savingDownloadMode)
+                        .allowsHitTesting(!savingDownloadMode)
                         .task(id: retry) {
                             do { let mode = try await session.downloadDisplayMode(); try Task.checkCancellation(); if !savingDownloadMode { downloadMode = mode; downloadModeError = false } }
                             catch is CancellationError { } catch { downloadModeError = true }
@@ -2202,7 +2302,7 @@ private struct ComicDirectoryAction: ViewModifier {
         }
         .buttonStyle(ParkCircleGlassButtonStyle())
         .accessibilityLabel(Text(tr("阅读设置")))
-        .disabled(savingMode)
+        .allowsHitTesting(!savingMode)
     }
 
     private var sliderValue: String {
@@ -3038,7 +3138,7 @@ private struct HomePreviewRetries {
     @ViewBuilder private var scopeMenus: some View {
         if dimension != "all" || media != "all" {
             Button(tr("重置")) { save(dimension: "all", media: "all") }
-                .buttonStyle(ParkGlassPillButtonStyle()).disabled(saving)
+                .buttonStyle(ParkGlassPillButtonStyle()).allowsHitTesting(!saving)
         }
         Menu {
             Button(tr("全部")) { save(dimension: "all", media: media) }
@@ -3047,7 +3147,7 @@ private struct HomePreviewRetries {
         } label: {
             Label(tr(dimension == "twoD" ? "二次元" : dimension == "threeD" ? "三次元" : "全部内容"), systemImage: "line.3.horizontal.decrease")
                 .font(.caption.weight(.medium))
-        }.buttonStyle(ParkGlassPillButtonStyle()).disabled(saving)
+        }.buttonStyle(ParkGlassPillButtonStyle()).allowsHitTesting(!saving)
         Menu {
             Button(tr("全部")) { save(dimension: dimension, media: "all") }
             Button(tr("图片")) { save(dimension: dimension, media: "image") }
@@ -3057,7 +3157,7 @@ private struct HomePreviewRetries {
         } label: {
             Label(tr(["image":"图片","video":"视频","voice":"音频","other":"其他"][media] ?? "全部类型"), systemImage: "square.stack")
                 .font(.caption.weight(.medium))
-        }.buttonStyle(ParkGlassPillButtonStyle()).disabled(saving)
+        }.buttonStyle(ParkGlassPillButtonStyle()).allowsHitTesting(!saving)
     }
 
     private var categories: [AppleCategoryOption] {
@@ -3737,6 +3837,7 @@ private struct MissingRestoredSite:Identifiable {
     @State private var confirmation = ""
     @State private var message: String?
     @State private var busy = false
+    @State private var savingPreference = false
     @State private var failed = false
 
     private func restore(_ url: URL, password: String?) {
@@ -3772,13 +3873,14 @@ private struct MissingRestoredSite:Identifiable {
         copies = prefs.autoBackupKeep ?? 3
         files = try await session.localBackups()
     }
-    private func change(_ operation: @escaping () async throws -> Void) {
+    private func change(preference: Bool = false, _ operation: @escaping () async throws -> Void) {
         guard !busy else { return }
         busy = true
+        savingPreference = preference
         failed = false
         message = nil
         Task {
-            defer { busy = false }
+            defer { busy = false; savingPreference = false }
             do { try await operation(); try await refresh() }
             catch StorageError.InvalidBackup { message = "密码或本机密钥不匹配，或备份文件无效。" }
             catch { failed = true }
@@ -3794,7 +3896,7 @@ private struct MissingRestoredSite:Identifiable {
                     HStack {
                         Text(tr("备份与恢复")).font(.headline)
                         Spacer()
-                        Button(tr("完成")) { open = false }.disabled(busy)
+                        Button(tr("完成")) { if !busy { open = false } }.disabled(busy && !savingPreference)
                     }.padding()
                     List {
                         Button(tr("创建备份")) {
@@ -3821,14 +3923,14 @@ private struct MissingRestoredSite:Identifiable {
                         }
                         Section {
                             Picker(tr("自动备份"), selection: Binding(get: { hours }, set: { value in
-                                change { try await session.updateBackupInterval(value) }
+                                change(preference: true) { try await session.updateBackupInterval(value) }
                             })) {
                                 ForEach([0, 12, 24, 72, 168], id: \.self) { value in
                                     Text(tr([0:"关", 12:"每 12 小时", 24:"每天", 72:"每 3 天", 168:"每周"][value]!)).tag(value)
                                 }
                             }.pickerStyle(.menu)
                             Picker(tr("保留份数"), selection: Binding(get: { copies }, set: { value in
-                                change { try await session.updateBackupRetention(value) }
+                                change(preference: true) { try await session.updateBackupRetention(value) }
                             })) {
                                 ForEach([1, 2, 3, 5, 10], id: \.self) { Text(String($0)).tag($0) }
                             }.pickerStyle(.menu)
@@ -3847,8 +3949,8 @@ private struct MissingRestoredSite:Identifiable {
                                 }
                             }
                         }
-                    }.disabled(busy)
-                    if busy { ProgressView().padding(.horizontal) }
+                    }.disabled(busy && !savingPreference).allowsHitTesting(!savingPreference)
+                    if busy && !savingPreference { ProgressView().padding(.horizontal) }
                     if failed { Text(tr("操作失败，请重试")).padding(.horizontal) }
                     if let message { Text(tr(message)).padding(.horizontal) }
                 }
@@ -3983,15 +4085,16 @@ private extension Notification.Name {
             if section == .network {
                 Stepper(tr("每个站点的图片并发数")+" · "+String(concurrency),
                     value:Binding(get:{concurrency},set:{save(.concurrency($0))}),in:2...12)
-                    .disabled(busy || !ready)
+                    .disabled(!ready).allowsHitTesting(!busy)
             } else if section == .reading {
                 Stepper(tr("预加载页数")+" · "+String(preload),
                     value:Binding(get:{preload},set:{save(.preload($0))}),in:0...10)
-                    .disabled(busy || !ready)
+                    .disabled(!ready).allowsHitTesting(!busy)
             } else {
                 Toggle(tr("读完后删除"),isOn:Binding(get:{clean},set:{value in
+                    guard !busy else { return }
                     if value {confirm=true} else{save(.deleteRead(false))}
-                })).disabled(busy || !ready)
+                })).disabled(!ready).allowsHitTesting(!busy)
                 Text(tr("章节被标记为已读后删除它的下载（本地导入的作品除外）")).font(.caption)
             }
             if failed {Button(tr("重试")){retry += 1}}
@@ -4272,7 +4375,7 @@ private struct AppleSettingsForm<Content: View>: View {
                 Text(access.tr("关")).tag(DataSavingMode.off)
                 Text(access.tr("普通省流")).tag(DataSavingMode.standard)
                 Text(access.tr("超级省流")).tag(DataSavingMode.searchOnly)
-            }.pickerStyle(.menu).disabled(access.busy)
+            }.pickerStyle(.menu)
         }
     }
 
@@ -4285,7 +4388,7 @@ private struct AppleSettingsForm<Content: View>: View {
                     set: { enabled in
                         Task { await access.updatePreference("onlineSearchSuggestions", json: String(enabled)) }
                     }
-                )).disabled(access.busy)
+                ))
                 Text(access.tr("开启后，输入中的关键词可能发送给多个站点。无痕模式下暂停。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -4418,7 +4521,7 @@ private struct AppleSettingsForm<Content: View>: View {
         }
         }
         .parkPageSurface()
-        .disabled(access.busy)
+        .allowsHitTesting(!access.busy)
         .parkSheet(isPresented: $subscriptionSettings) {
             if let session {
                 SubscriptionPage(session: session, locale: access.locale, incognito: access.privacy?.incognito == true,
@@ -4556,6 +4659,7 @@ private struct AppleSettingsForm<Content: View>: View {
     @ViewBuilder
     private var primary: some View {
         let button = Button {
+            guard !access.busy else { return }
             if confirmingAge { Task { await access.load(confirmAge: true) } }
             else if choosingInterests { complete(allSelected ? [] : categories) }
             else { choosingInterests = true }
@@ -4634,7 +4738,8 @@ private struct AppleSettingsForm<Content: View>: View {
                 }
             }
         }
-        .disabled(access.busy)
+        .disabled(access.busy && (confirmingAge || choosingInterests))
+        .allowsHitTesting(!access.busy)
         .environment(\.layoutDirection, access.locale == "ar" ? .rightToLeft : .leftToRight)
     }
 }
@@ -4685,7 +4790,8 @@ private struct AppleSettingsForm<Content: View>: View {
                     }
                 }
             } else {
-                if edit.ready { content().disabled(edit.busy) }
+                // The write guard lives in PreferenceEdit. Keep grouped controls and keyboard focus stable.
+                if edit.ready { content().allowsHitTesting(!edit.busy) }
                 if edit.failed {
                     HStack {
                         Text(tr(edit.ready ? "保存失败，请重试" : "加载失败"))

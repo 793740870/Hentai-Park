@@ -874,7 +874,7 @@ enum DownloadTileAction: Equatable {
                         removal = Set(targets.map(\.libraryID))
                         removing = !removal.isEmpty
                     } label: { Label(tr("取消收藏"), systemImage: "trash") }
-                } label: { Label(tr("更多"), systemImage: "ellipsis").labelStyle(.iconOnly) }
+                } label: { Label(tr("更多"), systemImage: "ellipsis").labelStyle(.titleAndIcon) }
             }
             .buttonStyle(ParkGlassPillButtonStyle())
             .parkGlassGroup(spacing: ParkGap.s)

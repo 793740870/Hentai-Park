@@ -787,7 +787,7 @@ private struct MovieSpeedBadge: View {
   @State private var attempt=0
   var body:some View {
     Form{
-      Button(tr("返回"),action:close)
+      Button(tr("返回")) { if !saving { close() } }
       Text(tr("短视频设置")).font(.headline)
       if failed {Button(tr("重试")){attempt+=1}}
       if ready {
@@ -795,7 +795,7 @@ private struct MovieSpeedBadge: View {
         Stepper(value:Binding(get:{retained},set:{set(false,$0)}),in:0...5){Text(tr("保留已看视频数")+" · "+String(retained))}
         Text(tr("提前加载后续视频，保留最近看过的视频及缓冲。仅在当前页面有效；设为 0 可关闭，数量越多占用的内存和流量越多。")).font(.caption)
       }
-    }.disabled(saving).task(id:attempt){
+    }.allowsHitTesting(!saving).task(id:attempt){
       do {let v=try await session.shortVideoLimits();try Task.checkCancellation();preload=v.preload;retained=v.retained;failed=false;ready=true;changed?(preload,retained)}
       catch{if !Task.isCancelled{failed=true}}
     }

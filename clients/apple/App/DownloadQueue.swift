@@ -972,7 +972,7 @@ struct DownloadRemoval {
             do { try await session.setDownloadsOnlyOnWiFi(value);wifiChanged();wifiOnly=value;failed=false }
             catch { failed=true }
           }
-        })).disabled(saving)
+        }))
       }
       ForEach(DownloadLimit.allCases, id: \.self) { limit in
         if let current = values[limit] {
@@ -984,22 +984,23 @@ struct DownloadRemoval {
               do {
                 try await session.setDownloadLimit(limit, to: value)
                 changed()
-                values = try await session.downloadLimits()
+                values[limit] = value
                 failed = false
               } catch { failed = true }
             }
           })) {
             ForEach(1...8, id: \.self) { Text(String($0)).tag($0) }
-          }.pickerStyle(.menu).disabled(saving)
+          }.pickerStyle(.menu)
         }
       }
       if failed {
         Text(tr("操作失败，请重试"))
-        Button(tr("重试")) { reload += 1 }
+        Button(tr("重试")) { if !saving { reload += 1 } }
       }
-      Button(tr("完成")) { dismiss() }.disabled(saving)
+      Button(tr("完成")) { if !saving { dismiss() } }
     }
     .padding()
+    .allowsHitTesting(!saving)
     .interactiveDismissDisabled(saving)
     .task(id: reload) {
       do { values = try await session.downloadLimits(); wifiOnly=try await session.downloadsOnlyOnWiFi(); failed = false }

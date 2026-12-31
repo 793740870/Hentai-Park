@@ -2059,7 +2059,10 @@ struct ParkAdaptiveToolbar<Content: View>: View {
             }
             .parkGlassGroup()
         } else {
-            ParkFlowLayout { controls(true) }
+            // The legacy adaptive grid can allocate less than one action group per cell.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) { controls(true) }.fixedSize(horizontal: true, vertical: false)
+            }
         }
     }
 }

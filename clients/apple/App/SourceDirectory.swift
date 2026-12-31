@@ -509,6 +509,7 @@ private extension ProgressSession.ManagedSite {
   @State private var rows: [ProgressSession.ManagedSite] = []
   @State private var editingSite: ProgressSession.ManagedSite?
   @State private var busy = false
+  @State private var editingInPlace = false
   @State private var failed = false
   @State private var confirm = false
   @State private var categories = false
@@ -970,7 +971,7 @@ private extension ProgressSession.ManagedSite {
         .accessibilityLabel(Text(tr("站点设置") + " " + row.name))
         .accessibilityIdentifier("managed-options:" + row.id)
       Toggle(tr("启用"), isOn: Binding(get: { row.enabled }, set: { enabled in
-        Task { await update {
+        Task { await update(inPlace: true) {
           try await session.setSiteEnabled(library, key: row.id, enabled: enabled)
           displayOrder.clear()
           NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
@@ -1035,12 +1036,12 @@ private extension ProgressSession.ManagedSite {
         Button(tr("操作失败，请重试"), action: retryFailed)
           .buttonStyle(ParkGlassPillButtonStyle()).padding(.horizontal)
       }
-      if busy && operation == nil { ProgressView().padding(.horizontal) }
+      if busy && !editingInPlace && operation == nil { ProgressView().padding(.horizontal) }
       List {
         if !selecting {
           if repository.isEmpty {
             Toggle(tr("自动检查"), isOn: Binding(get: { autoCheck }, set: { value in
-              Task { await update {
+              Task { await update(inPlace: true) {
                 try await session.setPrivacyPreference("autoSourceUpdates", enabled: value)
                 autoCheck = value
               } }
@@ -1103,7 +1104,8 @@ private extension ProgressSession.ManagedSite {
       .parkPageSurface()
     }
     .parkPageSurface()
-    .disabled(busy || operation != nil)
+    .disabled((busy && !editingInPlace) || operation != nil)
+    .allowsHitTesting(!editingInPlace)
     .accessibilityHidden(operation != nil)
     .overlay {
       if operation != nil { operationOverlay }
@@ -1227,7 +1229,7 @@ private extension ProgressSession.ManagedSite {
     let rows = visible
     guard rows.indices.contains(index + offset) else { return }
     let key = rows[index].id, anchor = rows[index + offset].id
-    Task { await update {
+    Task { await update(inPlace: true) {
       try await session.moveSite(library, key: key, anchor: anchor, after: offset > 0)
       displayOrder.clear()
       NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
@@ -1250,12 +1252,13 @@ private extension ProgressSession.ManagedSite {
     unfinished.formIntersection(selection)
   }
 
-  private func update(refresh: Bool = true, _ change: () async throws -> Void) async {
+  private func update(refresh: Bool = true, inPlace: Bool = false, _ change: () async throws -> Void) async {
     guard !busy else { return }
     busy = true
     failed = false
     retry = nil
-    defer { busy = false }
+    editingInPlace = inPlace
+    defer { busy = false; editingInPlace = false }
     do {
       try await change()
       if refresh { try await refreshRows() }
@@ -1281,7 +1284,7 @@ private extension ProgressSession.ManagedSite {
   var body: some View {
     VStack(alignment: .leading) {
       HStack {
-        Button(tr("返回"), action: close)
+        Button(tr("返回")) { if !saving { close() } }
         Text(tr("分类顺序")).font(.headline)
         Spacer()
         Button(tr("恢复默认顺序")) { confirm = true }
@@ -1299,7 +1302,7 @@ private extension ProgressSession.ManagedSite {
         }.buttonStyle(.borderless)
       }
     }
-    .disabled(saving).interactiveDismissDisabled(saving)
+    .allowsHitTesting(!saving).interactiveDismissDisabled(saving)
     .task(id: retry) {
       do {
         let prefs = try await session.privacySettings()
