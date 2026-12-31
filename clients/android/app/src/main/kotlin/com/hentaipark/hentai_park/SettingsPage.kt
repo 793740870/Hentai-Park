@@ -19,8 +19,6 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -87,7 +85,6 @@ internal fun SettingsDirectory(
     prefs: ReaderPreferences, list: LazyListState, siteCount: Int?, query: String, change: (String) -> Unit,
     selected: String?, modifier: Modifier, open: (String) -> Unit,
 ) {
-    val focus = remember { FocusRequester() }
     val manager = LocalFocusManager.current
     val labels = remember(prefs) { settingsLabels.mapValues { (_, keys) -> keys.map(prefs::tr) } }
     val term = query.trim()
@@ -115,8 +112,7 @@ internal fun SettingsDirectory(
         ParkSearchInput(query, {
             change(it)
             list.requestScrollToItem(0)
-        }, prefs.tr("搜索设置"), Modifier.widthIn(max = 760.dp).padding(horizontal = ParkGap.page).focusRequester(focus))
-        LaunchedEffect(Unit) { focus.requestFocus() }
+        }, prefs.tr("搜索设置"), Modifier.widthIn(max = 760.dp).padding(horizontal = ParkGap.page))
         LazyColumn(state = list, modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
             contentPadding = PaddingValues(horizontal = ParkGap.page, vertical = ParkGap.l),
             verticalArrangement = Arrangement.spacedBy(ParkGap.l)) {

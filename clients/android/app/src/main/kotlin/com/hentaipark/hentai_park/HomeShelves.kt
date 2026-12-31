@@ -449,31 +449,38 @@ private fun HomeShelf(home: HomeShelves, store: ProgressStore, prefs: ReaderPref
     val filtered by filteredShelf(session, id, rules, dates)
     val rows = filtered.visible
     val filtering = filtered.count != session.items.size
-    LaunchedEffect(session, active, rules) {
+    LaunchedEffect(session, active, rules, dates, viewport) {
         if (!active) return@LaunchedEffect
-        var fills = 0
-        var first = -1
-        var refreshRequested = false
+        var previous: FilteredShelf? = null
+        var hiddenBatches = 0
         snapshotFlow {
+            if (session.loading || session.error != null || session.automaticPaused || !session.more ||
+                viewport.layoutInfo.visibleItemsInfo.none { it.key == "site/$id" }) return@snapshotFlow null
+            val batch = filtered
+            if (batch.count != session.items.size) return@snapshotFlow null
+            if (session.needsRefresh || batch.visible.isEmpty()) return@snapshotFlow batch
+
+            // Wait for this batch to be measured. A short cached row may never receive a scroll event.
             val layout = position.layoutInfo
             val last = layout.visibleItemsInfo.lastOrNull()
-            val shown = filtered.visible
-            val nearEnd = (!session.deferredRefresh || shown.isEmpty() || position.canScrollBackward) &&
-                filtered.count == session.items.size && (shown.isEmpty() || (last != null &&
-                last.index >= shown.lastIndex && last.offset + last.size - layout.viewportEndOffset < layout.viewportSize.width / 2))
-            // A whole page can be hidden by filters. Count raw progress so the
-            // bounded fill below can still advance to the next visible page.
-            Triple(position.firstVisibleItemIndex, filtered.count, nearEnd)
-        }.collect { (index,_,nearEnd) ->
-            if (index != first) { first=index; fills=0 }
-            // Restore once. The session decides whether this snapshot needs a network refresh.
-            if (!refreshRequested && session.needsRefresh && !session.loading) {
-                refreshRequested = true
-                load()
-                return@collect
+            batch.takeIf {
+                layout.viewportSize.width > 0 && layout.totalItemsCount == batch.visible.size &&
+                    last != null && last.index == batch.visible.lastIndex &&
+                    last.offset + last.size - layout.viewportEndOffset < layout.viewportSize.width / 2
             }
-            // 纵向滚动重新挂载首屏时不重新请求；横向到尾部再取得实时分页游标。
-            if (nearEnd && fills < 3) { fills++; load() }
+        }.collect { batch ->
+            if (batch == null) return@collect
+            // Only bound consecutive batches hidden by local filters, never pages that grow the row.
+            val before = previous
+            hiddenBatches = if (before != null && batch.generation == before.generation &&
+                batch.count > before.count && batch.visible.size == before.visible.size) hiddenBatches + 1 else 0
+            if (hiddenBatches >= 4) {
+                previous = null
+                session.pauseAutomaticLoading()
+            } else {
+                previous = batch
+                load()
+            }
         }
     }
     var images by remember(session) { mutableStateOf<SourceImages?>(null) }
@@ -525,13 +532,13 @@ private fun HomeShelf(home: HomeShelves, store: ProgressStore, prefs: ReaderPref
             position = position,
             initialBatch = remember(session) { derivedStateOf { session.items.take(session.firstBatchSize) } }.value,
             tail = {
-                if (session.more || session.error != null) item("tail/$id") {
+                if (session.loading || session.automaticPaused || session.error != null) item("tail/$id") {
                     Box(Modifier.width(104.dp).padding(vertical = 24.dp), contentAlignment = Alignment.Center) {
                         if (session.loading) CircularProgressIndicator(Modifier.size(24.dp))
                         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             session.error?.let { Text(prefs.tr(it), style = MaterialTheme.typography.bodySmall) }
                             ParkSecondaryButton(onClick = retry) {
-                                Text(prefs.tr(if (session.error == null) "加载更多" else "重试"))
+                                Text(prefs.tr(if (session.error == null) "继续加载" else "重试"))
                             }
                         }
                     }
