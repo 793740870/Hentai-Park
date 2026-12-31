@@ -366,7 +366,7 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
-    stack.set_transition_duration(120);
+    stack.set_transition_duration(0);
     let pane = gtk::Box::new(gtk::Orientation::Vertical, 0);
     pane.append(&stack);
     split.append(&pane);
@@ -453,7 +453,16 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     let keys = gtk::EventControllerKey::new();
     let weak_esc = win.downgrade();
     let search_esc = lookup.downgrade();
-    keys.connect_key_pressed(move |_, key, _, _| {
+    keys.connect_key_pressed(move |_, key, _, flags| {
+        if flags == gtk::gdk::ModifierType::CONTROL_MASK
+            && matches!(key.to_unicode(), Some('f' | 'F' | 'k' | 'K'))
+        {
+            if let Some(input) = search_esc.upgrade() {
+                input.grab_focus();
+                input.select_region(0, -1);
+                return glib::Propagation::Stop;
+            }
+        }
         if key == gtk::gdk::Key::Escape {
             if let Some(input) = search_esc.upgrade().filter(|entry| !entry.text().is_empty()) {
                 input.set_text("");
@@ -1455,8 +1464,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
         picker.unblock_signal(&changed);
         if let Some(index) = target { buttons[index as usize].emit_clicked(); }
     });
+    // Give GTK a non-editable initial target before it chooses the first entry.
     win.present();
-    lookup.grab_focus();
+    cancel_btn.grab_focus();
 }
 
 // Keep changes in the settings draft until Save. Only remove matching records,

@@ -51,7 +51,14 @@ fn toggle(
 
 pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk::Box) {
     let app = &shell.app;
-    let controls = row(8);
+    let controls = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .halign(gtk::Align::Start)
+        .min_children_per_line(1)
+        .max_children_per_line(4)
+        .row_spacing(8)
+        .column_spacing(8)
+        .build();
     const DIMENSIONS: [(&str, &str); 3] = [
         ("all", "全部内容"),
         ("twoD", "二次元"),
@@ -79,10 +86,14 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
     };
     let dim = picker(&DIMENSIONS, "homeDimension");
     let media = picker(&MEDIA, "homeMedia");
-    controls.append(&dim);
-    controls.append(&media);
+    append_chip(&controls, &dim);
+    append_chip(&controls, &media);
     let reset = gtk::Button::with_label(&shell.tr("重置"));
-    controls.append(&reset);
+    append_chip(&controls, &reset);
+    // Collapse the FlowBox cell too when there is nothing to reset.
+    if let Some(cell) = reset.parent() {
+        reset.bind_property("visible", &cell, "visible").sync_create().build();
+    }
     body.append(&controls);
     let titles = Rc::new(Titles::default());
     let order = serde_json::from_value(app.pref("domainOrder")).unwrap_or_default();
@@ -284,7 +295,7 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
         translator.toggle(&s, enabled);
     });
     translate.set_active(shell.app.pref_bool("autoTranslateContent"));
-    controls.append(&translate);
+    append_chip(&controls, &translate);
     let (s, p, token) = (shell.clone(), page.clone(), page.scope.token());
     let mut filter_revision = app.filter_revision();
     glib::timeout_add_local(Duration::from_millis(150), move || {
@@ -652,11 +663,13 @@ impl Shelf {
     fn ready(&self) -> bool {
         let st = self.state.borrow();
         let a = self.viewport.hadjustment();
+        // Re-evaluated after layout, including resize and snapshot restoration.
+        let width = a.page_size();
+        let remaining = a.upper() - width - a.value();
         !st.finished
             && !st.paused
             && !st.retry.is_some_and(|at| at > Instant::now())
-            && (st.seen.is_empty()
-                || (a.page_size() > 0. && a.value() + a.page_size() >= a.upper() - 2.))
+            && (st.seen.is_empty() || (width > 0. && remaining <= width * 0.5))
     }
 
     fn pause(self: &Rc<Self>, shell: &Shell, error: &str) {

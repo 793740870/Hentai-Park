@@ -220,6 +220,9 @@ impl ManagedSites {
     fn update_moves(&mut self) {
         self.visible
             .sort_by_key(|&i| self.entries[i]["order"].as_i64().unwrap_or(i64::MAX));
+        if self.lines.len() != self.entries.len() {
+            return;
+        }
         for (pos, &i) in self.visible.iter().enumerate() {
             let moves = &self.lines[i].1;
             moves[0].set_sensitive(pos > 0);
@@ -370,106 +373,127 @@ pub(super) fn manage(shell: Rc<Shell>) {
             }));
             actions.append(&more_menu(&bar, &shell.tr("更多")));
             let list = column(6);
-            for (index, description) in descriptions.iter().enumerate() {
-                let plugin = sites.borrow().entries[index].clone();
-                let key = string(&plugin, "key");
-                let title = string(description, "name");
-                let line = row(8);
-                line.add_css_class("park-site-row");
-                let (s, items, name) = (shell.clone(), Rc::downgrade(&sites), title.clone());
-                let caption = button(if title.is_empty() { &key } else { &title }, move || {
-                    if let Some(items) = items.upgrade() {
-                        maintenance::installed(
-                            s.clone(),
-                            items.borrow().entries[index].clone(),
-                            &name,
-                        )
-                    }
-                });
-                caption.set_tooltip_text(Some(&format!(
-                    "{} · {}",
-                    key,
-                    string(&plugin, "version")
-                )));
-                caption.add_css_class("flat");
-                let version = string(&plugin, "version");
-                let text = column(2);
-                let heading = label(if title.is_empty() { &key } else { &title });
-                heading.add_css_class("heading");
-                text.append(&heading);
-                if !version.is_empty() {
-                    text.append(&dim_label(&format!("{key} · {version}")));
+            let descriptions_for_filter = descriptions.clone();
+            let build_shell = shell.clone();
+            let build_scope = page.scope.clone();
+            let build_sites = sites.clone();
+            let build_list = list.clone();
+            let build_token = page.scope.token();
+            let mut remaining = descriptions.into_iter().enumerate();
+            glib::idle_add_local(move || {
+                if !build_scope.current(&build_token) {
+                    return glib::ControlFlow::Break;
                 }
-                caption.set_child(Some(&text));
-                caption.set_hexpand(true);
-                line.append(&caption);
-                let mut moves = Vec::new();
-                for up in [true, false] {
-                    let (items, parent) = (Rc::downgrade(&sites), list.downgrade());
-                    let (s, scope, k) = (shell.clone(), page.scope.clone(), key.clone());
-                    let action = button(&shell.tr(if up { "上移" } else { "下移" }), move || {
-                        let (Some(items), Some(list)) = (items.upgrade(), parent.upgrade()) else { return };
-                        let mut data = items.borrow_mut();
-                        if data.moving { return; }
-                        let Some(pos) = data.visible.iter().position(|&i| i == index) else { return };
-                        let next = if up { pos.wrapping_sub(1) } else { pos + 1 };
-                        let Some(&adjacent) = data.visible.get(next) else { return };
-                        let anchor = string(&data.entries[adjacent], "key");
-                        data.moving = true;
-                        drop(data);
-                        let (s, service, k) = (s.clone(), s.app.service.clone(), k.clone());
-                        scope.run(
-                            move |r| service.move_plugin(k, anchor, !up, r).map_err(source_error),
-                            move |result| {
-                                let mut data = items.borrow_mut();
-                                data.moving = false;
-                                match result {
-                                    Ok(()) => data.moved(&list, index, adjacent, up),
-                                    Err(e) => s.toast(&s.tr(e)),
+                let started = Instant::now();
+                while let Some((index, description)) = remaining.next() {
+                                let plugin = build_sites.borrow().entries[index].clone();
+                                let key = string(&plugin, "key");
+                                let title = string(&description, "name");
+                                let line = row(8);
+                                line.add_css_class("park-site-row");
+                                let (s, items, name) = (build_shell.clone(), Rc::downgrade(&build_sites), title.clone());
+                                let caption = button(if title.is_empty() { &key } else { &title }, move || {
+                                    if let Some(items) = items.upgrade() {
+                                        maintenance::installed(
+                                            s.clone(),
+                                            items.borrow().entries[index].clone(),
+                                            &name,
+                                        )
+                                    }
+                                });
+                                caption.set_tooltip_text(Some(&format!(
+                                    "{} · {}",
+                                    key,
+                                    string(&plugin, "version")
+                                )));
+                                caption.add_css_class("flat");
+                                let version = string(&plugin, "version");
+                                let text = column(2);
+                                let heading = label(if title.is_empty() { &key } else { &title });
+                                heading.add_css_class("heading");
+                                text.append(&heading);
+                                if !version.is_empty() {
+                                    text.append(&dim_label(&format!("{key} · {version}")));
                                 }
-                            },
-                        );
-                    });
-                    action.set_tooltip_text(Some(&shell.tr(if up { "上移" } else { "下移" })));
-                    action.set_icon_name(if up {
-                        "go-up-symbolic"
-                    } else {
-                        "go-down-symbolic"
-                    });
-                    action.add_css_class("flat");
-                    line.append(&action);
-                    moves.push(action);
+                                caption.set_child(Some(&text));
+                                caption.set_hexpand(true);
+                                line.append(&caption);
+                                let mut moves = Vec::new();
+                                for up in [true, false] {
+                                    let (items, parent) = (Rc::downgrade(&build_sites), build_list.downgrade());
+                                    let (s, scope, k) = (build_shell.clone(), build_scope.clone(), key.clone());
+                                    let action = button(&build_shell.tr(if up { "上移" } else { "下移" }), move || {
+                                        let (Some(items), Some(build_list)) = (items.upgrade(), parent.upgrade()) else { return };
+                                        let mut data = items.borrow_mut();
+                                        if data.moving { return; }
+                                        let Some(pos) = data.visible.iter().position(|&i| i == index) else { return };
+                                        let next = if up { pos.wrapping_sub(1) } else { pos + 1 };
+                                        let Some(&adjacent) = data.visible.get(next) else { return };
+                                        let anchor = string(&data.entries[adjacent], "key");
+                                        data.moving = true;
+                                        drop(data);
+                                        let (s, service, k) = (s.clone(), s.app.service.clone(), k.clone());
+                                        scope.run(
+                                            move |r| service.move_plugin(k, anchor, !up, r).map_err(source_error),
+                                            move |result| {
+                                                let mut data = items.borrow_mut();
+                                                data.moving = false;
+                                                match result {
+                                                    Ok(()) => data.moved(&build_list, index, adjacent, up),
+                                                    Err(e) => s.toast(&s.tr(e)),
+                                                }
+                                            },
+                                        );
+                                    });
+                                    action.set_tooltip_text(Some(&build_shell.tr(if up { "上移" } else { "下移" })));
+                                    action.set_icon_name(if up {
+                                        "go-up-symbolic"
+                                    } else {
+                                        "go-down-symbolic"
+                                    });
+                                    action.add_css_class("flat");
+                                    action.set_sensitive(false);
+                                    line.append(&action);
+                                    moves.push(action);
+                                }
+                                let enabled = plugin["enabled"] != false;
+                                let toggle = gtk::Switch::new();
+                                toggle.set_valign(gtk::Align::Center);
+                                let hint = format!("{} · {}", build_shell.tr("启用"), title);
+                                toggle.set_tooltip_text(Some(&hint));
+                                toggle.update_property(&[gtk::accessible::Property::Label(&hint)]);
+                                toggle.set_active(enabled);
+                                let (s, service) = (build_shell.clone(), build_shell.app.service.clone());
+                                let (items, button) = (Rc::downgrade(&build_sites), toggle.downgrade());
+                                let save = build_scope.choice(
+                                    enabled,
+                                    move |on, r| service.set_plugin_enabled(key.clone(), on, r).map_err(source_error),
+                                    move |saved, result| {
+                                        if let Some(items) = items.upgrade() {
+                                            items.borrow_mut().entries[index]["enabled"] = saved.into();
+                                        }
+                                        if let Err(e) = result {
+                                            if let Some(b) = button.upgrade() {
+                                                b.set_active(saved);
+                                            }
+                                            s.toast(&s.tr(e));
+                                        }
+                                    },
+                                );
+                                toggle.connect_active_notify(move |t| save(t.is_active()));
+                                line.append(&toggle);
+                                line.set_visible(build_sites.borrow().visible.contains(&index));
+                                build_list.append(&line);
+                                build_sites.borrow_mut().lines.push((line, moves));
+
+                    if started.elapsed() >= Duration::from_millis(2) {
+                        return glib::ControlFlow::Continue;
+                    }
                 }
-                let enabled = plugin["enabled"] != false;
-                let toggle = gtk::Switch::new();
-                toggle.set_valign(gtk::Align::Center);
-                let hint = format!("{} · {}", shell.tr("启用"), title);
-                toggle.set_tooltip_text(Some(&hint));
-                toggle.update_property(&[gtk::accessible::Property::Label(&hint)]);
-                toggle.set_active(enabled);
-                let (s, service) = (shell.clone(), shell.app.service.clone());
-                let (items, button) = (Rc::downgrade(&sites), toggle.downgrade());
-                let save = page.scope.choice(
-                    enabled,
-                    move |on, r| service.set_plugin_enabled(key.clone(), on, r).map_err(source_error),
-                    move |saved, result| {
-                        if let Some(items) = items.upgrade() {
-                            items.borrow_mut().entries[index]["enabled"] = saved.into();
-                        }
-                        if let Err(e) = result {
-                            if let Some(b) = button.upgrade() {
-                                b.set_active(saved);
-                            }
-                            s.toast(&s.tr(e));
-                        }
-                    },
-                );
-                toggle.connect_active_notify(move |t| save(t.is_active()));
-                line.append(&toggle);
-                list.append(&line);
-                sites.borrow_mut().lines.push((line, moves));
-            }
-            site_filters(&page, &shell, &page.body, &descriptions, move |found, _| {
+                build_sites.borrow_mut().update_moves();
+                glib::ControlFlow::Break
+            });
+            site_filters(&page, &shell, &page.body, &descriptions_for_filter, move |found, _| {
                 batch.set_sensitive(!found.is_empty());
                 let indices: HashSet<_> = found.iter().copied().collect();
                 let mut data = sites.borrow_mut();

@@ -434,7 +434,7 @@ impl Shell {
             self.stack.set_visible_child(&top.scroll);
             if !self.locked.get() { self.window.set_title(Some(&top.title)); }
         }
-        self.back.set_sensitive(pages.is_some_and(|v| v.len() > 1));
+        self.back.set_visible(!self.locked.get() && pages.is_some_and(|v| v.len() > 1));
     }
 
     fn current_page(&self) -> Option<Page> {
@@ -896,9 +896,6 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
         .tooltip_text(&state.tr("导航"))
         .build();
     bar.pack_start(&sidebar_toggle);
-    let back = gtk::Button::from_icon_name("go-previous-symbolic");
-    back.set_tooltip_text(Some(&state.tr("返回")));
-    bar.pack_start(&back);
     window.set_titlebar(Some(&bar));
 
     let sidebar = column(4);
@@ -932,12 +929,26 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
     layout.append(&sidebar);
     layout.append(&sidebar_sep);
 
+    let workspace = column(0);
+    let back = gtk::Button::new();
+    back.add_css_class("flat");
+    back.set_halign(gtk::Align::Start);
+    back.set_margin_start(12);
+    back.set_margin_top(8);
+    back.set_visible(false);
+    let back_label = row(6);
+    back_label.append(&gtk::Image::from_icon_name("go-previous-symbolic"));
+    back_label.append(&gtk::Label::new(Some(&state.tr("返回"))));
+    back.set_child(Some(&back_label));
+    back.update_property(&[gtk::accessible::Property::Label(&state.tr("返回"))]);
+    workspace.append(&back);
     let stack = gtk::Stack::new();
     stack.set_hexpand(true);
     stack.set_vexpand(true);
     stack.set_transition_type(gtk::StackTransitionType::Crossfade);
     stack.set_transition_duration(120);
-    layout.append(&stack);
+    workspace.append(&stack);
+    layout.append(&workspace);
 
     overlay.set_child(Some(&layout));
 
@@ -1244,7 +1255,7 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
     {
         let weak = Rc::downgrade(&shell);
         let root = layout.downgrade();
-        let controls = [back.downgrade(), sidebar_toggle.clone().upcast::<gtk::Button>().downgrade(), search_quick.downgrade()];
+        let controls = [sidebar_toggle.clone().upcast::<gtk::Button>().downgrade(), search_quick.downgrade()];
         let unlock = unlock_button.downgrade();
         let update = move |_: &gtk::Box| {
             let Some(shell) = weak.upgrade() else { return };

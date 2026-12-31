@@ -961,6 +961,11 @@ impl Catalog {
         }));
     }
     fn add_next(self: &Rc<Self>, index: usize) {
+        // 普通站点浏览使用滚动触发器。省流量、局部筛选等禁用自动分页时保留手动入口。
+        if !self.shell.app.data_saving() && *self.filters.borrow() == LocalFilters::default() {
+            inline_loading(&self.footer, &self.shell.app);
+            return;
+        }
         let next = self.clone();
         self.footer
             .append(&button(&self.shell.tr("加载更多"), move || {
