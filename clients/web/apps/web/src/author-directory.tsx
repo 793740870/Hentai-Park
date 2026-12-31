@@ -50,6 +50,7 @@ export function AuthorSearch({source, navigate, login}: DirectoryProps & {login:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [empty, setEmpty] = useState(false);
+  const stalledPages = useRef(0);
   const composing = useRef(false);
   const current = useRef<AbortController | undefined>(undefined);
   useEffect(() => () => current.current?.abort(), []);
@@ -57,6 +58,7 @@ export function AuthorSearch({source, navigate, login}: DirectoryProps & {login:
   function reset() {
     current.current?.abort();
     setBusy(false);
+    stalledPages.current = 0;
     setAuthors([]);
     setNext(undefined);
     setEmpty(false);
@@ -86,10 +88,12 @@ export function AuthorSearch({source, navigate, login}: DirectoryProps & {login:
       const unique = new Map((page === 1 ? [] : authors).map(author => [author.id, author]));
       for (const item of result.items) unique.set(item.id, item);
       setAuthors([...unique.values()]);
-      const more = result.hasNext && unique.size > (page === 1 ? 0 : authors.length)
+      // 单页可能与上一页完全重叠，连续三页没有新增 UID 才停止续查。
+      stalledPages.current = unique.size > (page === 1 ? 0 : authors.length) ? 0 : stalledPages.current + 1;
+      const more = result.hasNext && stalledPages.current < 3
         && (result.total === undefined || unique.size < result.total);
       setNext(more ? page + 1 : undefined);
-      setEmpty(!unique.size);
+      setEmpty(!unique.size && !more);
     } catch (reason) {
       if (!request.signal.aborted) setError(reason);
     } finally {

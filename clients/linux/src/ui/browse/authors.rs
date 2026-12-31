@@ -21,6 +21,7 @@ struct AuthorSearch {
     entry: glib::WeakRef<gtk::SearchEntry>,
     scope: Scope,
     seen: RefCell<HashSet<String>>,
+    stalled_pages: Cell<u8>,
     results: gtk::Box,
     footer: gtk::Box,
 }
@@ -54,6 +55,7 @@ pub(super) fn bind_search(
         entry: entry.downgrade(),
         scope: Scope::default(),
         seen: RefCell::default(),
+        stalled_pages: Cell::new(0),
         results: column(6),
         footer: column(6),
     });
@@ -116,6 +118,7 @@ impl AuthorSearch {
     fn reset(&self) {
         self.scope.cancel();
         self.seen.borrow_mut().clear();
+        self.stalled_pages.set(0);
         clear(&self.results);
         clear(&self.footer);
     }
@@ -210,6 +213,12 @@ impl AuthorSearch {
     fn append(self: &Rc<Self>, response: &Value, page: usize) -> UiResult<()> {
         let (shell, manifest) = (&self.list.shell, &self.list.manifest);
         let (items, more) = data::candidates(manifest, response, &mut self.seen.borrow_mut())?;
+        self.stalled_pages.set(if items.is_empty() {
+            self.stalled_pages.get() + 1
+        } else {
+            0
+        });
+        let more = more && self.stalled_pages.get() < 3;
         let covers = Covers::default();
         for item in items {
             let (s, m, url) = (shell.clone(), manifest.clone(), string(item, "url"));
@@ -225,7 +234,7 @@ impl AuthorSearch {
             covers,
             Default::default(),
         );
-        if self.seen.borrow().is_empty() {
+        if self.seen.borrow().is_empty() && !more {
             self.footer.append(&label(&shell.tr("没有找到匹配的作者")));
         } else if more {
             let state = Rc::downgrade(self);

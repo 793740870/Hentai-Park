@@ -411,8 +411,10 @@ public static class DiscoverAndSearchViews
         brandStack.Children.Add(nameCol);
         topGrid.Children.Add(brandStack);
 
-        var isListLayout = initialListLayout ?? (rec.Manifest.BrowseLayout == "list" ||
-            rec.Manifest.BrowseLayout != "grid" && rec.Manifest.Type is "novel" or "article");
+        var layoutOverride = initialListLayout;
+        var defaultListLayout = rec.Manifest.BrowseLayout == "list" ||
+            rec.Manifest.BrowseLayout != "grid" && rec.Manifest.Type is "novel" or "article";
+        var isListLayout = layoutOverride ?? defaultListLayout;
         var reference = rec.Manifest.Capabilities.MetadataOnly || rec.Manifest.Capabilities.RankingOnly && rec.Manifest.Capabilities.MetadataDetail;
         var currentKeyword = initialKeyword ?? string.Empty;
         var currentFeed = initialFeed ?? rec.Manifest.OpeningFeed(AppSettings.Instance.HomePreferLatest);
@@ -490,7 +492,7 @@ public static class DiscoverAndSearchViews
         // A separate navigation entry keeps the directory selection and scroll anchor intact.
         void SearchWorks()
         {
-            var list = isListLayout;
+            var list = layoutOverride;
             window.NavigatePrimary(() => CreateSourceBrowseView(sourceKey, null, callbacks, window, category: category,
                 focusSearch: true, initialListLayout: list), true, pageGrid);
         }
@@ -797,6 +799,17 @@ public static class DiscoverAndSearchViews
             var added = page.Sections.SelectMany(section => section.Items).Concat(page.Items)
                 .Where(item => seen.Add(item.Uid)).ToList();
             cachedItems.AddRange(added);
+            if (layoutOverride is null && cachedItems.Count == added.Count)
+            {
+                var list = defaultListLayout || added.Count > 0 && added.All(item => item.MediaKind == "novel");
+                if (list != isListLayout)
+                {
+                    isListLayout = list;
+                    header.SetLayout(list);
+                    UpdateLayoutButton();
+                    append = false;
+                }
+            }
             var visible = added.Where(Visible).ToList();
             emptyPages = visible.Count > 0 ? 0 : emptyPages + 1;
             if (visible.Count > 0)
@@ -827,7 +840,7 @@ public static class DiscoverAndSearchViews
                     if (!pageGrid.IsLoaded || feed.Key != currentFeed || !directoryOpen) return;
                     var next = (JsonObject)preset.DeepClone();
                     next["filters"] = values;
-                    var list = isListLayout;
+                    var list = layoutOverride;
                     window.NavigatePrimary(() => CreateSourceBrowseView(sourceKey, null, callbacks, window, category: category,
                         initialFeed: feed.Key, directoryPreset: next, initialListLayout: list, directoryLabel: caption), true, pageGrid);
                 });
@@ -1547,7 +1560,7 @@ public static class DiscoverAndSearchViews
                     {
                         var id = currentFeed;
                         var saved = (JsonObject)preset.DeepClone();
-                        var list = isListLayout;
+                        var list = layoutOverride;
                         window.NavigatePrimary(() => CreateSourceBrowseView(sourceKey, null, callbacks, window, category: category,
                             initialFeed: id, directoryPreset: saved, initialListLayout: list, forceDirectory: true), true, pageGrid);
                     }));
@@ -1691,6 +1704,7 @@ public static class DiscoverAndSearchViews
         void SwitchLayout(bool list)
         {
             header.Collapse();
+            layoutOverride = list;
             if (list == isListLayout) return;
             var anchor = Anchor();
             isListLayout = list;

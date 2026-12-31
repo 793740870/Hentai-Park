@@ -43,7 +43,7 @@ fn authors<'a>(manifest: &Value, data: &'a Value) -> Result<&'a [Value], &'stati
     Ok(items)
 }
 
-/// 返回本页新增作者和是否可继续，重名用户保留，重复页或达到总数即停止。
+/// 返回本页新增作者和是否可继续，重名用户保留，由调用方限制连续无新增的页数。
 pub(super) fn candidates<'a>(
     manifest: &Value,
     data: &'a Value,
@@ -53,8 +53,7 @@ pub(super) fn candidates<'a>(
         .iter()
         .filter(|item| seen.insert(item["id"].as_str().unwrap_or_default().to_owned()))
         .collect();
-    let more = !rows.is_empty()
-        && data["hasNext"] == true
+    let more = data["hasNext"] == true
         && data["total"]
             .as_u64()
             .is_none_or(|n| (seen.len() as u64) < n);

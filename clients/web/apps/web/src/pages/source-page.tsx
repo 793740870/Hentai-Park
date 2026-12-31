@@ -243,7 +243,7 @@ function SourceFilterFields({
   browse = false,
   results = false,
   onApplied, onReapply,
-  feedKey, view = defaultLayout(manifest),
+  feedKey, view,
 }: SourceFormProps & { feedKey: string }) {
   const params = new URLSearchParams(window.location.search);
   const prefs = usePreferences();
@@ -433,13 +433,13 @@ function SourceFilterFields({
       const destination = new URLSearchParams(params);
       for (const key of ['cursor', 'filters', 'from', 'to', 'directory']) destination.delete(key);
       destination.set('feed', feedKey);
-      destination.set('view', view);
+      if (view) destination.set('view', view);
       destination.set('filters', '');
       applied.forEach((value, key) => destination.set(key, value));
       navigate('/source/' + encodeURIComponent(source) + '?' + destination);
     } else {
       navigate('/search?' + new URLSearchParams({
-        q: term.trim(), scope: caps.search === true ? 'all' : 'metadata', source, view,
+        q: term.trim(), scope: caps.search === true ? 'all' : 'metadata', source, ...(view ? {view} : {}),
         ...Object.fromEntries(applied),
         ...(keywords ? { keywords: JSON.stringify(keywords) } : {}),
       }));
@@ -1203,13 +1203,15 @@ export function SourcePage({
   const ungrouped = resultFilter.apply(feed.data?.items ?? []);
   const sourceTitle = pluginText(manifest, String(manifest.name ?? source));
   const currentTab = authorView ? undefined : feeds.find((item) => item.key === activeFeed);
-  const effectiveLayout = layoutOverride ?? defaultLayout(manifest);
+  const effectiveLayout = layoutOverride ?? defaultLayout(manifest, feed.data?.items);
+  const viewQuery = layoutOverride ? '&view=' + layoutOverride : '';
   const filterCount = activeFilterCount(activeValues, declarations, directory?.keys)
     + Number(!!from) + Number(!!to) + resultFilter.count;
   const locallyEmpty = resultFilter.count > 0 && !sections.length && !ungrouped.length
     && Boolean(feed.data?.items.length || feed.data?.sections.some(section => section.items.length));
   const feedHref = (values: Record<string, unknown>, options: { directory?: boolean; clear?: boolean } = {}) => {
-    const params = new URLSearchParams({ feed: activeFeed, view: effectiveLayout, filters: JSON.stringify(values) });
+    const params = new URLSearchParams({ feed: activeFeed, filters: JSON.stringify(values) });
+    if (layoutOverride) params.set('view', layoutOverride);
     if (options.directory) params.set('directory', '1');
     if (from && !options.clear) params.set('from', from);
     if (to && !options.clear) params.set('to', to);
@@ -1276,7 +1278,7 @@ export function SourcePage({
           {capabilities.search === true || capabilities.metadataSearch === true ? (
             <a
               className="chip"
-              href={'/search?source=' + encodeURIComponent(source) + '&view=' + effectiveLayout + (capabilities.search === true ? '' : '&scope=metadata')}
+              href={'/search?source=' + encodeURIComponent(source) + viewQuery + (capabilities.search === true ? '' : '&scope=metadata')}
               aria-haspopup="dialog"
               onClick={(event) => {
                 if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -1336,7 +1338,7 @@ export function SourcePage({
           ) : !authorView && feeds.length ? (
             <nav className="feed-tabs" aria-label={t('站点分区')}>
               {feeds.map((item) => {
-                const href = '/source/' + encodeURIComponent(source) + '?feed=' + encodeURIComponent(item.key) + '&view=' + effectiveLayout;
+                const href = '/source/' + encodeURIComponent(source) + '?feed=' + encodeURIComponent(item.key) + viewQuery;
                 return (
                   <a
                     key={item.key}
@@ -1361,7 +1363,7 @@ export function SourcePage({
                 ? <AuthorSearch source={source} navigate={to => {setSearchOpened(false); navigate(to);}}
                     login={() => {setSearchOpened(false); openAccount();}} />
                 : <SourceSearchForm key={source} source={source} manifest={manifest}
-                    navigate={to => {setSearchOpened(false); navigate(to);}} view={effectiveLayout} />}
+                    navigate={to => {setSearchOpened(false); navigate(to);}} view={layoutOverride} />}
             </AdaptiveSheet>
           )}
         </>
@@ -1378,7 +1380,7 @@ export function SourcePage({
           {resultFilter.controls}
           <h3>{t('站点条件')}</h3>
           <SourceSearchForm
-            view={effectiveLayout}
+            view={layoutOverride}
             key={'browse:' + source + (browseFeed ?? '') + (browseFilters ?? '')}
             source={source}
             manifest={manifest}

@@ -217,7 +217,12 @@ fn open_site_search(c: &Rc<Catalog>) {
         String::new(),
         false,
     );
-    list.list_layout.set(c.list_layout.get());
+    list.layout_override.set(c.layout_override.get());
+    list.set_layout(
+        c.layout_override
+            .get()
+            .unwrap_or_else(|| list_layout(&c.manifest)),
+    );
     page.body.append(&search);
     bind_site_search(&list, &search);
     list.mount();
@@ -400,6 +405,8 @@ struct LocalFilters {
 
 struct Catalog {
     list_layout: Cell<bool>,
+    layout_override: Cell<Option<bool>>,
+    layout_button: gtk::Button,
     filters: RefCell<LocalFilters>,
     controls: gtk::Box,
     filter_button: gtk::Button,
@@ -448,6 +455,8 @@ impl Catalog {
             shell,
             page,
             list_layout: Cell::new(list_layout(&m)),
+            layout_override: Cell::new(None),
+            layout_button: gtk::Button::new(),
             manifest: m,
             author_link: RefCell::default(),
             feed: RefCell::new(feed),
@@ -615,6 +624,21 @@ impl Catalog {
         }
     }
 
+    fn set_layout(&self, list: bool) {
+        self.list_layout.set(list);
+        self.layout_button.set_icon_name(if list {
+            "view-grid-symbolic"
+        } else {
+            "view-list-symbolic"
+        });
+        self.layout_button
+            .set_tooltip_text(Some(&self.shell.tr(if list {
+                "切换为网格"
+            } else {
+                "切换为列表"
+            })));
+    }
+
     fn append_matches(self: &Rc<Self>, mut items: Vec<Value>, continuation: Option<Value>) -> bool {
         let c = self;
         let source = string(&c.manifest, "key");
@@ -647,6 +671,11 @@ impl Catalog {
         });
         if items.is_empty() {
             return false;
+        }
+        if c.layout_override.get().is_none() && c.grid.borrow().is_none() {
+            c.set_layout(
+                list_layout(&c.manifest) || items.iter().all(|item| item["mediaKind"] == "novel"),
+            );
         }
         let list = c.list_layout.get();
         let (w, h) = c
@@ -719,22 +748,10 @@ impl Catalog {
             }
         });
         bar.append(&self.directory_button);
-        let toggle = gtk::Button::new();
-        let update = |button: &gtk::Button, shell: &Shell, list: bool| {
-            button.set_icon_name(if list {
-                "view-grid-symbolic"
-            } else {
-                "view-list-symbolic"
-            });
-            button.set_tooltip_text(Some(&shell.tr(if list {
-                "切换为网格"
-            } else {
-                "切换为列表"
-            })));
-        };
-        update(&toggle, &self.shell, self.list_layout.get());
+        let toggle = &self.layout_button;
+        self.set_layout(self.list_layout.get());
         let owner = Rc::downgrade(self);
-        toggle.connect_clicked(move |b| {
+        toggle.connect_clicked(move |_| {
             let Some(c) = owner.upgrade() else { return };
             let anchor = c.grid.borrow().as_ref().and_then(|grid| {
                 let mut child = grid.first_child();
@@ -750,8 +767,9 @@ impl Catalog {
                 }
                 None
             });
-            c.list_layout.set(!c.list_layout.get());
-            update(b, &c.shell, c.list_layout.get());
+            let list = !c.list_layout.get();
+            c.layout_override.set(Some(list));
+            c.set_layout(list);
             if c.loaded.borrow().is_empty() {
                 return;
             }
@@ -776,7 +794,7 @@ impl Catalog {
                 }
             }
         });
-        bar.append(&toggle);
+        bar.append(toggle);
         let popup = gtk::Popover::new();
         let jump = gtk::MenuButton::builder()
             .label(self.shell.tr("跳转指定页"))
@@ -1874,7 +1892,7 @@ fn render_detail(
                 let label = s.tr(if blocked { "取消屏蔽" } else { "屏蔽作者" });
                 let toggle = gtk::Button::with_label(&format!("{label} · {name}"));
                 let update = refresh.clone();
-                toggle.connect_clicked(move |b| {
+                toggle.connect_clicked(move |_| {
                     s.toggle_author_block(src.clone(), name.clone(), &id, b, update.clone());
                 });
                 management.append(&toggle);

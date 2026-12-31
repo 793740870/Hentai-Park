@@ -79,6 +79,7 @@ internal static class AuthorDirectoryView
         Grid.SetRow(results, 1);
         root.Children.Add(results);
         var ids = new HashSet<string>(StringComparer.Ordinal);
+        var stalledPages = 0;
         var sources = AppHost.Instance.Sources;
         CancellationTokenSource? pending = null;
         Task<bool> Review(SiteVerification page, CancellationToken token) =>
@@ -90,6 +91,7 @@ internal static class AuthorDirectoryView
             pending?.Cancel();
             pending = null;
             ids.Clear();
+            stalledPages = 0;
             candidates.Children.Clear();
             actions.Children.Clear();
             results.ChangeView(null, 0, null, true);
@@ -141,9 +143,10 @@ internal static class AuthorDirectoryView
                     button.Click += (_, _) => window.OpenSource(source.Key, link: author.Url, returnView: root);
                     candidates.Children.Add(button);
                 }
-                if (ids.Count == 0) Notice(L.Tr("没有找到匹配的作者"));
-                if (result.HasNext && ids.Count > previous && (result.Total is null || ids.Count < result.Total))
+                stalledPages = ids.Count > previous ? 0 : stalledPages + 1;
+                if (result.HasNext && stalledPages < 3 && (result.Total is null || ids.Count < result.Total))
                     actions.Children.Add(ParkKit.TonalButton(L.Tr("加载更多"), onClick: () => _ = Search(keyword, page + 1)));
+                else if (ids.Count == 0) Notice(L.Tr("没有找到匹配的作者"));
             }
             catch (Exception) when (request.IsCancellationRequested)
             {

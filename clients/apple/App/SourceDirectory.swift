@@ -1008,6 +1008,7 @@ private struct FirstSiteWork: PreferenceKey {
   @State private var input = ""
   @State private var keyword = ""
   @State private var authors: [SiteAuthorPage.Author] = []
+  @State private var stalledPages = 0
   @State private var page = 1
   @State private var more = false
   @State private var profile: URL?
@@ -1083,7 +1084,7 @@ private struct FirstSiteWork: PreferenceKey {
         }
         if loading { ProgressView() }
         if initial == nil && profile == nil {
-          if !loading && problem == nil && !keyword.isEmpty && authors.isEmpty {
+          if !loading && problem == nil && !keyword.isEmpty && authors.isEmpty && !more {
             Text(tr("没有找到匹配的作者"))
           }
           List {
@@ -1147,9 +1148,10 @@ private struct FirstSiteWork: PreferenceKey {
         selected = result.selected
         labels = options
       } else {
-        let previous = authors.count
+        let previous = page == 1 ? 0 : authors.count
         authors = SourceResultsMerge.page(authors, result.items, replace: page == 1, id: \.id)
-        more = result.hasNext && authors.count > previous && (result.total.map { authors.count < $0 } ?? true)
+        stalledPages = authors.count > previous ? 0 : (page == 1 ? 1 : stalledPages + 1)
+        more = result.hasNext && stalledPages < 3 && (result.total.map { authors.count < $0 } ?? true)
       }
     } catch {
       guard !Task.isCancelled else { return }
@@ -1166,7 +1168,7 @@ struct SiteBrowseBookmark {
   let feed: String?
   let keyword: String
   let filterSearch: Bool
-  let listMode: Bool
+  let listMode: Bool?
   let local: SiteResultFilters
   let preset: SiteFilterPreset?
   let remembered: Bool
@@ -1334,7 +1336,7 @@ struct DirectoryVisit {
   var chapter: ChapterKey?
 
   // Reopen the chooser. The user must confirm before any directory results are requested.
-  func rememberDirectory(feed: String, listMode: Bool, local: SiteResultFilters, hasOrigin: Bool) {
+  func rememberDirectory(feed: String, listMode: Bool?, local: SiteResultFilters, hasOrigin: Bool) {
     if bookmark?.directory != true { directoryParent = hasOrigin ? bookmark : nil }
     firstWorkID = nil
     bookmark = SiteBrowseBookmark(feed: feed, keyword: "", filterSearch: false, listMode: listMode,
@@ -1456,7 +1458,13 @@ struct DirectoryVisit {
   @StateObject private var filterLabels = TagLabels()
   @Environment(\.autoTranslateContent) private var automaticTranslation
   @StateObject private var translationPage = TranslationPage()
-  @State private var listMode = false
+  @State private var layoutOverride: Bool?
+  private var listMode: Bool {
+    if let layoutOverride { return layoutOverride }
+    if !works.isEmpty && works.allSatisfy({ $0.mediaKind == "novel" }) { return true }
+    let layout = catalog?.browseLayout ?? site.browseLayout
+    return layout == "list" || (layout != "grid" && site.mediaType == "novel")
+  }
   @Environment(\.sizeCategory) private var textSize
   @State private var confirmReveal = false
   private var allowsGrid: Bool {
@@ -1602,7 +1610,7 @@ struct DirectoryVisit {
             anchor: anchor, page: position)
         }
       }
-      libraryPath.rememberDirectory(feed: feed, listMode: listMode, local: localFilters,
+      libraryPath.rememberDirectory(feed: feed, listMode: layoutOverride, local: localFilters,
                                     hasOrigin: directoryOrigin != nil)
       return
     }
@@ -1618,7 +1626,7 @@ struct DirectoryVisit {
       preset = SiteFilterPreset(filters: safe, common: common, dates: dateRanges[scope])
     }
     libraryPath.bookmark = SiteBrowseBookmark(feed: feed, keyword: keyword, filterSearch: filterSearch,
-      listMode: listMode, local: localFilters, preset: preset, remembered: remembered.contains(scope),
+      listMode: layoutOverride, local: localFilters, preset: preset, remembered: remembered.contains(scope),
       anchor: anchor, page: anchor.flatMap { resultPages[$0] } ?? previousPage ?? 1)
   }
 
@@ -1637,7 +1645,7 @@ struct DirectoryVisit {
     keyword = saved.keyword
     filterSearch = saved.filterSearch
     if scope != originalScope { restoredScope = scope }
-    listMode = saved.listMode
+    layoutOverride = saved.listMode
     voiceForm = saved.local.form
     voiceLanguage = saved.local.language
     hidePreviewItems = saved.local.hidePreviews
@@ -1781,7 +1789,7 @@ struct DirectoryVisit {
           Button {
             ParkHaptics.selection()
             returnWorkID = firstWorkID
-            listMode.toggle()
+            layoutOverride = !listMode
           } label: {
             Image(systemName: listMode ? "square.grid.2x2" : "list.bullet")
           }
@@ -2214,8 +2222,6 @@ struct DirectoryVisit {
           try Task.checkCancellation()
           guard self.attempt == attempt else { return }
           catalog = options
-          let layout = options.browseLayout ?? site.browseLayout
-          listMode = layout == "list" || (layout != "grid" && site.mediaType == "novel")
           if keyword.isEmpty, !filterSearch, let saved = resumeBookmark(options) {
             pendingBookmark = saved
             requestKeyword = saved.keyword
