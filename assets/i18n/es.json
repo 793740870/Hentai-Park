@@ -2478,5 +2478,19 @@
   "未找到上次浏览的作品，已保留加载的收藏": "No se encontró la última obra que viste. Se conservan los favoritos cargados.",
   "历史记录已变化，本次未删除。请核对后重试。": "El historial cambió. No se eliminó nada. Revisa las entradas y vuelve a intentarlo.",
   "修改订阅目标": "Modificar objetivo de suscripción",
-  "打开作品详情页，在标签菜单中选择“{action}”。": "Abre la ficha de una obra y elige «{action}» en el menú de la etiqueta."
+  "打开作品详情页，在标签菜单中选择“{action}”。": "Abre la ficha de una obra y elige «{action}» en el menú de la etiqueta.",
+  "全部状态": "Todos los estados",
+  "检测可用性": "Comprobar disponibilidad",
+  "可用": "Disponible",
+  "不可用": "No disponible",
+  "未检测": "Sin comprobar",
+  "需处理": "Requiere atención",
+  "不支持检测": "Comprobación no compatible",
+  "网络异常": "Error de red",
+  "自动停用": "Desactivado automáticamente",
+  "手动停用": "Desactivado manualmente",
+  "安装并检测": "Instalar y comprobar",
+  "部分站点未通过检查": "Algunos sitios no superaron la comprobación",
+  "检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。": "Comprueba la lista predeterminada y desactiva los sitios no disponibles. Si vuelven a funcionar, se reactivan al comprobarlos de nuevo. Se omiten los desactivados manualmente.",
+  "外置插件源": "Repositorios de complementos externos"
 }

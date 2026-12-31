@@ -196,11 +196,47 @@ pub fn set_enabled(root: &Path, key: &str, enabled: bool) -> Result<()> {
         .iter_mut()
         .find(|s| s["key"] == key)
         .ok_or(Error::InvalidJournal)?;
-    if row["enabled"].as_bool().unwrap_or(true) != enabled {
+    if row["enabled"].as_bool().unwrap_or(true) != enabled || row["disabledByCheck"] == true {
+        row.as_object_mut().unwrap().remove("disabledByCheck");
         row["enabled"] = json!(enabled);
         put_json(root, "sources.json", &list)?;
     }
     Ok(())
+}
+
+/// 调用方持有登记表写锁。只提交本轮检测期间未变动的记录，不调整顺序。
+pub fn save_checks(
+    root: &Path,
+    checks: &std::collections::HashMap<String, (Value, &'static str)>,
+) -> Result<Vec<String>> {
+    let mut list = registry(root)?;
+    let mut applied = Vec::new();
+    let mut changed = false;
+    for row in list["sources"].as_array_mut().unwrap() {
+        let key = row["key"].as_str().ok_or(Error::InvalidJournal)?;
+        let Some((snapshot, status)) = checks.get(key) else {
+            continue;
+        };
+        if row != snapshot || (row["enabled"] == false && row["disabledByCheck"] != true) {
+            continue;
+        }
+        applied.push(key.to_owned());
+        if row["availability"] != *status {
+            row["availability"] = json!(status);
+        }
+        if *status == "unavailable" {
+            row["enabled"] = json!(false);
+            row["disabledByCheck"] = json!(true);
+        } else if *status == "available" && row["disabledByCheck"] == true {
+            row["enabled"] = json!(true);
+            row.as_object_mut().unwrap().remove("disabledByCheck");
+        }
+        changed |= row != snapshot;
+    }
+    if changed {
+        put_json(root, "sources.json", &list)?;
+    }
+    Ok(applied)
 }
 
 /// 调用方持有登记表写锁。只更新顺序，保留并发安装或配置留下的全部字段。

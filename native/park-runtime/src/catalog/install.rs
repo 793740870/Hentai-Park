@@ -303,6 +303,26 @@ impl SourceCatalog {
         self.warm.invalidate(key);
         park_storage::plugins::set_enabled(&self.root, key, enabled).map_err(|_| Error::Storage)
     }
+    pub fn save_site_checks(
+        &self,
+        checks: &HashMap<String, (Value, &'static str)>,
+        call: &Invocation,
+    ) -> Result<Vec<String>, Error> {
+        let _lock = self.lock(true, call)?;
+        call.check()?;
+        let applied =
+            park_storage::plugins::save_checks(&self.root, checks).map_err(|_| Error::Storage)?;
+        for key in &applied {
+            // 只回收检测后仍停用的运行时，避免清空可用站点的翻页会话。
+            let (snapshot, status) = &checks[key];
+            if *status == "unavailable" || (snapshot["enabled"] == false && *status != "available")
+            {
+                self.warm.invalidate(key);
+            }
+        }
+        Ok(applied)
+    }
+
     pub fn edit_sites(
         &self,
         keys: &[String],
@@ -336,6 +356,7 @@ impl SourceCatalog {
                 _ => {
                     for row in rows.iter_mut().filter(|row| chosen(row)) {
                         row["enabled"] = json!(action == "enable");
+                        row.as_object_mut().unwrap().remove("disabledByCheck");
                     }
                 }
             }
@@ -564,6 +585,7 @@ impl SourceCatalog {
                 row["order"] = meta["order"].clone();
             }
         }
+        row.as_object_mut().unwrap().remove("availability");
         row["version"] = preview.manifest["version"].clone();
         row["origin"] = json!(origin);
         row["url"] = json!(preview.url);

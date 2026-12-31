@@ -740,3 +740,163 @@ impl SourceService {
         repository_update(old, &[entry])
     }
 }
+
+// 仓库只提供候选项。信任确认针对实际脚本、实际权限和当时的安装记录。
+struct ReviewedPlugin {
+    index: usize,
+    key: String,
+    url: String,
+    digest: String,
+    summary: Value,
+    existing: Option<Value>,
+    offer: Option<Arc<PluginOffer>>,
+}
+
+#[derive(Object)]
+pub struct RepositoryReview {
+    catalog: Arc<SourceCatalog>,
+    address: String,
+    app: String,
+    sites: Vec<ReviewedPlugin>,
+}
+
+fn review_summary(p: &PluginPreview, index: usize) -> Value {
+    json!({
+        "index":index,"key":p.manifest["key"],"name":p.manifest["name"],
+        "version":p.manifest["version"],"domains":SourceService::declared_domains(&p.manifest),
+        "host":Url::parse(&p.url).ok().and_then(|url| url.host_str().map(str::to_owned)),
+        "previous":p.existing.as_ref().and_then(|r| r["version"].as_str()),
+        "sha256":p.sha256
+    })
+}
+
+#[uniffi::export]
+impl RepositoryReview {
+    pub fn description(&self) -> String {
+        Value::Array(self.sites.iter().map(|site| site.summary.clone()).collect()).to_string()
+    }
+}
+
+#[uniffi::export]
+impl SourceService {
+    pub fn preview_repository_batch(
+        &self,
+        address: String,
+        entries: String,
+        replacing: Vec<String>,
+        app: String,
+        request: Arc<Request>,
+    ) -> Result<Arc<RepositoryReview>> {
+        let entries: Vec<Value> =
+            serde_json::from_str(&entries).map_err(|_| SourceFailure::Unsupported)?;
+        if entries.is_empty() || entries.len() > 4096 {
+            return Err(SourceFailure::Unsupported);
+        }
+        let replacing: HashSet<_> = replacing.into_iter().collect();
+        let mut seen = HashSet::new();
+        let mut sites = Vec::new();
+        let mut remaining = 16 * 1024 * 1024;
+        for (index, entry) in entries.iter().enumerate() {
+            if request.cancelled.is_cancelled() {
+                return Err(SourceFailure::Cancelled);
+            }
+            let Some(url) = entry["url"].as_str() else {
+                continue;
+            };
+            let expected = entry["key"].as_str();
+            if expected.is_some_and(|k| seen.contains(k)) {
+                continue;
+            }
+            let offer = match self.preview_repository_plugin(
+                url.into(),
+                entry["sha256"].as_str().map(str::to_owned),
+                Some(address.clone()),
+                expected.map(str::to_owned),
+                app.clone(),
+                request.clone(),
+            ) {
+                Ok(offer) => offer,
+                Err(SourceFailure::Cancelled) => return Err(SourceFailure::Cancelled),
+                Err(_) => continue,
+            };
+            let Some(p) = &offer.preview else { continue };
+            let key = value(&p.manifest, "key")?.to_owned();
+            if p.existing.is_some() != expected.is_some_and(|k| replacing.contains(k))
+                || entry["version"]
+                    .as_str()
+                    .is_some_and(|v| p.manifest["version"] != v)
+                || p.resets_private_state("url")
+                || !seen.insert(key.clone())
+            {
+                continue;
+            }
+            let size = p.script_len() + p.manifest.to_string().len();
+            let cached = if size <= remaining {
+                remaining -= size;
+                Some(offer.clone())
+            } else {
+                None
+            };
+            sites.push(ReviewedPlugin {
+                index,
+                key,
+                url: url.into(),
+                digest: p.sha256.clone(),
+                existing: p.existing.clone(),
+                summary: review_summary(p, index),
+                offer: cached,
+            });
+        }
+        Ok(Arc::new(RepositoryReview {
+            catalog: self.catalog.clone(),
+            address,
+            app,
+            sites,
+        }))
+    }
+
+    pub fn confirm_repository_batch(
+        &self,
+        review: Arc<RepositoryReview>,
+        browser: Box<dyn RecoveryBrowser>,
+        request: Arc<Request>,
+    ) -> Result<Vec<String>> {
+        if !Arc::ptr_eq(&review.catalog, &self.catalog) {
+            return Err(SourceFailure::Unsupported);
+        }
+        let bridge = Browser(browser.as_ref());
+        let mut installed = Vec::new();
+        for site in &review.sites {
+            if request.cancelled.is_cancelled() {
+                return Err(SourceFailure::Cancelled);
+            }
+            let offer = match &site.offer {
+                Some(cached) => cached.clone(),
+                None => match self.preview_repository_plugin(
+                    site.url.clone(),
+                    Some(site.digest.clone()),
+                    Some(review.address.clone()),
+                    Some(site.key.clone()),
+                    review.app.clone(),
+                    request.clone(),
+                ) {
+                    Ok(offer) => offer,
+                    Err(SourceFailure::Cancelled) => return Err(SourceFailure::Cancelled),
+                    Err(_) => continue,
+                },
+            };
+            let Some(p) = &offer.preview else { continue };
+            if p.existing != site.existing || review_summary(p, site.index) != site.summary {
+                continue;
+            }
+            if self
+                .catalog
+                .install(p, "url", Some(&bridge), budget(&request))
+                .is_ok()
+            {
+                installed.push(site.key.clone());
+            }
+        }
+        Ok(installed)
+    }
+}

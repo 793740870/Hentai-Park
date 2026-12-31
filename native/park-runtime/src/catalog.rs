@@ -29,11 +29,19 @@ pub struct Installed {
     #[serde(default, rename = "categoryOverride")]
     pub category_override: Option<String>,
     pub enabled: Option<bool>,
+    #[serde(default, rename = "disabledByCheck")]
+    pub disabled_by_check: bool,
 }
 #[derive(Deserialize)]
 struct Registry {
     sources: Vec<Installed>,
 }
+enum Operation {
+    Normal,
+    CheckFeed,
+    ManagedAccount(bool),
+}
+
 type ManifestKey = (String, String, Option<String>);
 type ManifestSlot = Arc<Mutex<Option<Value>>>;
 
@@ -312,7 +320,19 @@ impl SourceCatalog {
         call: Invocation,
         expected_digest: Option<&str>,
     ) -> Result<(Value, Value, String), Error> {
-        self.run_method(key, method, args, call, expected_digest, None)
+        self.run_method(key, method, args, call, expected_digest, Operation::Normal)
+    }
+
+    /// 只允许显式复测自动停用的站点。手动停用的脚本不运行。
+    pub fn check_feed(
+        &self,
+        key: &str,
+        args: &[Value],
+        call: Invocation,
+        digest: Option<&str>,
+    ) -> Result<Value, Error> {
+        self.run_method(key, "feed", args, call, digest, Operation::CheckFeed)
+            .map(|(_, response, _)| response)
     }
 
     pub fn set_managed_account(
@@ -321,8 +341,14 @@ impl SourceCatalog {
         enabled: bool,
         call: Invocation,
     ) -> Result<Value, Error> {
-        let (_, result, _) =
-            self.run_method(key, "account.enableManaged", &[], call, None, Some(enabled))?;
+        let (_, result, _) = self.run_method(
+            key,
+            "account.enableManaged",
+            &[],
+            call,
+            None,
+            Operation::ManagedAccount(enabled),
+        )?;
         Ok(result)
     }
 
@@ -333,10 +359,13 @@ impl SourceCatalog {
         args: &[Value],
         call: Invocation,
         expected_digest: Option<&str>,
-        managed: Option<bool>,
+        operation: Operation,
     ) -> Result<(Value, Value, String), Error> {
         call.check()?;
-        let _restore = self.lock(managed.is_some() || method == "account.logout", &call)?;
+        let _restore = self.lock(
+            matches!(operation, Operation::ManagedAccount(_)) || method == "account.logout",
+            &call,
+        )?;
         if !crate::source_key(key) {
             return Err(Error::Config);
         }
@@ -362,9 +391,13 @@ impl SourceCatalog {
             }
         };
         let source = self
-            .installed()?
+            .registered()?
             .into_iter()
-            .find(|s| s.key == key)
+            .find(|s| {
+                s.key == key
+                    && (s.enabled != Some(false)
+                        || (matches!(operation, Operation::CheckFeed) && s.disabled_by_check))
+            })
             .ok_or(Error::Config)?;
         let bytes = read_script(&self.root, key, &source.sha256)?;
         let (manifest, sha_digest) = self.inspect_script_cached(&source, &bytes, call.clone())?;
@@ -379,7 +412,9 @@ impl SourceCatalog {
         }
         let script = bytes.trim_start_matches('\u{feff}');
         if method == "account.enableManaged" {
-            let enabled = managed.ok_or(Error::Unsupported)?;
+            let Operation::ManagedAccount(enabled) = operation else {
+                return Err(Error::Unsupported);
+            };
             if manifest["account"]["managedAccount"] != true {
                 return Err(Error::Unsupported);
             }
