@@ -575,7 +575,7 @@ private extension ProgressSession.ManagedSite {
         retry = nil
       }
       if Task.isCancelled && refresh {
-        changed(clearSummary: false)
+        if batch != nil { changed(clearSummary: false) }
         await Task { await reloadAfterStop(batch) }.value
       }
       if Task.isCancelled { retry = nil }
@@ -650,7 +650,7 @@ private extension ProgressSession.ManagedSite {
     if !afterInstall { checkedKeys.removeAll(); installedKeys.removeAll() }
     operationTitle = "检测可用性"
     let applied = try await session.checkSites(library, keys: keys, request: beginBatchRequest())
-    changed(clearSummary: false)
+    // 仅更新检测结果，保留待审阅的插件更新和用户的站点排序。
     checkedKeys.formUnion(applied)
   }
 
