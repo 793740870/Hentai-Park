@@ -543,6 +543,25 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     interests.set_child(Some(&flow));
     appearance.append(&interests);
 
+    let playback = group("播放设置");
+    let seek = gtk::DropDown::from_strings(&["5", "10", "15", "30"]);
+    let seconds = [5_i64, 10, 15, 30];
+    seek.set_selected(
+        seconds
+            .iter()
+            .position(|&v| Some(v) == app.pref_i64("videoDoubleTapSeekSeconds"))
+            .unwrap_or(0) as u32,
+    );
+    field_row(&playback, &app.tr("双击快进/快退秒数"), &seek);
+    let hold = gtk::DropDown::from_strings(&["2×", "3×", "4×"]);
+    hold.set_selected(
+        app.pref_i64("videoLongPressSpeed")
+            .filter(|v| (2..=4).contains(v))
+            .unwrap_or(2) as u32
+            - 2,
+    );
+    field_row(&playback, &app.tr("长按倍速"), &hold);
+
     let reading = group("漫画");
     let comic_awake = gtk::CheckButton::with_label(&app.tr("阅读时保持屏幕常亮"));
     comic_awake.set_active(app.pref_bool("keepScreenOn"));
@@ -857,8 +876,23 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     let choices = ["关", "每 12 小时", "每天", "每 3 天", "每周"].map(|key| app.tr(key));
     let automatic = gtk::DropDown::from_strings(&choices.each_ref().map(String::as_str));
     let original_hours = app.pref_i64("autoBackupHours").unwrap_or(24);
-    automatic.set_selected(intervals.iter().position(|&h| h == original_hours).unwrap_or(2) as u32);
-    let sections = [appearance, comic, reading, downloads, network, privacy, filter, subscriptions];
+    automatic.set_selected(
+        intervals
+            .iter()
+            .position(|&h| h == original_hours)
+            .unwrap_or(2) as u32,
+    );
+    let sections = [
+        appearance,
+        playback,
+        comic,
+        reading,
+        downloads,
+        network,
+        privacy,
+        filter,
+        subscriptions,
+    ];
     let initial = form_values(&sections, &automatic);
     let sites = search_sites.clone();
     let interval = automatic.clone();
@@ -973,6 +1007,11 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
                 ("gridColumns".into(), json!(chosen_cols)),
                 ("dataSavingMode".into(), json!(mode)),
                 ("readerCrop".into(), json!(crop.is_active())),
+                (
+                    "videoDoubleTapSeekSeconds".into(),
+                    json!(seconds[seek.selected() as usize]),
+                ),
+                ("videoLongPressSpeed".into(), json!(hold.selected() + 2)),
                 ("readerSplitWide".into(), json!(split.is_active())),
                 ("tapToPage".into(), json!(tap.is_active())),
                 ("readerTapLayout".into(), json!(tap_layout.selected())),

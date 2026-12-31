@@ -426,6 +426,7 @@ struct Catalog {
     footer: gtk::Box,
     size: Cell<Option<(i32, i32)>>,
     grid: RefCell<Option<gtk::FlowBox>>,
+    clips: ShortList,
     shell: Rc<Shell>,
     page: Page,
     manifest: Rc<Value>,
@@ -478,6 +479,7 @@ impl Catalog {
             seen: RefCell::new(HashSet::new()),
             size: Cell::new(None),
             grid: RefCell::new(None),
+            clips: Default::default(),
             preset: RefCell::new(Value::Null),
             common: RefCell::new(json!({})),
             query: RefCell::new(String::new()),
@@ -683,11 +685,18 @@ impl Catalog {
             .get()
             .unwrap_or_else(|| card_dimensions(&c.manifest, &items));
         c.size.set(Some((w, h)));
+        let clips = is_short_list(&c.manifest).then(|| {
+            let mut feed = c.clips.borrow_mut();
+            if c.grid.borrow().is_none() { feed.0.clear(); }
+            feed.0.extend_from_slice(&items);
+            feed.1 = continuation.clone();
+            &c.clips
+        });
         let grid = c
             .grid
             .borrow_mut()
             .get_or_insert_with(|| {
-                short_video_button(&c.shell, &c.out, &c.manifest, &items, continuation);
+                short_video_button(&c.shell, &c.out, &c.manifest, &items, continuation, clips);
                 let grid = card_grid(&c.shell.app, list);
                 c.out.append(&grid);
                 grid
@@ -696,7 +705,7 @@ impl Catalog {
         let covers = Covers::default();
         for item in items {
             grid.insert(
-                &build_work_card(&c.shell, &c.manifest, &item, w, h, list, &covers),
+                &browse_card(&c.shell, &c.manifest, &item, w, h, list, &covers, clips),
                 -1,
             );
         }
@@ -1144,22 +1153,18 @@ fn short_video_button(
     manifest: &Value,
     entries: &[Value],
     next: Option<Value>,
+    queue: Option<&ShortList>,
 ) {
     if !entries.is_empty()
         && (manifest["category"] == "shortvideo" || manifest["postShortVideos"] == true)
     {
-        let (s, site, videos) = (
-            shell.clone(),
-            string(manifest, "key"),
-            Rc::new(entries.to_vec()),
-        );
-        let shorts = button(&s.clone().tr("短视频模式"), move || {
+        let s = shell.clone();
+        let site = string(manifest, "key");
+        let videos = queue.cloned().unwrap_or_else(|| Rc::new(RefCell::new((entries.to_vec(), next))));
+        let shorts = button(&shell.tr("短视频模式"), move || {
+            let (items, next) = &*videos.borrow();
             crate::media::paged_short_videos(
-                &s.window,
-                s.app.clone(),
-                site.clone(),
-                videos.clone(),
-                next.clone(),
+                &s.window, s.app.clone(), site.clone(), Rc::new(items.clone()), next.clone(), None,
             )
         });
         shorts.set_halign(gtk::Align::Start);
@@ -1293,7 +1298,21 @@ pub(super) fn build_work_card(
     list: bool,
     covers: &Covers,
 ) -> gtk::Button {
-    let (button, title, _) = work_card_with_title(shell, manifest, item, w, h, list, covers);
+    browse_card(shell, manifest, item, w, h, list, covers, None)
+}
+
+type ShortList = Rc<RefCell<(Vec<Value>, Option<Value>)>>;
+
+fn is_short_list(manifest: &Value) -> bool {
+    manifest["category"] == "shortvideo" && manifest["capabilities"]["videos"] == true
+}
+
+#[allow(clippy::too_many_arguments)]
+fn browse_card(
+    shell: &Rc<Shell>, manifest: &Rc<Value>, item: &Value, w: i32, h: i32, list: bool,
+    covers: &Covers, clips: Option<&ShortList>,
+) -> gtk::Button {
+    let (button, title, _) = card_with_action(shell, manifest, item, w, h, list, covers, clips);
     translate_visible(shell, &title);
     button
 }
@@ -1320,6 +1339,14 @@ pub(super) fn work_card_with_title(
     h: i32,
     list: bool,
     covers: &Covers,
+) -> (gtk::Button, gtk::Label, Option<CardFrame>) {
+    card_with_action(shell, manifest, item, w, h, list, covers, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn card_with_action(
+    shell: &Rc<Shell>, manifest: &Rc<Value>, item: &Value, w: i32, h: i32, list: bool,
+    covers: &Covers, clips: Option<&ShortList>,
 ) -> (gtk::Button, gtk::Label, Option<CardFrame>) {
     let cover = string(item, "cover");
     let kind = item["mediaKind"]
@@ -1440,8 +1467,17 @@ pub(super) fn work_card_with_title(
     b.set_tooltip_text(item["title"].as_str());
     let (s, m, work) = (shell.clone(), manifest.clone(), item.clone());
     let open = Rc::new(move || detail(s.clone(), m.clone(), work.clone()));
-    let action = open.clone();
-    b.connect_clicked(move |_| action());
+    if let Some(clips) = clips {
+        let (shell, feed, site, id) = (shell.clone(), clips.clone(), string(manifest, "key"), string(item, "id"));
+        b.connect_clicked(move |_| {
+            let (items, next) = &*feed.borrow();
+            crate::media::paged_short_videos(&shell.window, shell.app.clone(), site.clone(),
+                Rc::new(items.clone()), next.clone(), Some(&id));
+        });
+    } else {
+        let action = open.clone();
+        b.connect_clicked(move |_| action());
+    }
     let weak = b.downgrade();
     attach_work_menu(
         &b,
@@ -1477,14 +1513,15 @@ pub(super) fn cards(
         out.append(&label(&shell.tr("暂无内容")));
         return;
     }
-    short_video_button(&shell, out, &manifest, &entries, next);
+    let clips = is_short_list(&manifest).then(|| Rc::new(RefCell::new((entries.clone(), next.clone()))));
+    short_video_button(&shell, out, &manifest, &entries, next, clips.as_ref());
     let list = list_layout(&manifest);
     let grid = card_grid(&shell.app, list);
     let (w, h) = card_dimensions(&manifest, &entries);
     let covers = Covers::default();
     for item in entries {
         grid.insert(
-            &build_work_card(&shell, &manifest, &item, w, h, list, &covers),
+            &browse_card(&shell, &manifest, &item, w, h, list, &covers, clips.as_ref()),
             -1,
         );
     }
@@ -2158,6 +2195,8 @@ fn render_detail(
             chapters.push(json!({"id":item["singleChapterId"].as_str().filter(|s|!s.is_empty()).unwrap_or("_"),"title":item["title"]}));
         }
         let directory = Rc::new(chapters.iter().map(|ch| (string(ch,"id"), string(ch,"title"))).collect::<Vec<_>>());
+        let drama = (native && kind == "video" && m["category"] != "live" && chapters.len() > 1)
+            .then(|| crate::media::episodes(&site, &string(&item, "id"), &chapters, m["category"] == "aiDrama", shell.app.clone()));
         if let Some(target_ch) = last
             .as_ref()
             .and_then(|lid| chapters.iter().find(|c| string(c, "id") == *lid))
@@ -2180,15 +2219,18 @@ fn render_detail(
                     chapter_id: target_id,
                 };
                 let (s, k, t, media) = (shell.clone(), key, target_title, kind.clone());
+                let series = drama.clone();
                 let siblings = directory.clone();
                 let cta = button(&cta_label, move || match media.as_str() {
-                    "comic" => {
+                        "comic" => {
                         reader::open_book(&s.window, s.app.clone(), k.clone(), t.clone(), false, false, siblings.clone())
                     }
                     "novel" => reader::open_book(&s.window, s.app.clone(), k.clone(), t.clone(), false, true, siblings.clone()),
-                    "video" => {
-                        crate::media::open_video(&s.window, s.app.clone(), k.clone(), t.clone())
-                    }
+                    "video" => if let Some(sequence) = &series {
+                        sequence.show_episode(&s.window, &k.chapter_id);
+                    } else {
+                        crate::media::open_video(&s.window, s.app.clone(), k.clone(), t.clone());
+                    },
                     _ => {}
                 });
                 cta.add_css_class("suggested-action");
@@ -2232,13 +2274,18 @@ fn render_detail(
                 title.clone()
             };
             let (s, k, t, media) = (shell.clone(), key.clone(), title.clone(), kind.clone());
+            let series = drama.clone();
                 let siblings = directory.clone();
             let start = button(&caption, move || match media.as_str() {
                 "comic" => {
                     reader::open_book(&s.window, s.app.clone(), k.clone(), t.clone(), false, false, siblings.clone())
                 }
                 "novel" => reader::open_book(&s.window, s.app.clone(), k.clone(), t.clone(), false, true, siblings.clone()),
-                "video" => crate::media::open_video(&s.window, s.app.clone(), k.clone(), t.clone()),
+                "video" => if let Some(sequence) = &series {
+                    sequence.show_episode(&s.window, &k.chapter_id);
+                } else {
+                    crate::media::open_video(&s.window, s.app.clone(), k.clone(), t.clone());
+                },
                 _ => {}
             });
             start.set_hexpand(true);
