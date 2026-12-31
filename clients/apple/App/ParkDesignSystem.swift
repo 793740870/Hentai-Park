@@ -1753,7 +1753,7 @@ func bookTitleLines(_ title: String) -> String {
 
 // A native toolbar or a floating panel already supplies the glass for its buttons.
 private struct ParkGlassSurfaceKey: EnvironmentKey { static let defaultValue = false }
-private extension EnvironmentValues {
+extension EnvironmentValues {
     var parkInsideGlass: Bool {
         get { self[ParkGlassSurfaceKey.self] }
         set { self[ParkGlassSurfaceKey.self] = newValue }

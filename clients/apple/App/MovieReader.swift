@@ -538,7 +538,10 @@ struct ShortPageAdvance {
           }
           if play, let player = slot.player {
             if let duration = player.currentItem?.duration.seconds, duration.isFinite, duration > 0,
-               player.currentTime().seconds >= duration - 0.2 { player.seek(to: .zero) }
+               player.currentTime().seconds >= duration - 0.2 {
+              guard await player.seek(to: .zero), !Task.isCancelled,
+                    self.generation == ticket, slot.player === player else { return }
+            }
             player.play()
           }
         }
