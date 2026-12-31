@@ -1,7 +1,7 @@
 use super::*;
 use park_net::Purpose;
 use park_storage::{
-    plugins::{registry, InstallJournal},
+    plugins::{registry, same_installation, InstallJournal},
     recovery::RecoveryBrowser,
 };
 use serde_json::json;
@@ -493,7 +493,7 @@ impl SourceCatalog {
             let _lock = self.lock(false, &call)?;
             InstallJournal::capture(&self.root, key).map_err(|_| Error::Storage)?
         };
-        if snapshot.source != preview.existing {
+        if !same_installation(snapshot.source.as_ref(), preview.existing.as_ref()) {
             return Err(Error::Config);
         }
         preview.validate_origin(origin)?;
@@ -632,7 +632,7 @@ impl SourceCatalog {
         let key = expected["key"].as_str().ok_or(Error::Config)?;
         let _lock = self.lock(true, &call)?;
         let snapshot = InstallJournal::capture(&self.root, key).map_err(|_| Error::Storage)?;
-        if snapshot.source.as_ref() != Some(expected)
+        if !same_installation(snapshot.source.as_ref(), Some(expected))
             || park_storage::plugins::is_official(expected) != official
         {
             return Err(Error::Config);

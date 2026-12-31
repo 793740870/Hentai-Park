@@ -576,7 +576,6 @@ private extension ProgressSession.ManagedSite {
         retry = nil
       }
       if Task.isCancelled && refresh {
-        if batch != nil { changed(clearSummary: false) }
         await Task { await reloadAfterStop(batch) }.value
       }
       if Task.isCancelled { retry = nil }
@@ -608,6 +607,7 @@ private extension ProgressSession.ManagedSite {
         committed.insert(row.id)
       }
     }
+    if !committed.isEmpty { changed(clearSummary: false) }
     installedKeys.formUnion(committed)
     retainPending(batch, installed: committed)
   }
@@ -1040,7 +1040,7 @@ private extension ProgressSession.ManagedSite {
       List {
         if !selecting {
           if repository.isEmpty {
-            Toggle(tr("自动检查"), isOn: Binding(get: { autoCheck }, set: { value in
+            Toggle(tr("启动时检查插件更新"), isOn: Binding(get: { autoCheck }, set: { value in
               Task { await update(inPlace: true) {
                 try await session.setPrivacyPreference("autoSourceUpdates", enabled: value)
                 autoCheck = value
@@ -1205,6 +1205,7 @@ private extension ProgressSession.ManagedSite {
   private func checkUpdates() async {
     await update {
       let result = try await session.siteUpdates(library)
+      try Task.checkCancellation()
       updates = result.0
       notice = result.1 ? "部分站点更新失败" : (updates.isEmpty ? "站点已是最新版本" : nil)
     }

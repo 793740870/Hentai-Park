@@ -278,19 +278,34 @@ pub(super) fn manage(shell: Rc<Shell>) {
             let registry = parse(&service.plugin_registry(r.clone()).map_err(source_error)?)?;
             let mut plugins = rows(&registry["sources"]).to_vec();
             plugins.sort_by_key(|v| v["order"].as_i64().unwrap_or(i64::MAX));
-            let mut descriptions = Vec::new();
-            for entry in &plugins {
-                let key = string(entry, "key");
-                let mut info = service
-                    .plugin_description(key.clone(), r.clone())
-                    .ok()
-                    .and_then(|s| parse(&s).ok())
-                    .unwrap_or_else(|| entry.clone());
-                info["key"] = Value::String(key.clone());
-                if string(&info, "name").is_empty() {
-                    info["name"] = Value::String(key);
+            let mut descriptions = Vec::with_capacity(plugins.len());
+            // Bound the time spent under the shared registry lock and keep progress visible.
+            for batch in plugins.chunks(16) {
+                let keys = batch.iter().map(|row| string(row, "key")).collect();
+                let details = parse(
+                    &service
+                        .plugin_descriptions(keys, r.clone())
+                        .map_err(source_error)?,
+                )?;
+                for entry in batch {
+                    let key = string(entry, "key");
+                    let detail = &details[&key];
+                    // A replacement or category edit can race the initial registry read.
+                    let mut info = if detail.is_object()
+                        && string(detail, "sha256").eq_ignore_ascii_case(&string(entry, "sha256"))
+                        && detail["installGeneration"] == entry["installGeneration"]
+                        && detail["categoryOverride"] == entry["categoryOverride"]
+                    {
+                        detail.clone()
+                    } else {
+                        entry.clone()
+                    };
+                    info["key"] = Value::String(key.clone());
+                    if string(&info, "name").is_empty() {
+                        info["name"] = Value::String(key);
+                    }
+                    descriptions.push(info);
                 }
-                descriptions.push(info);
                 if let Ok(mut value) = progress.lock() {
                     *value = (descriptions.len(), plugins.len());
                 }

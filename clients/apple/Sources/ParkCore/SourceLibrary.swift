@@ -794,7 +794,32 @@ extension ProgressSession {
             let rows = registry["sources"] as? [[String: Any]] else { throw SiteReadError.malformed }
       let existing = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
       var fallbackNames: [String: String]?
-      struct Details: Decodable { let name, category, description: String? }
+      struct Details: Decodable {
+        let name, category, description, sha256, installGeneration, categoryOverride: String?
+        func matches(_ row: [String: Any]) -> Bool {
+          (sha256 ?? "").lowercased() == (row["sha256"] as? String ?? "").lowercased()
+            && installGeneration == row["installGeneration"] as? String
+            && categoryOverride == row["categoryOverride"] as? String
+        }
+      }
+      var descriptions: [String: Details] = [:]
+      var missing: [String] = []
+      for row in rows {
+        guard let key = row["key"] as? String else { throw SiteReadError.malformed }
+        if let old = existing[key], old.hasDetails, let digest = old.scriptDigest, !digest.isEmpty {
+          let cached = Details(name: old.name, category: old.category, description: old.summary,
+                               sha256: digest, installGeneration: old.installGeneration, categoryOverride: old.categoryOverride)
+          if cached.matches(row) { descriptions[key] = cached; continue }
+        }
+        missing.append(key)
+      }
+      for start in stride(from: 0, to: missing.count, by: 16) {
+        try Task.checkCancellation()
+        let keys = Array(missing[start...].prefix(16))
+        let data = try service.pluginDescriptions(keys: keys, request: request)
+        let fresh = try JSONDecoder().decode([String: Details].self, from: Data(data.utf8))
+        descriptions.merge(fresh) { _, new in new }
+      }
       return try rows.sorted { ($0["order"] as? Int ?? 0) < ($1["order"] as? Int ?? 0) }.map { row in
         try Task.checkCancellation()
         guard let key = row["key"] as? String else { throw SiteReadError.malformed }
@@ -803,14 +828,8 @@ extension ProgressSession {
         let digest = (row["sha256"] as? String)?.lowercased()
         let generation = row["installGeneration"] as? String
         let category = row["categoryOverride"] as? String
-        let details: Details?
-        // A description lookup reads the registry and script again. Never reuse failed lookups.
-        if let old = existing[key], old.hasDetails, let digest, !digest.isEmpty,
-           digest == old.scriptDigest, generation == old.installGeneration, category == old.categoryOverride {
-          details = Details(name: old.name, category: old.category, description: old.summary)
-        } else {
-          details = try? JSONDecoder().decode(Details.self, from: Data(service.pluginDescription(key: key, request: request).utf8))
-        }
+        // A concurrent replacement between the registry read and the lookup must not relabel this row.
+        let details = descriptions[key].flatMap { $0.matches(row) ? $0 : nil }
         if details?.name == nil && fallbackNames == nil {
           fallbackNames = Dictionary(uniqueKeysWithValues: try library.bundledSites())
         }

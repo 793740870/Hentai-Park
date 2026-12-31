@@ -1,6 +1,7 @@
 use super::*;
 use crate::recovery::{Browser, RecoveryBrowser};
 use park_runtime::{release, PluginPreview};
+use park_storage::plugins::same_installation;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -39,6 +40,14 @@ pub(super) fn browse_budget(method: &str, request: &Request) -> Invocation {
 
 pub(super) fn budget(request: &Request) -> Invocation {
     request.invocation(45)
+}
+
+fn reviewed_installation<'a>(registry: &'a Value, expected: &Value) -> Option<&'a Value> {
+    registry["sources"]
+        .as_array()?
+        .iter()
+        .find(|row| row["key"] == expected["key"])
+        .filter(|row| same_installation(Some(row), Some(expected)))
 }
 
 #[derive(Object)]
@@ -214,6 +223,12 @@ impl SourceService {
             "description": manifest["description"]
         })
         .to_string())
+    }
+    pub fn plugin_descriptions(&self, keys: Vec<String>, request: Arc<Request>) -> Result<String> {
+        Ok(self
+            .catalog
+            .management_descriptions(&keys, || budget(&request))?
+            .to_string())
     }
     pub fn clear_site_cookies(
         &self,
@@ -553,17 +568,12 @@ impl SourceService {
         request: Arc<Request>,
     ) -> Result<Arc<PluginOffer>> {
         let registry = self.catalog.management(&budget(&request))?;
-        if !registry["sources"]
-            .as_array()
-            .unwrap()
-            .contains(&change.old)
-        {
-            return Err(SourceFailure::Unavailable);
-        }
+        let current =
+            reviewed_installation(&registry, &change.old).ok_or(SourceFailure::Unavailable)?;
         let Some(entry) = &change.entry else {
             return Ok(Arc::new(PluginOffer {
                 preview: None,
-                removed: Some(change.old.clone()),
+                removed: Some(current.clone()),
                 origin: "official".into(),
             }));
         };
@@ -577,7 +587,7 @@ impl SourceService {
             &app,
             budget(&request),
         )?;
-        if p.existing.as_ref() != Some(&change.old)
+        if !same_installation(p.existing.as_ref(), Some(current))
             || [
                 "key",
                 "version",
@@ -609,18 +619,13 @@ impl SourceService {
         let old: Value = serde_json::from_str(&expected).map_err(|_| SourceFailure::Unsupported)?;
         let key = value(&old, "key")?;
         let registry = self.catalog.management(&budget(&request))?;
-        if !registry["sources"]
-            .as_array()
-            .is_some_and(|rows| rows.contains(&old))
-        {
-            return Err(SourceFailure::Unsupported);
-        }
+        let current = reviewed_installation(&registry, &old).ok_or(SourceFailure::Unsupported)?;
         let official = park_storage::plugins::is_official(&old);
         let (bytes, url, origin) = match action.as_str() {
             "uninstall" if !official => {
                 return Ok(Arc::new(PluginOffer {
                     preview: None,
-                    removed: Some(old),
+                    removed: Some(current.clone()),
                     origin: "url".into(),
                 }))
             }
@@ -642,7 +647,9 @@ impl SourceService {
         let mut preview = self
             .catalog
             .preview(bytes, url, None, api(), &app, budget(&request))?;
-        if preview.manifest["key"] != key || preview.existing.as_ref() != Some(&old) {
+        if preview.manifest["key"] != key
+            || !same_installation(preview.existing.as_ref(), Some(current))
+        {
             return Err(SourceFailure::Unsupported);
         }
         if !official {
@@ -731,7 +738,7 @@ impl SourceService {
         let script = self
             .catalog
             .preview(bytes, url.into(), None, api(), app, budget(request))?;
-        if script.existing.as_ref() != Some(old) {
+        if !same_installation(script.existing.as_ref(), Some(old)) {
             return Err(SourceFailure::Unsupported);
         }
         let mut entry = script.manifest;
@@ -940,7 +947,9 @@ impl SourceService {
                 },
             };
             let Some(p) = &offer.preview else { continue };
-            if p.existing != site.existing || review_summary(p, site.index) != site.summary {
+            if !same_installation(p.existing.as_ref(), site.existing.as_ref())
+                || review_summary(p, site.index) != site.summary
+            {
                 continue;
             }
             if self

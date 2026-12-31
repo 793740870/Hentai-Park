@@ -47,6 +47,12 @@ private fun SitePhoneTile(
     }
 }
 
+private data class SiteIdentity(val key: String, val digest: String?, val generation: String?, val category: String?)
+
+private fun JSONObject.identity(key: String = getString("key")) = SiteIdentity(
+    key, optText("sha256")?.lowercase(), optText("installGeneration"), optText("categoryOverride"),
+)
+
 private fun JSONObject.matchesStatus(status: String) = when (status) {
     "" -> true
     "enabled" -> optBoolean("enabled", true)
@@ -77,7 +83,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
     var sites by remember { mutableStateOf(emptyList<JSONObject>()) }
     var loading by remember { mutableStateOf(true) }
     var bundled by remember { mutableStateOf(emptyMap<String, JSONObject>()) }
-    val descriptions = remember { mutableStateMapOf<Pair<String,String>,JSONObject>() }
+    val descriptions = remember { mutableStateMapOf<SiteIdentity, JSONObject>() }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -99,27 +105,36 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
     var adding by rememberSaveable { mutableStateOf(false) }
     var updateNotice by remember { mutableStateOf<String?>(null) }
     val domains = remember(prefs.domainOrder) { uniffi.park_ffi.discoveryDomains(prefs.domainOrder, "all", "all") }
-    fun identity(site: JSONObject) = site.getString("key") to
-        site.optString("sha256").ifEmpty { site.optString("installGeneration", site.optString("version")) }
-    fun info(site: JSONObject) = descriptions[identity(site)] ?: bundled[site.getString("key")]
+    fun info(site: JSONObject) = descriptions[site.identity()] ?: bundled[site.getString("key")]
     var status by rememberSaveable { mutableStateOf("") }
     var statusMenu by remember { mutableStateOf(false) }
     var confirmCheck by remember { mutableStateOf<List<JSONObject>?>(null) }
     var checkProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val searchActive = category != null || query.isNotBlank()
     val filtering = searchActive || status.isNotEmpty()
-    LaunchedEffect(sites, searchActive, revision) {
-        if (!searchActive) return@LaunchedEffect
-        // 筛选前也要读取屏外第三方站点的分类。
-        for (site in sites) {
-            val key = identity(site)
-            if (key in descriptions) continue
-            try {
-                descriptions[key] = JSONObject(sourceCall(context) { service, request ->
-                    service.pluginDescription(key.first, request)
-                })
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { /* 无法加载的站点保留在全部列表中。 */ }
+    LaunchedEffect(sites, searchActive) {
+        val installed = sites.map { it.identity() }
+        val reusable = installed.filterNot { it.digest.isNullOrBlank() }.toSet()
+        (descriptions.keys - reusable).forEach { descriptions.remove(it) }
+        // 普通浏览只加载可见行，筛选时也要读取屏外第三方站点的分类。
+        snapshotFlow {
+            if (searchActive) installed else {
+                val visible = list.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }.toSet()
+                installed.filter { it.key in visible }
+            }
+        }.collect { wanted ->
+            for (batch in wanted.filterNot { it in descriptions }.chunked(16)) {
+                try {
+                    val details = JSONObject(sourceCall(context) { service, request ->
+                        service.pluginDescriptions(batch.map { it.key }, request)
+                    })
+                    for (id in batch) {
+                        val info = details.optJSONObject(id.key) ?: continue
+                        if (info.identity(id.key) == id) descriptions[id] = info
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { /* 仍可按登记标识管理损坏的站点。 */ }
+            }
         }
     }
     val candidates = if (!searchActive) sites else sites.filter { site ->
@@ -339,20 +354,9 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
             }
             itemsIndexed(visibleSites,key={_,site->site.getString("key")}) { i,site ->
                 val id=site.getString("key")
-                val identity = identity(site)
-                LaunchedEffect(identity, revision) {
-                    if (identity !in descriptions) {
-                        try {
-                            descriptions[identity] = JSONObject(sourceCall(context) { service, request ->
-                                service.pluginDescription(id, request)
-                            })
-                        } catch (e: CancellationException) { throw e }
-                        catch (_: Exception) { /* 损坏的站点仍可按登记的标识管理。 */ }
-                    }
-                }
                 val info = info(site)
                 val enabled = site.optBoolean("enabled", true)
-                val name = info?.optString("name")?.takeIf { it.isNotBlank() } ?: id
+                val name = info?.optText("name") ?: id
                 Surface(color=if(dragged==id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
                     val categoryLabel=info?.optText("category")?.let { domainNames[it] }?.let(prefs::tr)
                     val summary=info?.optText("description").orEmpty()
@@ -535,6 +539,6 @@ internal fun matchesSite(prefs: ReaderPreferences, entry: JSONObject, key: Strin
     val domain = entry.optText("category") ?: "other"
     if (category != null && category != domain) return false
     val term = query.trim()
-    return term.isEmpty() || listOf(key, entry.optString("name"), entry.optString("description"),
+    return term.isEmpty() || listOf(key, entry.optText("name").orEmpty(), entry.optText("description").orEmpty(),
         domain, prefs.tr(domainNames[domain] ?: domain)).any { it.contains(term, ignoreCase = true) }
 }
