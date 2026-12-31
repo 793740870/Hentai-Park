@@ -58,6 +58,18 @@ park.example.org {
 
 如果代理也是容器，将它接入同一个 Docker 网络，删除 Web 服务的 `ports` 段，使用 `web:8787` 作为上游。只通过 HTTPS 地址访问。服务本身仅监听 HTTP，TLS 由反向代理终结；按配置的外部地址设置 Secure Cookie。若将 `WEB_ALLOWED_ORIGIN` 设为 `https://...` 后直接用 `https://` 访问未套反代的容器端口，浏览器会报 `ERR_SSL_PROTOCOL_ERROR`。
 
+### 同时使用 HTTPS 代理和局域网直连
+
+在支持多来源的版本中，用英文逗号分隔各入口的完整地址。例如，在 Server 模式的环境变量中设置以下值。
+
+```dotenv
+WEB_ALLOWED_ORIGIN=https://park.example.org,http://192.168.1.50:8787
+```
+
+在 Compose 中可将相同的值填到 `WEB_ALLOWED_ORIGIN:` 右侧。按上表把端口发布到可信局域网，并确保反向代理能连接该端口。直接运行 Server 时，`HOST` 也要监听相应的网卡。用防火墙限制直连范围，Cloudflare Access 等代理认证只保护经过代理的流量。直连 HTTP 仍会明文传输凭据。
+
+每个入口使用不同的主机名或 IP，不能只靠端口或协议区分。代理必须保留浏览器的 `Host`（含非默认端口）和 `Origin`，服务不依据转发头选择入口。两个地址共用书库，各自首次访问时用 `AUTH_TOKEN` 登录。会话有效期间可直接切换地址，无需改配置或重启。退出一个地址不会退出另一个地址。
+
 ## 配置、更新和停止
 
 可以直接在文件里改值。保留模板表达式时，原有环境变量或可选的同目录 `.env` 仍有效，包括 `WEB_IMAGE`、`WEB_BIND_IP`（宿主监听地址）、`WEB_PORT`（宿主端口）、`AUTH_TOKEN` 和 `WEB_ALLOWED_ORIGIN`。生产环境可固定镜像版本或 digest。更换凭据、地址或版本后执行 `docker compose up -d` 重建，单纯重启不会应用配置变化。

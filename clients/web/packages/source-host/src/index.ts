@@ -1743,6 +1743,8 @@ export class SourceHost {
             url,
             method: options.method ?? 'GET',
             headers,
+            // Browser video requests must start on the validated playback origin.
+            ...(!options.image && headers.origin ? { origin: headers.origin } : {}),
             responseType: 'base64',
             signal: options.signal,
             mode: 'browser',
