@@ -80,7 +80,8 @@ public static class WorkDetailAndReadersViews
                 request.Token.ThrowIfCancellationRequested();
                 var recentHist = await AppHost.Instance.Library.GetWorkHistoryAsync(detail.Item, request.Token);
                 request.Token.ThrowIfCancellationRequested();
-                var tagLabels = await DetailTagMenu.ReadLabelsAsync(detail, request.Token);
+                var installedLabels = await DetailTagMenu.ReadLabelsAsync(detail, request.Token);
+                var tagLabels = installedLabels ?? [];
                 request.Token.ThrowIfCancellationRequested();
                 stageHost.DispatcherQueue.TryEnqueue(() =>
                 {
@@ -455,20 +456,18 @@ public static class WorkDetailAndReadersViews
 
                     if (tagUpdates.Count > 0 && DictionarySettings.Offered(detail.Item.Source,L.CurrentLocale))
                     {
-                        var locale = L.CurrentLocale;
-                        void OpenDictionary() => hostWindow.NavigatePrimary(() =>
+                        var guide = new DictionaryReminder(hostWindow, detail.Item.Source, installedLabels != null, async token =>
                         {
-                            var panel = new StackPanel { Spacing = 12, Padding = new Thickness(24) };
-                            panel.Children.Add(new TextBlock { Text = L.Tr("翻译包管理"), FontSize = 22, FontWeight = FontWeights.SemiBold });
-                            panel.Children.Add(new DictionarySettings(detail.Item.Source,locale));
-                            return new ScrollViewer { Content = panel };
-                        }, true, stageHost);
-                        var guide = new DictionaryReminder(detail.Item.Source,locale,OpenDictionary,async () =>
-                        {
-                            var labels = await DetailTagMenu.ReadLabelsAsync(detail);
-                            foreach (var refresh in tagUpdates) refresh(labels);
+                            var labels = await DetailTagMenu.ReadLabelsAsync(detail, token);
+                            token.ThrowIfCancellationRequested();
+                            // The multi-tag picker holds the same map as the visible chips.
+                            tagLabels.Clear();
+                            if (labels != null)
+                                foreach (var pair in labels) tagLabels[pair.Key] = pair.Value;
+                            foreach (var refresh in tagUpdates) refresh(tagLabels);
+                            return labels != null;
                         });
-                        rightCol.Children.Add(guide);
+                        overview.Children.Add(guide);
                     }
                     Grid.SetColumn(rightCol, 1);
                     heroGrid.Children.Add(rightCol);

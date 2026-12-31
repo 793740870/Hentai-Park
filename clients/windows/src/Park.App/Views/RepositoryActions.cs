@@ -19,8 +19,11 @@ public static partial class LibraryAndSettingsViews
         public bool Active => category.SelectedIndex > 0 || !string.IsNullOrWhiteSpace(search.Text);
         public event Action? Changed;
 
+        public void FocusSearch() => search.Focus(FocusState.Keyboard);
+
         public SiteFilters()
         {
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search, search.PlaceholderText);
             Bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             Bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Bar.Children.Add(search);
@@ -61,7 +64,7 @@ public static partial class LibraryAndSettingsViews
     private static FrameworkElement RepositoryActions(TextBlock status, Action refresh, SiteFilters filters)
     {
         var manager = AppHost.Instance.Sources;
-        var tools = new StackPanel { Orientation=Orientation.Horizontal, Spacing = 8 };
+        var tools = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
         var lifetime = new CancellationTokenSource();
         var updates = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromHours(6) };
@@ -103,6 +106,11 @@ public static partial class LibraryAndSettingsViews
         void AddAction(string label, Func<Task> run)
         {
             var button = ParkKit.TonalButton(L.Tr(label));
+            button.Content = new TextBlock
+            {
+                Text = L.Tr(label), TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center, TextLineBounds = TextLineBounds.Tight,
+            };
             buttons.Add(button);
             tools.Children.Add(button);
             button.Click += async (_, _) =>
@@ -352,6 +360,6 @@ public static partial class LibraryAndSettingsViews
             }
         });
         tools.Children.Add(updates);
-        return HorizontalStrip.Create(tools);
+        return tools;
     }
 }

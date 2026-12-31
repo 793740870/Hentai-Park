@@ -659,7 +659,7 @@ public static class ParkKit
         }
     }
 
-    public static void FadeIn(UIElement element, double durationMs = 150)
+    public static void FadeIn(UIElement element, double durationMs = 150, double from = 0)
     {
         try
         {
@@ -667,10 +667,10 @@ public static class ParkKit
         }
         catch { return; }
 
-        element.Opacity = 0.0;
         var anim = new DoubleAnimation
         {
-            From = 0.0,
+            From = from,
+            FillBehavior = FillBehavior.Stop,
             To = 1.0,
             Duration = TimeSpan.FromMilliseconds(durationMs),
             EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut },

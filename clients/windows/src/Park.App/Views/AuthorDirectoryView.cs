@@ -54,11 +54,11 @@ internal static class AuthorDirectoryView
     /// <summary>作者搜索独立于作品搜索，数字在本页交给插件按 UID 解释。</summary>
     internal static FrameworkElement Create(InstalledSourceRecord source, MainWindow window)
     {
-        var root = new Grid { Padding = new Thickness(24, 18, 24, 18), RowSpacing = 12 };
+        var root = new WorkspacePage { Padding = new Thickness(24, 18, 24, 18), RowSpacing = 12 };
         root.RowDefinitions.Add(new() { Height = GridLength.Auto });
         root.RowDefinitions.Add(new());
         var heading = new StackPanel { Spacing = 12 };
-        heading.Children.Add(ParkKit.SerifHeader($"{source.Manifest.Name} · {L.Tr("作者")}"));
+        heading.Children.Add(root.WithHistory(ParkKit.SerifHeader($"{source.Manifest.Name} · {L.Tr("作者")}")));
         var input = new AutoSuggestBox
         {
             PlaceholderText = L.Tr("作者昵称、UID 或主页链接"),
@@ -186,7 +186,6 @@ internal static class AuthorDirectoryView
             if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) Reset();
         };
         input.QuerySubmitted += async (_, e) => await Search(e.QueryText.Trim(), 1);
-        root.Loaded += (_, _) => input.Focus(FocusState.Programmatic);
         root.Unloaded += (_, _) => pending?.Cancel();
         return root;
     }

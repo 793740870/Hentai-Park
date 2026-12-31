@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Park.App.Theme;
 using Park.Core.Localization;
 
@@ -17,7 +18,8 @@ public sealed class HorizontalShelfScroller : Grid
     private readonly Button _leftArrow;
     private readonly Button _rightArrow;
     private readonly string _shelfName;
-    private double _lastNearEndScrollable = -1;
+    private readonly bool _compact;
+    private bool _checkQueued;
 
     public ScrollView ScrollViewer => _scrollViewer;
 
@@ -27,16 +29,16 @@ public sealed class HorizontalShelfScroller : Grid
         set
         {
             _scrollViewer.Content = value;
-            _lastNearEndScrollable = -1;
             UpdateArrows();
         }
     }
 
     public event Action? NearEndReached;
 
-    public HorizontalShelfScroller(string shelfName)
+    public HorizontalShelfScroller(string shelfName, bool compact = false)
     {
         _shelfName = shelfName;
+        _compact = compact;
         HorizontalAlignment = HorizontalAlignment.Stretch;
 
         _scrollViewer = HorizontalStrip.Create(wheelHost: this);
@@ -60,21 +62,39 @@ public sealed class HorizontalShelfScroller : Grid
         {
             UpdateArrows();
             // Instant scrolls can change the offset without leaving Idle.
-            if (_scrollViewer.State == ScrollingInteractionState.Idle) CheckNearEnd();
+            if (_scrollViewer.State == ScrollingInteractionState.Idle) QueueNearEndCheck();
         };
         _scrollViewer.StateChanged += (_, _) =>
         {
-            if (_scrollViewer.State == ScrollingInteractionState.Idle) CheckNearEnd();
+            UpdateItemClip();
+            if (_scrollViewer.State == ScrollingInteractionState.Idle) QueueNearEndCheck();
         };
-        _scrollViewer.SizeChanged += (_, _) => UpdateArrows();
-        _scrollViewer.ExtentChanged += (_, _) => UpdateArrows();
-        Loaded += (_, _) => DispatcherQueue.TryEnqueue(UpdateArrows);
+        _scrollViewer.SizeChanged += (_, size) =>
+        {
+            if (_compact && ShelfContent is StackPanel items && size.NewSize.Width > 0)
+                foreach (var item in items.Children.OfType<FrameworkElement>())
+                    item.MaxWidth = size.NewSize.Width;
+            LayoutChanged();
+        };
+        _scrollViewer.ExtentChanged += (_, _) => LayoutChanged();
+        Loaded += (_, _) => DispatcherQueue.TryEnqueue(LayoutChanged);
     }
 
-    public void ResetNearEndGuard()
+    private void LayoutChanged()
     {
-        _lastNearEndScrollable = -1;
-        DispatcherQueue.TryEnqueue(CheckNearEnd);
+        UpdateArrows();
+        QueueNearEndCheck();
+    }
+
+    // An unchanged extent can still need another page after filtering or returning to a shelf.
+    public void QueueNearEndCheck()
+    {
+        if (NearEndReached is null || _checkQueued) return;
+        _checkQueued = DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            _checkQueued = false;
+            CheckNearEnd();
+        });
     }
 
     private Button CreateArrowButton(string glyph, HorizontalAlignment alignment, Action onClick)
@@ -83,18 +103,23 @@ public sealed class HorizontalShelfScroller : Grid
         var btn = new Button
         {
             Content = new FontIcon { Glyph = glyph, FontSize = 13, Foreground = c.OnSurface },
-            Width = 44,
-            Height = 44,
+            Width = _compact ? 34 : 44,
+            Height = _compact ? 34 : 44,
             Padding = new Thickness(0),
-            CornerRadius = new CornerRadius(15),
-            Background = ParkKit.AcrylicSurfaceBrush(),
+            CornerRadius = new CornerRadius(_compact ? 17 : 15),
+            Background = _compact ? c.ContainerHigh : ParkKit.AcrylicSurfaceBrush(),
             BorderBrush = c.OutlineVariant,
-            BorderThickness = new Thickness(1),
+            BorderThickness = new Thickness(_compact ? 0 : 1),
             HorizontalAlignment = alignment,
             VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(alignment == HorizontalAlignment.Left ? 4 : 0, 0, alignment == HorizontalAlignment.Right ? 4 : 0, 0),
             Visibility = Visibility.Collapsed,
         };
+        if (_compact)
+        {
+            btn.Resources["ButtonBackgroundDisabled"] = btn.Background;
+            ((FontIcon)btn.Content).MirroredWhenRightToLeft = true;
+        }
         btn.Resources["ButtonBackgroundPointerOver"] = c.ContainerHighestPointerOver;
         btn.Resources["ButtonBackgroundPressed"] = c.ContainerHighestPressed;
         btn.Resources["ButtonForegroundPointerOver"] = c.OnSurface;
@@ -107,6 +132,48 @@ public sealed class HorizontalShelfScroller : Grid
         return btn;
     }
 
+    // Use the actual label widths. The remaining space at either edge must
+    // not show a fragment of the neighbouring choice when scrolling settles.
+    private void UpdateItemClip()
+    {
+        if (!_compact || ShelfContent is not StackPanel items) return;
+        if (_scrollViewer.State != ScrollingInteractionState.Idle || _scrollViewer.ScrollableWidth <= 0)
+        {
+            items.Clip = null;
+            return;
+        }
+
+        var start = _scrollViewer.HorizontalOffset;
+        var end = start + _scrollViewer.ViewportWidth;
+        double left = 0, right = items.ActualWidth;
+        bool hasWholeItem = false;
+        foreach (var item in items.Children)
+        {
+            var x = item.ActualOffset.X;
+            var far = x + item.ActualSize.X;
+            if (x < start - 1) left = far;
+            if (far > end + 1)
+            {
+                // A touch gesture can stop between two long labels. Keep one
+                // whole choice visible even at the narrowest supported width.
+                if (!hasWholeItem && x > start + 1 && item.ActualSize.X <= _scrollViewer.ViewportWidth + 1)
+                {
+                    items.Clip = null;
+                    _scrollViewer.ScrollTo(Math.Min(x, _scrollViewer.ScrollableWidth), 0,
+                        new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
+                    return;
+                }
+                right = x;
+                break;
+            }
+            if (x >= start - 1) hasWholeItem = true;
+        }
+        items.Clip = right > left ? new RectangleGeometry
+        {
+            Rect = new Windows.Foundation.Rect(left, -4, right - left, items.ActualHeight + 8),
+        } : null;
+    }
+
     private void PageBy(double viewportFraction)
     {
         if (_scrollViewer.ScrollableWidth <= 0) return;
@@ -115,15 +182,34 @@ public sealed class HorizontalShelfScroller : Grid
             _scrollViewer.HorizontalOffset + (viewportFraction > 0 ? step : -step),
             0,
             _scrollViewer.ScrollableWidth);
+        if (_compact && ShelfContent is StackPanel items)
+        {
+            var start = _scrollViewer.HorizontalOffset;
+            var width = _scrollViewer.ViewportWidth;
+            // Align the first unseen item to the leading edge, or the last
+            // preceding item to the trailing edge when travelling backwards.
+            foreach (var item in items.Children)
+            {
+                var x = item.ActualOffset.X;
+                var far = x + item.ActualSize.X;
+                if (viewportFraction > 0 && far > start + width + 1)
+                {
+                    target = Math.Min(x, _scrollViewer.ScrollableWidth);
+                    break;
+                }
+                if (viewportFraction < 0 && x < start - 1) target = Math.Max(0, far - width);
+            }
+        }
         _scrollViewer.ScrollTo(target, 0);
     }
 
     private void UpdateArrows()
     {
-        var canLeft = _scrollViewer.HorizontalOffset > 4;
-        var canRight = _scrollViewer.ScrollableWidth > 4 &&
-                       _scrollViewer.HorizontalOffset < _scrollViewer.ScrollableWidth - 4;
-        var overflow = (canLeft || canRight) && _scrollViewer.ExtentWidth > ActualWidth + 4;
+        UpdateItemClip();
+        var tolerance = _compact ? 1 : 4;
+        var canLeft = _scrollViewer.HorizontalOffset > tolerance;
+        var canRight = _scrollViewer.HorizontalOffset < _scrollViewer.ScrollableWidth - tolerance;
+        var overflow = (canLeft || canRight) && _scrollViewer.ExtentWidth > ActualWidth + tolerance;
         // Move keyboard focus before the current button becomes unavailable at an endpoint.
         if (overflow && !canLeft && _leftArrow.FocusState == FocusState.Keyboard)
         {
@@ -137,6 +223,11 @@ public sealed class HorizontalShelfScroller : Grid
         }
         _leftArrow.IsEnabled = canLeft;
         _rightArrow.IsEnabled = canRight;
+        if (_compact)
+        {
+            _leftArrow.Opacity = canLeft ? 1 : 0.4;
+            _rightArrow.Opacity = canRight ? 1 : 0.4;
+        }
         _leftArrow.Visibility = _rightArrow.Visibility = overflow ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -147,10 +238,6 @@ public sealed class HorizontalShelfScroller : Grid
         var threshold = Math.Max(220, _scrollViewer.ViewportWidth * 0.5);
         var nearEnd = _scrollViewer.ScrollableWidth <= 1 ||
                       _scrollViewer.HorizontalOffset + _scrollViewer.ViewportWidth >= _scrollViewer.ExtentWidth - threshold;
-        if (!nearEnd) return;
-        if (Math.Abs(_scrollViewer.ScrollableWidth - _lastNearEndScrollable) < 1 && _scrollViewer.ScrollableWidth > 0)
-            return;
-        _lastNearEndScrollable = _scrollViewer.ScrollableWidth;
-        NearEndReached.Invoke();
+        if (nearEnd) NearEndReached.Invoke();
     }
 }

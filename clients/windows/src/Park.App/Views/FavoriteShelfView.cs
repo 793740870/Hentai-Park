@@ -135,7 +135,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             }
         };
         page.Tag = new MainWindow.LocalSearchPage(
-            () => { _ = history ? FilterHistory() : Filter(); },
+            () => { _ = history ? FilterHistory(focusSearch: true) : Filter(focusSearch: true); },
             () => !selecting && !editing);
         _ = Refresh();
         return page;
@@ -622,7 +622,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             finally { editing = false; }
         }
 
-        async Task FilterHistory()
+        async Task FilterHistory(bool focusSearch = false)
         {
             if (editing) return;
             editing = true;
@@ -632,7 +632,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                 var sources = await library.GetHistorySourcesAsync(scope: historyScope);
                 if (current != revision || !layout.IsLoaded) return;
                 var search = new TextBox { Header = L.Tr("搜索"), Text = historyKeyword };
-                search.Loaded += (_, _) => search.Focus(FocusState.Keyboard);
+                if (focusSearch) search.Loaded += (_, _) => search.Focus(FocusState.Keyboard);
                 var sites = new ComboBox { Header = L.Tr("站点") };
                 sites.Items.Add(new ComboBoxItem { Content = L.Tr("全部") });
                 sites.SelectedIndex = 0;
@@ -643,6 +643,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                     if (source == historySource) sites.SelectedItem = item;
                 }
                 var fields = new StackPanel { Spacing = 8 };
+                if (!focusSearch) sites.Loaded += (_, _) => sites.Focus(FocusState.Programmatic);
                 fields.Children.Add(search);
                 fields.Children.Add(sites);
                 if (await Dialog("筛选", fields, "应用筛选") != ContentDialogResult.Primary || current != revision) return;
@@ -657,7 +658,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             finally { editing = false; }
         }
 
-        async Task Filter()
+        async Task Filter(bool focusSearch = false)
         {
             if (editing) return;
             editing = true;
@@ -666,8 +667,9 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             {
                 var groups = await library.GetCategoriesAsync();
                 var search = new TextBox { Header = L.Tr("搜索"), Text = keyword };
-                search.Loaded += (_, _) => search.Focus(FocusState.Keyboard);
+                if (focusSearch) search.Loaded += (_, _) => search.Focus(FocusState.Keyboard);
                 var group = new ComboBox { Header = L.Tr("分类") };
+                if (!focusSearch) group.Loaded += (_, _) => group.Focus(FocusState.Programmatic);
                 group.Items.Add(L.Tr("全部分类"));
                 foreach (var g in groups) group.Items.Add(g.Name);
                 group.SelectedIndex = Math.Max(0, groups.ToList().FindIndex(g => g.Name == category) + 1);
@@ -861,6 +863,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         var site = new ComboBox { ItemsSource = sources.Select(s => s.Manifest.Name).ToList(), PlaceholderText = L.Tr("选择站点"), SelectedIndex = -1 };
         var folder = new ComboBox { Visibility = Visibility.Collapsed };
         var search = new TextBox { PlaceholderText = L.Tr("搜索已加载的收藏"), MinWidth = 200 };
+        scroll.Tag = new MainWindow.LocalSearchPage(() => search.Focus(FocusState.Keyboard));
         var tools = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var cards = CreateCardGrid(Settings.GridColumns, scroll);

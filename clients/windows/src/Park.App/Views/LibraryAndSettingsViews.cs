@@ -978,18 +978,8 @@ public static partial class LibraryAndSettingsViews
     public static FrameworkElement CreateSourceManageView(Action<InstalledSourceRecord> onOpenSource)
     {
         var c = ParkTheme.Current;
-        // 让列表和标题共同使用滚动区的可用宽度，避免高缩放下受限宽居中影响而裁掉右侧开关。
-        var stack = new StackPanel { Spacing = 18, Padding = new Thickness(24, 18, 24, 36) };
-
-        var header = new Grid { ColumnSpacing = 10 };
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        var title = ParkKit.SerifHeader(L.Tr("站点管理"), 26);
-        var probeTools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-        header.Children.Add(title);
-        header.Children.Add(probeTools);
+        var stack = new StackPanel { Spacing = 18, Padding = new Thickness(0, 0, 0, 36) };
+        var probeTools = new FlowWrapPanel { HorizontalSpacing = 10, VerticalSpacing = 8 };
 
         var statusBanner = new TextBlock
         {
@@ -1000,97 +990,118 @@ public static partial class LibraryAndSettingsViews
         };
 
         var filters = new SiteFilters();
-        var listContainer = new StackPanel { Spacing = 12 };
+        var count = new TextBlock { FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = c.OnSurfaceVariant };
+        var list = new ItemsRepeater
+        {
+            Layout = new StackLayout(),
+            VerticalCacheLength = 1,
+            ItemTemplate = (DataTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+                "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'><Border Padding='16,12'/></DataTemplate>"),
+        };
+        var card = new Border
+        {
+            Background = c.Card, BorderBrush = c.OutlineVariant, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Child = list,
+        };
+        var sources = new List<InstalledSourceRecord>();
+        var savingRows = new Dictionary<InstalledSourceRecord, Grid>();
+        list.ElementPrepared += (_, args) =>
+        {
+            var host = (Border)args.Element;
+            host.BorderBrush = c.OutlineVariant;
+            host.BorderThickness = new Thickness(0, args.Index == 0 ? 0 : 1, 0, 0);
+            var source = sources[args.Index];
+            host.Child = savingRows.TryGetValue(source, out var pending) ? pending : CreateRow(source);
+        };
+        list.ElementClearing += (_, args) => ((Border)args.Element).Child = null;
 
         void RebuildList()
         {
-            listContainer.Children.Clear();
             var all = AppHost.Instance.Sources.AllSources;
             filters.Categories(all.Select(site => site.Manifest.Category));
-            var sources = all.Where(filters.Matches).ToList();
-            if (sources.Count == 0) {
-                listContainer.Children.Add(new TextBlock { Text = L.Tr("没有找到") });
-                return;
-            }
+            sources = all.Where(filters.Matches).ToList();
+            count.Text = sources.Count == 0 ? L.Tr("没有找到") : $"{sources.Count} / {all.Count}";
+            card.Visibility = sources.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            list.ItemsSource = sources;
+        }
 
-            var rows = sources.Select(s =>
+        Grid CreateRow(InstalledSourceRecord s)
+        {
+            var g = new Grid { ColumnSpacing = 12 };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var meta = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            var latencyTag = s.LastLatencyMs is { } ms and < 9000 ? $" · {ms} ms" : string.Empty;
+            meta.Children.Add(new TextBlock
             {
-                var g = new Grid { ColumnSpacing = 12 };
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                var meta = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-                var latencyTag = s.LastLatencyMs is { } ms and < 9000 ? $" · {ms} ms" : string.Empty;
-                meta.Children.Add(new TextBlock
-                {
-                    Text = $"{s.Manifest.Name} ({L.DomainDisplayName(s.Manifest.Category)})",
-                    TextWrapping = TextWrapping.Wrap,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = c.OnSurface,
-                });
-                meta.Children.Add(new TextBlock
-                {
-                    Text = $"{s.Key} · v{s.Manifest.Version}{latencyTag}",
-                    TextWrapping = TextWrapping.Wrap,
-                    FontFamily = ParkTheme.MonoFont,
-                    FontSize = 11.5,
-                    Foreground = c.OnSurfaceVariant,
-                });
-                g.Children.Add(meta);
-
-                var captured = s;
-                // 停用站点仍可管理，但不运行其浏览/搜索入口。
-                var openBtn = ParkKit.TonalButton(captured.Enabled ? "→" : L.Tr("站点设置"));
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(openBtn,
-                    captured.Enabled ? captured.Manifest.Name : captured.Manifest.Name + " · " + L.Tr("站点设置"));
-                openBtn.Click += async (_,_) =>
-                {
-                    if (captured.Enabled) onOpenSource(captured);
-                    else await PluginSettings.ShowAsync(openBtn,captured);
-                };
-                var actions = new MenuFlyout();
-                actions.Items.Add(PluginSettings.MenuItem(openBtn, captured));
-                SiteAccountDialog.Attach(actions, openBtn, captured);
-                g.ContextFlyout = actions;
-                Grid.SetColumn(openBtn, 1);
-                g.Children.Add(openBtn);
-
-                var toggle = new ToggleSwitch
-                {
-                    IsOn = s.Enabled,
-                    OnContent = string.Empty,
-                    OffContent = string.Empty,
-                    MinWidth = 48,
-                };
-                var saving = false;
-                toggle.Toggled += async (_, _) =>
-                {
-                    if (saving) return;
-                    saving = true;
-                    try
-                    {
-                        bool requested;
-                        do
-                        {
-                            requested = toggle.IsOn;
-                            await AppHost.Instance.Sources.SetSourceEnabledAsync(captured.Key, requested);
-                        } while (requested != toggle.IsOn);
-                    }
-                    catch
-                    {
-                        toggle.IsOn = captured.Enabled;
-                        statusBanner.Text = L.Tr("加载失败");
-                        statusBanner.Visibility = Visibility.Visible;
-                    }
-                    finally { saving = false; }
-                };
-                Grid.SetColumn(toggle, 2);
-                g.Children.Add(toggle);
-                return (UIElement)g;
+                Text = $"{s.Manifest.Name} ({L.DomainDisplayName(s.Manifest.Category)})",
+                TextWrapping = TextWrapping.Wrap,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = c.OnSurface,
             });
+            meta.Children.Add(new TextBlock
+            {
+                Text = $"{s.Key} · v{s.Manifest.Version}{latencyTag}",
+                TextWrapping = TextWrapping.Wrap,
+                FontFamily = ParkTheme.MonoFont,
+                FontSize = 11.5,
+                Foreground = c.OnSurfaceVariant,
+            });
+            g.Children.Add(meta);
 
-            listContainer.Children.Add(ParkKit.RowGroupCard($"{sources.Count} / {all.Count}", rows));
+            var captured = s;
+            // 停用站点仍可管理，但不运行其浏览/搜索入口。
+            var openBtn = ParkKit.TonalButton(captured.Enabled ? "→" : L.Tr("站点设置"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(openBtn,
+                captured.Enabled ? captured.Manifest.Name : captured.Manifest.Name + " · " + L.Tr("站点设置"));
+            openBtn.Click += async (_,_) =>
+            {
+                if (captured.Enabled) onOpenSource(captured);
+                else await PluginSettings.ShowAsync(openBtn,captured);
+            };
+            var actions = new MenuFlyout();
+            actions.Items.Add(PluginSettings.MenuItem(openBtn, captured));
+            SiteAccountDialog.Attach(actions, openBtn, captured);
+            g.ContextFlyout = actions;
+            Grid.SetColumn(openBtn, 1);
+            g.Children.Add(openBtn);
+
+            var toggle = new ToggleSwitch
+            {
+                IsOn = s.Enabled,
+                OnContent = string.Empty,
+                OffContent = string.Empty,
+                MinWidth = 48,
+            };
+            // Keep an in-flight switch associated with its site across recycling.
+            var saving = false;
+            toggle.Toggled += async (_, _) =>
+            {
+                if (saving) return;
+                saving = true;
+                savingRows[captured] = g;
+                try
+                {
+                    bool requested;
+                    do
+                    {
+                        requested = toggle.IsOn;
+                        await AppHost.Instance.Sources.SetSourceEnabledAsync(captured.Key, requested);
+                    } while (requested != toggle.IsOn);
+                }
+                catch
+                {
+                    toggle.IsOn = captured.Enabled;
+                    statusBanner.Text = L.Tr("加载失败");
+                    statusBanner.Visibility = Visibility.Visible;
+                }
+                finally { savingRows.Remove(captured); saving = false; }
+            };
+            Grid.SetColumn(toggle, 2);
+            g.Children.Add(toggle);
+            return g;
         }
 
         CancellationTokenSource? probe = null;
@@ -1124,7 +1135,16 @@ public static partial class LibraryAndSettingsViews
             RebuildList();
         };
 
-        filters.Changed += RebuildList;
+        var filterQueued = false;
+        filters.Changed += () =>
+        {
+            if (filterQueued) return;
+            filterQueued = list.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                filterQueued = false;
+                RebuildList();
+            });
+        };
         stack.Unloaded += (_, _) => probe?.Cancel();
 
         var sortMenu = new MenuFlyout();
@@ -1195,39 +1215,20 @@ public static partial class LibraryAndSettingsViews
         probeTools.Children.Add(cancelProbe);
         probeTools.Children.Add(sortMenuBtn);
 
-        void ArrangeTools()
-        {
-            double width = header.ActualWidth;
-            if (width <= 0) return;
-            var unconstrained = new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity);
-            title.Measure(unconstrained);
-            double required = 0;
-            foreach (var button in probeTools.Children.Where(child => child.Visibility == Visibility.Visible))
-            {
-                button.Measure(unconstrained);
-                if (required > 0) required += probeTools.Spacing;
-                required += button.DesiredSize.Width;
-            }
-            probeTools.Orientation = required <= width ? Orientation.Horizontal : Orientation.Vertical;
-            bool sameRow = title.DesiredSize.Width + header.ColumnSpacing + required <= width;
-            Grid.SetColumn(probeTools, sameRow ? 1 : 0);
-            Grid.SetRow(probeTools, sameRow ? 0 : 1);
-            Grid.SetColumnSpan(probeTools, sameRow ? 1 : 2);
-            header.RowSpacing = sameRow ? 0 : 8;
-        }
-        stack.SizeChanged += (_, _) => ArrangeTools();
-        stack.Children.Add(header);
         stack.Children.Add(RepositoryActions(statusBanner, RebuildList, filters));
         stack.Children.Add(statusBanner);
         stack.Children.Add(filters.Bar);
-        stack.Children.Add(listContainer);
+        stack.Children.Add(count);
+        stack.Children.Add(card);
         RebuildList();
-        return new ScrollViewer
+        var page = new WorkspacePage { Tag = new MainWindow.LocalSearchPage(filters.FocusSearch) };
+        page.SetScrollingBody(ParkKit.SerifHeader(L.Tr("站点管理"), 26), probeTools, new ScrollViewer
         {
             Content = stack,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             HorizontalScrollMode = ScrollMode.Disabled,
-        };
+        });
+        return page;
     }
 
     private static Expander DiscoveryInterests()
@@ -1275,7 +1276,7 @@ public static partial class LibraryAndSettingsViews
         PasswordBox password => password.Header as string ?? "",
         ComboBox choice => choice.Header as string ?? "",
         ToggleSwitch toggle => toggle.Header as string ?? "",
-        Expander expander => SettingLabel(expander.Header),
+        Expander expander => SettingLabel(expander.Header) + "\n" + AutomationProperties.GetHelpText(expander),
         LocalBackupCatalog => string.Join("\n", L.Tr("本机备份"), L.Tr("备份目录"), L.Tr("从此备份恢复"), L.Tr("分享")),
         ContentControl content => SettingLabel(content.Content) + "\n" + AutomationProperties.GetHelpText(content),
         Panel panel => string.Join("\n", panel.Children.Select(SettingLabel)),
@@ -1319,36 +1320,9 @@ public static partial class LibraryAndSettingsViews
         return card;
     }
 
-    public static FrameworkElement CreateSettingsView(MainWindow hostWindow)
+    private static void BuildAppearanceSettings(StackPanel body)
     {
         var c = ParkTheme.Current;
-        var motion = new Windows.UI.ViewManagement.UISettings();
-        var body = new StackPanel
-        {
-            MaxWidth = 760,
-            Spacing = 22,
-            Padding = new Thickness(24, 20, 24, 48),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-
-        var contents = new MenuFlyout();
-        var sectionEntries = new List<(string Label, StackPanel Target)>();
-        void AddSection(string title, FrameworkElement card)
-        {
-            var target = new StackPanel { Spacing = body.Spacing, Children = { card } };
-            body.Children.Add(target);
-            var label = L.Tr(title);
-            sectionEntries.Add((label, target));
-            var entry = new MenuFlyoutItem { Text = label };
-            entry.Click += (_, _) => target.StartBringIntoView(new BringIntoViewOptions
-            {
-                VerticalAlignmentRatio = 0,
-                AnimationDesired = motion.AnimationsEnabled,
-            });
-            contents.Items.Add(entry);
-        }
-
-        // 1. Appearance & Accent Colors
         var themeCombo = new ComboBox { MinWidth = 180 };
         var themeOpts = new (string Key, string Label)[]
         {
@@ -1435,12 +1409,12 @@ public static partial class LibraryAndSettingsViews
             if (key is "themeMode" or "seedColor" or "useSystemAccent" or "desktopScale")
                 body.DispatcherQueue.TryEnqueue(RefreshAppearanceControls);
         }
-        body.Loaded += (_, _) =>
+        themeCombo.Loaded += (_, _) =>
         {
             AppSettings.Instance.Changed += OnAppearanceChanged;
             RefreshAppearanceControls();
         };
-        body.Unloaded += (_, _) => AppSettings.Instance.Changed -= OnAppearanceChanged;
+        themeCombo.Unloaded += (_, _) => AppSettings.Instance.Changed -= OnAppearanceChanged;
 
         var displaySettings = ParkKit.TonalButton(L.Tr("Windows 显示设置"));
         var displayError = new TextBlock { Visibility = Visibility.Collapsed, Text = L.Tr("操作失败，请重试") };
@@ -1461,7 +1435,7 @@ public static partial class LibraryAndSettingsViews
         var displayControls = new StackPanel { Spacing = 4 };
         displayControls.Children.Add(displaySettings);
         displayControls.Children.Add(displayError);
-        AddSection("外观", SettingsCard(L.Tr("主题"),
+        body.Children.Add(SettingsCard(L.Tr("主题"),
         [
             MakeSettingRow(L.Tr("主题"), themeCombo),
             MakeSettingRow(L.Tr("界面语言"), langCombo),
@@ -1471,25 +1445,35 @@ public static partial class LibraryAndSettingsViews
             MakeSettingRow(L.Tr("屏幕刷新率"), displayControls),
         ]));
 
-        var appearance = sectionEntries[^1].Target;
-        appearance.Children.Add(DiscoveryInterests());
-        AddDisplayAndReadingSettings(appearance, AddSection);
+        body.Children.Add(DiscoveryInterests());
+        AddDisplaySettings(body);
+    }
+
+    private static void BuildTranslationSettings(StackPanel body)
+    {
         var translateSearch = new ToggleSwitch { IsOn = AppSettings.Instance.AutoTranslateSearch, OnContent = "", OffContent = "" };
         translateSearch.Toggled += (_, _) => AppSettings.Instance.AutoTranslateSearch = translateSearch.IsOn;
         var autoTranslate = new ToggleSwitch { IsOn = AppSettings.Instance.AutoTranslateContent, OnContent = "", OffContent = "" };
         autoTranslate.Toggled += (_, _) => AppSettings.Instance.AutoTranslateContent = autoTranslate.IsOn;
-        AddSection("搜索与翻译", SettingsCard(L.Tr("内容翻译"),
+        body.Children.Add(SettingsCard(L.Tr("内容翻译"),
         [
             SettingUnit(MakeSettingRow(L.Tr("自动翻译搜索关键词"), translateSearch),
             new TextBlock { Text = L.Tr("按站点语言补充译词，无痕模式下暂停"), TextWrapping = TextWrapping.Wrap }),
             SettingUnit(MakeSettingRow(L.Tr("自动翻译可见内容"), autoTranslate),
-            new TextBlock { Text = L.Tr("内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。"), TextWrapping = TextWrapping.Wrap })
+            new TextBlock { Text = L.Tr("内置翻译会将所选标题、简介、标签、评论、正文、字幕、弹幕及搜索词发送至 Google 翻译。若遇限流或连接故障，相关文字会发送至微软翻译。命中当前语言词包的内容、账号凭据、Cookie 和阅读记录不会发送。"), TextWrapping = TextWrapping.Wrap }),
+            DictionarySettings.ReminderToggle()
         ]));
 
         var dictionaries = new Expander { Header = L.Tr("翻译包管理"), HorizontalAlignment = HorizontalAlignment.Stretch };
-        dictionaries.Expanding += (_,_) => dictionaries.Content = new DictionarySettings();
+        AutomationProperties.SetHelpText(dictionaries, string.Join(" · ", L.Tr("安装内置词包"),
+            L.Tr("检查官方可用词包"), L.Tr("从官方仓库下载更新"), L.Tr("移除词库")));
+        dictionaries.Expanding += (_,_) => dictionaries.Content = new DictionarySettings(showReminder: false);
         dictionaries.Collapsed += (_,_) => dictionaries.Content = null;
-        sectionEntries[^1].Target.Children.Add(dictionaries);
+        body.Children.Add(dictionaries);
+    }
+
+    private static void BuildModelSettings(StackPanel body)
+    {
         var configure = ParkKit.TonalButton(L.Tr("AI 服务设置"));
         AutomationProperties.SetHelpText(configure, string.Join(" · ", L.Tr("接口地址"), L.Tr("模型名称"),
             L.Tr("API 密钥"), L.Tr("温度"), L.Tr("最大输出 Token 数")));
@@ -1500,9 +1484,11 @@ public static partial class LibraryAndSettingsViews
             try { await TavernSessionView.ConfigureModelAsync(configure.XamlRoot, CancellationToken.None); }
             catch (Exception) { modelError.Text = L.Tr("保存失败，请重试"); modelError.Visibility = Visibility.Visible; }
         };
-        AddSection("AI 服务设置", SettingsCard(L.Tr("酒馆"), [SettingUnit(configure, modelError)]));
+        body.Children.Add(SettingsCard(L.Tr("酒馆"), [SettingUnit(configure, modelError)]));
+    }
 
-        // Network and subscriptions
+    private static void BuildNetworkSettings(StackPanel body)
+    {
         var proxyField = new TextBox { Header = L.Tr("HTTP 代理"), PlaceholderText = "192.168.1.1:8080",
             Text = HttpProxy.SavedAddress(), IsSpellCheckEnabled = false };
         var proxyNote = new TextBlock { TextWrapping = TextWrapping.Wrap,
@@ -1558,6 +1544,19 @@ public static partial class LibraryAndSettingsViews
         foreach (var label in new[] { "关", "普通省流", "超级省流" }) saving.Items.Add(L.Tr(label));
         saving.SelectedIndex = Math.Max(0, Array.IndexOf(levels, AppSettings.Instance.DataSavingLevel));
         saving.SelectionChanged += (_, _) => { if (saving.SelectedIndex >= 0) AppSettings.Instance.DataSavingLevel = levels[saving.SelectedIndex]; };
+        body.Children.Add(SettingsCard(L.Tr("网络"),
+        [
+            SettingUnit(proxyField, proxyNote, saveProxy),
+            SettingUnit(doh, dohNote, saveDoh),
+            SettingUnit(dnsFallback,
+            new TextBlock { Text = L.Tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
+                TextWrapping = TextWrapping.Wrap }),
+            MakeSettingRow(L.Tr("省流量模式"), saving),
+        ]));
+    }
+
+    private static void BuildVideoSettings(StackPanel body)
+    {
         var skipOptions = new[] { 5, 10, 15, 30 };
         var skipSeconds = new ComboBox { Header = L.Tr("双击快进/快退秒数"), ItemsSource = skipOptions,
             SelectedIndex = Array.IndexOf(skipOptions, AppSettings.Instance.VideoDoubleTapSeekSeconds) };
@@ -1571,11 +1570,19 @@ public static partial class LibraryAndSettingsViews
         {
             if (holdSpeed.SelectedIndex >= 0) AppSettings.Instance.VideoLongPressSpeed = holdSpeed.SelectedIndex + 2;
         };
-        AddSection("视频", SettingsCard(L.Tr("播放设置"), [skipSeconds, holdSpeed]));
+        body.Children.Add(SettingsCard(L.Tr("播放设置"), [skipSeconds, holdSpeed]));
+    }
+
+    private static void BuildVoiceSettings(StackPanel body)
+    {
         var backgroundVoice = new ToggleSwitch { Header = L.Tr("后台播放"),
             IsOn = AppSettings.Instance.VoiceBackgroundPlayback };
         backgroundVoice.Toggled += (_, _) => AppSettings.Instance.VoiceBackgroundPlayback = backgroundVoice.IsOn;
-        AddSection("音声", SettingsCard(L.Tr("音声"), [backgroundVoice]));
+        body.Children.Add(SettingsCard(L.Tr("音声"), [backgroundVoice]));
+    }
+
+    private static void BuildLibraryUpdateSettings(StackPanel body)
+    {
         var prefsForUpdates = AppSettings.Instance;
         var periods = new[] { 0, 6, 12, 24, 48, 72, 168, prefsForUpdates.LibraryUpdateHours }.Distinct().Order().ToArray();
         var period = new ComboBox
@@ -1591,7 +1598,11 @@ public static partial class LibraryAndSettingsViews
         };
         var autoDownload = new ToggleSwitch { Header = L.Tr("自动下载新章节"), IsOn = prefsForUpdates.AutoDownloadNew };
         autoDownload.Toggled += (_, _) => prefsForUpdates.AutoDownloadNew = autoDownload.IsOn;
-        AddSection("书库更新", SettingsCard(L.Tr("书库更新"), [period, autoDownload]));
+        body.Children.Add(SettingsCard(L.Tr("书库更新"), [period, autoDownload]));
+    }
+
+    private static void BuildSubscriptionsSettings(StackPanel body, MainWindow hostWindow)
+    {
         var subscriptionChecks = new ToggleSwitch { IsOn = AppSettings.Instance.SubscriptionUpdateHours > 0,
             Header = L.Tr("自动检查订阅更新"), OnContent = string.Empty, OffContent = string.Empty };
         subscriptionChecks.Toggled += (_, _) => AppSettings.Instance.SubscriptionUpdateHours = subscriptionChecks.IsOn ? 6 : 0;
@@ -1604,24 +1615,17 @@ public static partial class LibraryAndSettingsViews
         subscriptionNotifications.Toggled += (_, _) => subscriptionPreview.IsEnabled = subscriptionNotifications.IsOn;
         subscriptionPreview.Toggled += (_, _) => AppSettings.Instance.SubscriptionNotificationPreview = subscriptionPreview.IsOn;
         var subscriptions = ParkKit.TonalButton(L.Tr("订阅与通知设置"), onClick: hostWindow.OpenSubscriptionSettings);
-        AddSection("网络", SettingsCard(L.Tr("网络"),
-        [
-            SettingUnit(proxyField, proxyNote, saveProxy),
-            SettingUnit(doh, dohNote, saveDoh),
-            SettingUnit(dnsFallback,
-            new TextBlock { Text = L.Tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
-                TextWrapping = TextWrapping.Wrap }),
-            MakeSettingRow(L.Tr("省流量模式"), saving),
-        ]));
-        AddSection("订阅与通知", SettingsCard(L.Tr("订阅与通知"),
+        body.Children.Add(SettingsCard(L.Tr("订阅与通知"),
         [
             subscriptionChecks,
             subscriptionNotifications,
             subscriptionPreview,
             subscriptions,
         ]));
+    }
 
-        // 3. Content Blocklist Editor
+    private static void BuildBlockSettings(StackPanel body, MainWindow hostWindow)
+    {
         var blockInput = new TextBox
         {
             Text = string.Join(", ", AppSettings.Instance.BlockedTags),
@@ -1709,15 +1713,17 @@ public static partial class LibraryAndSettingsViews
             LoadIdentities();
         };
         identities.Unloaded += (_, _) => AppSettings.Instance.Changed -= OnRulesChanged;
-        AddSection("内容过滤", SettingsCard(L.Tr("内容过滤"),
+        body.Children.Add(SettingsCard(L.Tr("内容过滤"),
         [
             MakeSettingRow(L.Tr("屏蔽标签与规则"), blockInput),
             PresetRules.Create(),
             hostWindow.RecentBlocksPanel(LoadIdentities, blockInput),
             identities,
         ]));
+    }
 
-        // 4. Privacy, Hardware Anti-Capture & Windows Hello AppLock
+    private static void BuildPrivacySettings(StackPanel body, MainWindow hostWindow)
+    {
         var incognitoSwitch = new ToggleSwitch { IsOn = AppSettings.Instance.Incognito, OnContent = string.Empty, OffContent = string.Empty };
         incognitoSwitch.Toggled += (_, _) =>
         {
@@ -1804,7 +1810,7 @@ public static partial class LibraryAndSettingsViews
             }
         };
 
-        AddSection("隐私与安全", SettingsCard(L.Tr("隐私与安全"),
+        body.Children.Add(SettingsCard(L.Tr("隐私与安全"),
         [
             MakeSettingRow(L.Tr("无痕模式"), incognitoSwitch),
             MakeSettingRow(L.Tr("在线搜索联想"), onlineSuggestionsSwitch),
@@ -1814,7 +1820,6 @@ public static partial class LibraryAndSettingsViews
             lockGroup,
         ]));
 
-        var privacy = sectionEntries[^1].Target;
         var permissions = new StackPanel { Spacing = 8 };
         var permissionCard = SettingsCard(L.Tr("回复解锁并获取链接"), [permissions], L.Tr("这个站点不再询问"));
         foreach (var source in AppSettings.Instance.GameReplyPermissions)
@@ -1825,14 +1830,16 @@ public static partial class LibraryAndSettingsViews
             {
                 AppSettings.Instance.RevokeGameReply(source);
                 permissions.Children.Remove(row);
-                if (permissions.Children.Count == 0) privacy.Children.Remove(permissionCard);
+                if (permissions.Children.Count == 0) body.Children.Remove(permissionCard);
             };
             permissions.Children.Add(row);
         }
-        if (permissions.Children.Count > 0) privacy.Children.Add(permissionCard);
+        if (permissions.Children.Count > 0) body.Children.Add(permissionCard);
+    }
 
-        // 5. Cross-Platform .parkbak Backup & Restore (Android <-> Windows bidirectional)
-        AddSection("存储", StorageSettings.Create());
+    private static void BuildBackupSettings(StackPanel body, MainWindow hostWindow)
+    {
+        var c = ParkTheme.Current;
         var includeCredsCheck = new CheckBox { Content = L.Tr("包含站点登录与确认状态") };
         var backupCatalog=new LocalBackupCatalog(hostWindow);
         bool exporting=false,picking=false;
@@ -1942,13 +1949,15 @@ public static partial class LibraryAndSettingsViews
         keep.SelectionChanged+=(_,_)=>{if(keep.SelectedItem is int count)AppSettings.Instance.AutoBackupKeep=count;};
         if(AppHost.Instance.Backups.LastAutomaticFailed)backupFeedback.Text=L.Tr("导出失败，请重试");
 
-        AddSection("备份", SettingsCard(".parkbak (Android ⇄ Windows)", [
+        body.Children.Add(SettingsCard(".parkbak (Android ⇄ Windows)", [
             backupRow, backupCatalog,
             SettingUnit(frequency, new TextBlock { Text = L.Tr("打开应用或回到前台时检查备份间隔；应用关闭时不会执行后台定时备份"), TextWrapping = TextWrapping.Wrap }),
             SettingUnit(keep, new TextBlock { Text = L.Tr("仅清理自动备份，手工备份保留"), TextWrapping = TextWrapping.Wrap }),
         ]));
+    }
 
-        // 6. Sanitized Diagnostics Log Viewer
+    private static void BuildAboutSettings(StackPanel body, MainWindow hostWindow)
+    {
         var redactedCheck = new CheckBox { Content = L.Tr("脱敏模式"), IsChecked = AppSettings.Instance.RedactDiagnosticLog };
         var logBox = new TextBox
         {
@@ -2088,7 +2097,7 @@ public static partial class LibraryAndSettingsViews
             };
             await dialog.ShowAsync();
         };
-        AddSection("关于", SettingsCard($"HentaiPark Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
+        body.Children.Add(SettingsCard($"HentaiPark Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
         [
             UpdateControls(hostWindow),
             licenses,
@@ -2099,9 +2108,62 @@ public static partial class LibraryAndSettingsViews
         ]));
 
         RefreshLogs();
+    }
+
+    public static FrameworkElement CreateSettingsView(MainWindow hostWindow)
+    {
+        var motion = new Windows.UI.ViewManagement.UISettings();
+        var body = new StackPanel
+        {
+            MaxWidth = 760,
+            Spacing = 22,
+            Padding = new Thickness(24, 20, 24, 48),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+
+        var contents = new MenuFlyout();
+        var sectionEntries = new List<(string Label, DeferredPanel Target)>();
+        void AddSection(string title, double height, Action<StackPanel> build)
+        {
+            var target = new DeferredPanel(height, build) { Spacing = body.Spacing };
+            body.Children.Add(target);
+            var label = L.Tr(title);
+            sectionEntries.Add((label, target));
+            var entry = new MenuFlyoutItem { Text = label };
+            entry.Click += (_, _) => Reveal(target);
+            contents.Items.Add(entry);
+        }
+
+
+        void Reveal(DeferredPanel target)
+        {
+            target.Materialize();
+            target.StartBringIntoView(new BringIntoViewOptions
+            {
+                VerticalAlignmentRatio = 0,
+                AnimationDesired = motion.AnimationsEnabled,
+            });
+        }
+
+        AddSection("外观", 910, BuildAppearanceSettings);
+        AddSection("阅读", 440, BuildReadingSettings);
+        AddSection("书架与下载", 720, BuildShelfSettings);
+        AddSection("搜索与翻译", 295, BuildTranslationSettings);
+        AddSection("AI 服务设置", 100, BuildModelSettings);
+        AddSection("视频", 210, BuildVideoSettings);
+        AddSection("音声", 100, BuildVoiceSettings);
+        AddSection("书库更新", 180, BuildLibraryUpdateSettings);
+        AddSection("网络", 420, BuildNetworkSettings);
+        AddSection("订阅与通知", 290, panel => BuildSubscriptionsSettings(panel, hostWindow));
+        AddSection("内容过滤", 320, panel => BuildBlockSettings(panel, hostWindow));
+        AddSection("隐私与安全", 480, panel => BuildPrivacySettings(panel, hostWindow));
+        AddSection("存储", 400, panel => panel.Children.Add(StorageSettings.Create()));
+        AddSection("备份", 680, panel => BuildBackupSettings(panel, hostWindow));
+        AddSection("关于", 810, panel => BuildAboutSettings(panel, hostWindow));
+
         var index = ParkKit.TonalButton(L.Tr("目录"), "\uE8FD");
         index.Flyout = contents;
-        var header = new Grid { MaxWidth = 760, Padding = new Thickness(24, 16, 24, 8), ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Left };
+        var header = new Grid { MaxWidth = 760, ColumnSpacing = 12, HorizontalAlignment = HorizontalAlignment.Left };
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.Children.Add(ParkKit.SerifHeader(L.Tr("设置"), 28));
@@ -2140,19 +2202,12 @@ public static partial class LibraryAndSettingsViews
         navList.SelectionChanged += (_, _) =>
         {
             if (followingScroll) return;
-            if (navList.SelectedItem is ListViewItem { Tag: FrameworkElement target })
-            {
-                target.StartBringIntoView(new BringIntoViewOptions
-                {
-                    VerticalAlignmentRatio = 0,
-                    AnimationDesired = motion.AnimationsEnabled,
-                });
-            }
+            if (navList.SelectedItem is ListViewItem { Tag: DeferredPanel target }) Reveal(target);
         };
         var sideRail = new Border
         {
             Width = 216,
-            BorderBrush = c.OutlineVariant,
+            BorderBrush = ParkTheme.Current.OutlineVariant,
             BorderThickness = new Thickness(0, 0, 1, 0),
             Child = navList,
         };
@@ -2191,10 +2246,25 @@ public static partial class LibraryAndSettingsViews
         scroll.ViewChanged += (_, args) => { if (!args.IsIntermediate) FollowSection(); };
         var composing = false;
         var appliedQuery = "";
+        var filterQueued = false;
         void FilterSettings()
         {
             var query = search.Text.Trim();
-            if (query == appliedQuery) return;
+            if (query == appliedQuery || composing || !search.IsLoaded) return;
+            // Search reads the actual localized controls. Build one missing group per
+            // dispatch so that typing, composition and clearing can interrupt the scan.
+            if (query.Length != 0 && sectionEntries.Find(item => item.Target.Pending).Target is { } next)
+            {
+                if (filterQueued) return;
+                filterQueued = search.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+                {
+                    filterQueued = false;
+                    if (!search.IsLoaded || composing || search.Text.Trim().Length == 0) return;
+                    next.Materialize();
+                    FilterSettings();
+                });
+                return;
+            }
             appliedQuery = query;
             followingScroll = true;
             try
@@ -2236,16 +2306,18 @@ public static partial class LibraryAndSettingsViews
         Grid.SetColumn(scroll, 1);
         split.Children.Add(scroll);
 
-        var page = new Grid();
+        var page = new WorkspacePage();
         page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        page.Children.Add(header);
+        var heading = page.WithHistory(header);
+        heading.Margin = new Thickness(24, 16, 24, 8);
+        page.Children.Add(heading);
         Grid.SetRow(search, 1);
         page.Children.Add(search);
         void FocusSearch() => search.Focus(FocusState.Keyboard);
         page.Tag = new MainWindow.LocalSearchPage(FocusSearch);
-        page.Loaded += (_, _) => FocusSearch();
+        page.Loaded += (_, _) => FilterSettings();
         Grid.SetRow(split, 2);
         page.Children.Add(split);
         page.SizeChanged += (_, e) =>

@@ -58,7 +58,7 @@ public static partial class LibraryAndSettingsViews
         {
             var manager = AppHost.Instance.Sources;
             var (items, incomplete) = await manager.OfficialUpdatesAsync(token);
-            if (!owner.IsLoaded || MainWindow.OwnerOf(owner)?.IsGated != false ||
+            if (!owner.IsLoaded || MainWindow.OwnerOf(owner) is not { } window ||
                 automatic && (!AppSettings.Instance.AutoSourceUpdates || AppSettings.Instance.Incognito)) return;
             var skipped = AppSettings.Instance.IgnoredSourceUpdates;
             if (automatic) items.RemoveAll(item => skipped[item.Key]?.ToString() == item.Version);
@@ -79,7 +79,9 @@ public static partial class LibraryAndSettingsViews
                 PrimaryButtonText = L.Tr("确认升级"), SecondaryButtonText = L.Tr("不再提醒"),
                 CloseButtonText = L.Tr("稍后")
             };
-            var action = await review.ShowAsync();
+            var action = await window.ShowPromptAsync(review, () => owner.IsLoaded &&
+                (automatic ? AppSettings.Instance.AutoSourceUpdates && !AppSettings.Instance.Incognito
+                           : window.OwnsActivePage(owner)), token);
             if (action == ContentDialogResult.Secondary)
             {
                 foreach (var (item, box) in rows) if (box.IsChecked == true) skipped[item.Key] = item.Version;
@@ -119,7 +121,7 @@ public static partial class LibraryAndSettingsViews
             using var request = new Request();
             var service = AppHost.Instance.TextService ?? throw new InvalidOperationException();
             using var release = await Task.Run(() => service.CheckAppRelease(PublicContract.AppVersion, !automatic, request));
-            if (window.IsGated || !owner.IsLoaded || automatic && (!settings.AutoAppUpdates || settings.Incognito)) return;
+            if (!owner.IsLoaded || automatic && (!settings.AutoAppUpdates || settings.Incognito)) return;
             if (release == null)
             {
                 if (!automatic) window.ShowToast(L.Tr("软件已是最新版本"));
@@ -154,7 +156,9 @@ public static partial class LibraryAndSettingsViews
                     SecondaryButtonText = alternate != null ? L.Tr("切换版本") : L.Tr("不再提醒"),
                     CloseButtonText = L.Tr("稍后")
                 };
-                var result = await dialog.ShowAsync();
+                var result = await window.ShowPromptAsync(dialog, () => owner.IsLoaded &&
+                    (automatic ? settings.AutoAppUpdates && !settings.Incognito && settings.IgnoredAppUpdate != version
+                               : window.OwnsActivePage(owner)));
                 if (result == ContentDialogResult.Secondary)
                 {
                     if (alternate == null) { settings.IgnoredAppUpdate = version; return; }
