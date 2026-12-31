@@ -944,7 +944,8 @@ private fun CustomTranslationFields(prefs: ReaderPreferences, writes: Preference
         model = cfg.optString("model")
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(base, { base = it; message = null }, label = { Text(prefs.tr("接口地址")) },
+        Text(prefs.tr("HTTP 仅限本机或可信内网，会明文传输内容，不能使用 API 密钥。"), style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(base, { if (base != it) key = ""; base = it; message = null }, label = { Text(prefs.tr("接口地址")) },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(model, { model = it; message = null }, label = { Text(prefs.tr("模型名称")) },
             singleLine = true, enabled = !busy, modifier = Modifier.fillMaxWidth())

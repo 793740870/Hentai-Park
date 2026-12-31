@@ -111,7 +111,8 @@ internal fun TavernSettings(prefs:ReaderPreferences,leave:()->Unit) {
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if(failed && !ready){TextButton(onClick={retry++}){Text(prefs.tr("加载失败"))};return@Column}
         if (!ready) { PageLoading(); return@Column }
-        OutlinedTextField(base,{base=it},Modifier.fillMaxWidth(),enabled=!loadingModels && !busy,label={Text(prefs.tr("接口地址"))},singleLine=true)
+        Text(prefs.tr("HTTP 仅限本机或可信内网，会明文传输内容，不能使用 API 密钥。"), style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(base,{if(base!=it){key="";choices=emptyList();catalogError=""};base=it},Modifier.fillMaxWidth(),enabled=!loadingModels && !busy,label={Text(prefs.tr("接口地址"))},singleLine=true)
         OutlinedTextField(model,{model=it},Modifier.fillMaxWidth(),enabled=!busy,label={Text(prefs.tr("模型名称"))},singleLine=true)
         TextButton(enabled=!busy && !loadingModels && base.isNotBlank(),onClick={
             loadingModels=true;catalogError=""

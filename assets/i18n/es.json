@@ -2001,7 +2001,7 @@
   "清除已保存的密钥": "Borrar clave guardada",
   "温度": "Temperatura",
   "最大输出 Token 数": "Máximo de tokens de salida",
-  "使用 HTTPS；仅本机地址允许 HTTP，且不能携带密钥。": "Usa HTTPS. HTTP solo se permite en direcciones locales y sin clave.",
+  "HTTP 仅限本机或可信内网，会明文传输内容，不能使用 API 密钥。": "Usa HTTP solo en este dispositivo o en una red privada de confianza. El contenido se envía sin cifrar y no se admiten claves de API.",
   "酒馆资源格式无效": "Formato de recurso de taberna no válido",
   "酒馆资源过大": "El recurso de la taberna es demasiado grande",
   "酒馆资源地址无效": "Dirección del recurso de taberna no válida",

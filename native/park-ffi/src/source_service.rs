@@ -109,6 +109,11 @@ pub trait SystemProxyResolver: Send + Sync {
 }
 
 #[uniffi::export]
+pub fn valid_model_endpoint(endpoint: String) -> bool {
+    park_net::valid_model_endpoint(&endpoint)
+}
+
+#[uniffi::export]
 pub fn valid_site_doh(endpoint: String) -> bool {
     park_net::valid_doh(&endpoint)
 }
