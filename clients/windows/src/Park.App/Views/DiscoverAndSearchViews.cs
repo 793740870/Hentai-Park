@@ -678,7 +678,7 @@ public static class DiscoverAndSearchViews
         {
             if (footerPanel is null) return;
             footerPanel.Children.Clear();
-            if (!hasNextPage && !retryFirst)
+            if (!hasNextPage && !retryFirst && !pageLoading)
             {
                 footerPanel.Visibility = Visibility.Collapsed;
                 return;
@@ -759,10 +759,11 @@ public static class DiscoverAndSearchViews
             RebuildFeedTabs();
             RenderItems();
         }
-        void RenderItems()
+        void RenderItems(IReadOnlyList<WorkItem>? preview = null)
         {
             if (directoryOpen) return;
-            var visible = cachedItems.Where(Visible).ToList();
+            var visible = (preview ?? cachedItems).Where(Visible).ToList();
+            if (preview != null && visible.Count == 0) return;
             if (visible.Count == 0 && (!hasNextPage || cachedItems.Count > 0 && LocalActive()))
             {
                 currentGrid = null;
@@ -830,7 +831,7 @@ public static class DiscoverAndSearchViews
                 () => LoadPageAsync(true));
         }
 
-        void ShowPage(WorkPage page, int number, bool append = false)
+        void ShowPage(WorkPage page, int number, bool append = false, bool previewed = false)
         {
             displayed = Identity();
             currentPage = number;
@@ -860,7 +861,15 @@ public static class DiscoverAndSearchViews
             emptyPages = visible.Count > 0 ? 0 : emptyPages + 1;
             if (visible.Count > 0)
                 lockedAspect ??= CoverLayoutHelper.ComputeBatchAspect(visible, rec.Manifest.Type, rec.Manifest.Category);
-            if (append && currentGrid != null)
+            // Keep the first visible cards and scroll position only if the final result agrees.
+            if (previewed && currentGrid != null && currentGrid.Items.Count <= visible.Count &&
+                currentGrid.Items.Cast<WorkItem>().Zip(visible).All(pair =>
+                    JsonNode.DeepEquals(pair.First.RawJson, pair.Second.RawJson)) &&
+                (currentGrid is ListView) == (reference || isListLayout))
+            {
+                foreach (var item in visible.Skip(currentGrid.Items.Count)) currentGrid.Items.Add(item);
+            }
+            else if (append && currentGrid != null)
             {
                 foreach (var item in visible) currentGrid.Items.Add(item);
                 UpdateFooter();
@@ -870,7 +879,7 @@ public static class DiscoverAndSearchViews
         }
 
         async Task LoadPageAsync(bool append, SiteVerification? resume = null,
-            (int Page, string? Cursor)? retryPage = null, int? target = null)
+            (int Page, string? Cursor)? retryPage = null, int? target = null, bool refresh = false)
         {
             if (append && pageLoading) return;
             pageRequest?.Cancel();
@@ -907,6 +916,7 @@ public static class DiscoverAndSearchViews
             nextPageError = null;
             nextVerification = null;
             var keep = !append && displayed == Identity() && cachedItems.Count > 0;
+            bool previewed = false;
             retryFirst = false;
             if (!append && !keep)
             {
@@ -979,12 +989,30 @@ public static class DiscoverAndSearchViews
                 var crossed = new HashSet<string>(StringComparer.Ordinal);
                 if (continueJump) crossed.UnionWith(cursors);
                 if (target.HasValue && !string.IsNullOrEmpty(requestedCursor)) crossed.Add(requestedCursor);
+                void Preview(WorkPage batch)
+                {
+                    if (request.IsCancellationRequested || generation != requestGeneration || !pageGrid.IsLoaded ||
+                        identity != Identity() || keep || target.HasValue || append || rec.Manifest.Category == "shortvideo") return;
+                    RenderItems(batch.Items.DistinctBy(item => item.Uid).ToArray());
+                    previewed = currentGrid != null;
+                }
+                Task<WorkPage> ReadFeed()
+                {
+                    var options = preset["filters"] as JsonObject;
+                    var common = preset["common"] as JsonObject;
+                    if (options is { Count: 0 }) options = null;
+                    if (requestedPage == 1 && requestedCursor == null && !target.HasValue && resume == null &&
+                        options == null && common is not { Count: > 0 })
+                        return DiscoveryFeed.FirstPageAsync(sourceKey, currentFeed, refresh || keep, Preview, request.Token);
+                    return AppHost.Instance.Sources.FetchFeedAsync(sourceKey, currentFeed, requestedPage, requestedCursor,
+                        options, request.Token, resume, common, firstBatch: target.HasValue ? null : Preview);
+                }
                 WorkPage page;
                 while (true)
                 {
                     page = link is not null ? await AppHost.Instance.Sources.SearchLinkAsync(sourceKey, link, requestedPage, requestedCursor, request.Token, resume: resume) : searching
                         ? await AppHost.Instance.Sources.SearchSourceAsync(sourceKey, currentKeyword, requestedPage, requestedCursor, preset["filters"] as JsonObject, request.Token, Review, category, resume, manualVerification: true, common: preset["common"] as JsonObject)
-                        : await AppHost.Instance.Sources.FetchFeedAsync(sourceKey, currentFeed, requestedPage, requestedCursor, preset["filters"] as JsonObject, request.Token, resume, preset["common"] as JsonObject);
+                        : await ReadFeed();
                     if (generation != requestGeneration || request.IsCancellationRequested) return;
                     if (!target.HasValue || !page.HasNext) break;
                     if (!string.IsNullOrEmpty(page.Cursor) && crossed.Contains(page.Cursor))
@@ -999,10 +1027,10 @@ public static class DiscoverAndSearchViews
                     resume = null;
                 }
 
-                if (!append) ResetPage();
+                if (!append && !previewed) ResetPage();
                 cursors.UnionWith(crossed);
                 if (retryPage.HasValue && !string.IsNullOrEmpty(requestedCursor)) cursors.Add(requestedCursor);
-                ShowPage(page, requestedPage, append);
+                ShowPage(page, requestedPage, append, previewed);
             }
             catch (Exception) when (request.IsCancellationRequested) { }
             catch (SourceError se)
@@ -1044,7 +1072,7 @@ public static class DiscoverAndSearchViews
                     recentFeeds.Clear();
                     ResetPage();
                 }
-                if (!denied && (append || keep))
+                if (!denied && (append || keep || previewed))
                 {
                     retryFirst = !append;
                     nextPageError = message;
@@ -1695,7 +1723,7 @@ public static class DiscoverAndSearchViews
                         directoryOpen = HasDirectory() && f.DirectoryFirst;
                         preset = LoadPreset();
                         RebuildFeedTabs();
-                        _ = LoadPageAsync(append: false);
+                        _ = LoadPageAsync(append: false, refresh: !switching);
                     }));
             }
         }

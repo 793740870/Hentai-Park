@@ -161,6 +161,8 @@ Elige `defaultFeed` en el orden **recomendados > clasificaciones > populares**; 
 
 Las fuentes que permiten acceso anónimo pero requieren iniciar sesión para las recomendaciones declaran `anonymousDefaultFeed: 'ranking'`. Debe apuntar a una entrada de `feeds` cuyo acceso anónimo se haya verificado, preferiblemente una clasificación. El inicio y la página de la fuente usan esta entrada sin sesión y `defaultFeed` con sesión; se conserva la pestaña elegida explícitamente. No interpretes toda lista vacía o error de red como una sesión anónima.
 
+En la primera página de `feed(key, req)`, el cliente puede ofrecer `req.onFirstBatch`. El complemento puede llamar una vez a `req.onFirstBatch?.(items)` con las primeras obras filtradas en el orden final. Debe devolver la página completa con esas obras. Solo el resultado final determina la paginación y la caché. Propaga los errores de los lotes posteriores como de costumbre.
+
 ### Opciones
 
 El cliente reserva `siteUserAgent`, `siteRequestHeaders` y `siteCookieImport`. Los complementos no declaran estos ajustes ni pueden leerlos mediante `this.config`.

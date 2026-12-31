@@ -261,9 +261,9 @@ public sealed partial class WebViewJsEngine : IAsyncDisposable
         nint hostWindowHandle,
         CancellationToken ct = default,
         Action<SourceManifest>? loaded = null, bool requireCurrentScript = false,
-        SiteVerification? resume = null, bool manualVerification = false)
+        SiteVerification? resume = null, bool manualVerification = false, Action<JsonArray>? firstBatch = null)
     {
-        if (NeedsDispatch) return await _ui!.StartNew(() => InvokeAsync(sourceKey, scriptCode, initialState, method, args, hostWindowHandle, ct, loaded, requireCurrentScript, resume, manualVerification), ct).Unwrap();
+        if (NeedsDispatch) return await _ui!.StartNew(() => InvokeAsync(sourceKey, scriptCode, initialState, method, args, hostWindowHandle, ct, loaded, requireCurrentScript, resume, manualVerification, firstBatch), ct).Unwrap();
         if (_disposed || _suspended) throw new SourceError("CANCELLED", "应用正在关闭");
         if (_parent == 0) _parent = hostWindowHandle;
 
@@ -282,7 +282,7 @@ public sealed partial class WebViewJsEngine : IAsyncDisposable
                     if (_disposed || _suspended || !_pool.TryGetValue(sourceKey, out var current) || current != runtime)
                         throw new SourceError("CANCELLED", "已取消");
                     loaded?.Invoke(runtime.Manifest);
-                    return await runtime.InvokeMethodAsync(method, args, ct, resume, manualVerification);
+                    return await runtime.InvokeMethodAsync(method, args, ct, resume, manualVerification, firstBatch);
                 }
                 finally { PoolChanged(); }
             }
@@ -435,6 +435,7 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
             authorSearch: true,
             mixedNovel: true,
             preferDocumentNavigation: true,
+            sleep: ms => call('park_sleep', { ms }),
             request: (o) => call('park_request', o),
             chatRequest: (o) => call('park_chat_request', o),
             crypto: (op, args) => call('park_crypto', { op, args }),
@@ -456,6 +457,7 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
 
     private sealed class Invocation(CancellationToken token, string operation, SiteVerification? resume)
     {
+        public Action<JsonArray>? FirstBatch { get; set; }
         public CancellationToken Token { get; } = token;
         public string Operation { get; } = operation;
         public bool ManualVerification { get; init; }
@@ -678,7 +680,7 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
         _appliedSettings = json;
     }
 
-    public async Task<JsonNode?> InvokeMethodAsync(string method, object?[] args, CancellationToken ct, SiteVerification? resume, bool manualVerification)
+    public async Task<JsonNode?> InvokeMethodAsync(string method, object?[] args, CancellationToken ct, SiteVerification? resume, bool manualVerification, Action<JsonArray>? firstBatch)
     {
         LastUsedUtc = DateTimeOffset.UtcNow;
         var session = _cookies.Session(_sourceKey);
@@ -687,6 +689,7 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
         operation.Token.ThrowIfCancellationRequested();
         var invocation = Guid.NewGuid().ToString("N");
         var scope = new Invocation(operation.Token, method, resume) {
+            FirstBatch = method == "feed" && resume == null ? firstBatch : null,
             ManualVerification = manualVerification && SiteVerification.IsPublicRead(method)
         };
         _invocations.Add(invocation, scope);
@@ -698,7 +701,12 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
                 resume.Operation != method || _scriptDigest == null || resume.ScriptIdentity != Convert.ToHexStringLower(_scriptDigest) ||
                 resume.ArgumentIdentity != ArgumentIdentity() || resume.RequestIdentity == null))
                 throw new SourceError("BLOCKED", "访问受限");
-            var expr = $"Park.__invokeEncoded({JsonSerializer.Serialize(_sourceKey)}, {JsonSerializer.Serialize(method)}, {argsJson}, {JsonSerializer.Serialize(invocation)})";
+            var preview = scope.FirstBatch == null ? "" : $$"""
+                , items => window.chrome.webview.postMessage(JSON.stringify({
+                  name:'park_first_batch', payload:{invocation:'{{invocation}}', items}
+                }))
+                """;
+            var expr = $"Park.__invokeEncoded({JsonSerializer.Serialize(_sourceKey)}, {JsonSerializer.Serialize(method)}, {argsJson}, {JsonSerializer.Serialize(invocation)}{preview})";
             async Task<JsonNode?> Evaluate()
             {
                 var envelope = await EvaluateAsyncPromiseAsync(expr, operation.Token) as JsonObject
@@ -800,6 +808,21 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
         var name = root.GetProperty("name").GetString() ?? string.Empty;
         var payload = root.TryGetProperty("payload", out var pEl) ? pEl : default;
 
+        if (name == "park_first_batch")
+        {
+            if (!_disposed && !_sandboxed && rawJson.Length <= 1_048_576 &&
+                payload.ValueKind == JsonValueKind.Object &&
+                payload.TryGetProperty("invocation", out var call) && call.ValueKind == JsonValueKind.String &&
+                _invocations.TryGetValue(call.GetString()!, out var scope) && !scope.Token.IsCancellationRequested &&
+                scope.FirstBatch is { } show && payload.TryGetProperty("items", out var items) &&
+                items.ValueKind == JsonValueKind.Array && items.GetArrayLength() is > 0 and <= 100)
+            {
+                scope.FirstBatch = null;
+                show(items.Deserialize<JsonArray>()!);
+            }
+            return;
+        }
+
         if (name == "park_log")
         {
             if (payload.ValueKind == JsonValueKind.Object &&
@@ -856,6 +879,7 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
 
             object? result = name switch
             {
+                "park_sleep" => await SleepAsync(payload),
                 "park_crypto" => CryptoBridge.Invoke(
                     payload.GetProperty("op").GetString() ?? string.Empty,
                     payload.TryGetProperty("args", out var ca) ? ca : default),
@@ -1185,6 +1209,20 @@ internal sealed class IsolatedSourceRuntime : IAsyncDisposable
             default:
                 return null;
         }
+    }
+
+    private int _sleepers;
+
+    private async Task<bool> SleepAsync(JsonElement payload)
+    {
+        // Keep only plugin waits precise. Browser pages and idle profiles retain Chromium throttling.
+        if (_sleepers >= 32 || !payload.TryGetProperty("ms", out var delay) ||
+            !delay.TryGetInt32(out var ms) || ms is < 1 or > 60_000)
+            throw new SourceError("CONFIG", "参数无效");
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, _suspendCts.Token);
+        _sleepers++;
+        try { await Task.Delay(ms, lifetime.Token); return true; }
+        finally { _sleepers--; }
     }
 
     private async Task<object?> HandlePersistAsync(JsonElement payload)

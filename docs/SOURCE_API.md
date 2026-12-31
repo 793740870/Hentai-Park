@@ -196,6 +196,8 @@ return { browser: {
 
 支持匿名访问、但推荐需要登录的源声明 `anonymousDefaultFeed: 'ranking'`，值必须指向 `feeds` 中真实可匿名访问的入口，优先排行榜。主页和站点页在未登录时使用该入口；已登录时使用 `defaultFeed`，用户显式选择的标签保持原选择。不要把空列表或网络失败一概当作匿名状态。
 
+首次加载 `feed(key, req)` 时，支持分批显示的宿主可提供 `req.onFirstBatch`。插件可调用一次 `req.onFirstBatch?.(items)`，提前显示通过筛选、顺序与最终列表开头一致的作品。仍须返回包含这些作品的完整页面。只有最终结果决定分页和缓存，后续批次失败时照常抛出错误。
+
 ### 选项定义
 
 站点设置中的 `siteUserAgent`、`siteRequestHeaders` 和 `siteCookieImport` 由客户端保留。插件无需声明这些字段，也不能通过 `this.config` 读取它们。

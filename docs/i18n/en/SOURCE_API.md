@@ -161,6 +161,8 @@ Choose `defaultFeed` in the order **recommended > rankings > popular**; use the 
 
 Sources that allow anonymous access but require login for recommendations declare `anonymousDefaultFeed: 'ranking'`. It must reference a verified anonymously accessible entry in `feeds`, preferably rankings. The home and source pages use it when logged out and `defaultFeed` when logged in; an explicitly selected tab is preserved. Do not treat every empty list or network failure as an anonymous session.
 
+For the first page of `feed(key, req)`, a host may provide `req.onFirstBatch`. A plugin can call `req.onFirstBatch?.(items)` once with the first filtered items in their final order. Return the full page including those items. Only the final result determines pagination and caching. Propagate errors from later batches as usual.
+
 ### Options
 
 The client reserves `siteUserAgent`, `siteRequestHeaders`, and `siteCookieImport`. Plugins do not declare these site settings and cannot read them through `this.config`.

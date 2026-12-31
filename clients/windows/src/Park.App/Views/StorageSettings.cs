@@ -116,6 +116,7 @@ internal static class StorageSettings
             sites.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = sites.SelectedItem != null;
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || !panel.IsLoaded || sites.SelectedItem is not ComboBoxItem selected) return null;
             await host.Cookies.ClearAsync((string)selected.Tag);
+            DiscoveryFeed.InvalidateSource((string)selected.Tag);
             return L.Tr("已清除 {value0} 的 Cookie").Replace("{value0}", selected.Content.ToString());
         });
         var card = LibraryAndSettingsViews.SettingsCard(L.Tr("存储空间"), actions);

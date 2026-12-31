@@ -50,7 +50,9 @@ internal static class DiscoveryFeed
     }
 
     private static readonly ConcurrentDictionary<string, DiscoveryFeedSession> Sessions = new(StringComparer.Ordinal);
-    private static readonly SemaphoreSlim ShelfLoadGate = new(3, 3);
+    private static readonly FirstFeedPages FirstPages = new();
+    // Limit concurrent shelf loads to four of the six available plugin runtimes.
+    private static readonly SemaphoreSlim ShelfLoadGate = new(4, 4);
     private static bool _hooksAttached;
 
     private static void EnsureHooks()
@@ -59,15 +61,43 @@ internal static class DiscoveryFeed
         _hooksAttached = true;
         AppSettings.Instance.Changed += (_, key) =>
         {
-            if (key is "dataSavingMode" or "homeDimension" or "homeMedia" or "incognito")
+            if (key is "dataSavingMode" or "homeDimension" or "homeMedia" or "incognito" or "adultConfirmed")
                 InvalidateAll();
         };
         AppHost.Instance.Sources.SourcesChanged += InvalidateAll;
+        AppHost.Instance.Sources.AccountChanged += InvalidateSource;
     }
 
-    internal static void InvalidateAll() => Sessions.Clear();
+    internal static void InvalidateAll()
+    {
+        Sessions.Clear();
+        FirstPages.Clear();
+    }
 
-    internal static void InvalidateSource(string sourceKey) => Sessions.TryRemove(sourceKey, out _);
+    internal static void InvalidateSource(string sourceKey)
+    {
+        Sessions.TryRemove(sourceKey, out _);
+        FirstPages.Clear(sourceKey);
+    }
+
+    private static FirstFeedPages.Key? FirstPageKey(string source, string? feed)
+    {
+        EnsureHooks();
+        var app = AppHost.Instance;
+        if (AppSettings.Instance.Incognito || feed == null || app.Sources.GetSource(source)?.Enabled != true) return null;
+        return new(source, feed, BuildContextKey(source), app.Cookies.Session(source));
+    }
+
+    internal static Task<WorkPage> FirstPageAsync(string source, string? feed, bool refresh,
+        Action<WorkPage> preview, CancellationToken ct)
+    {
+        var app = AppHost.Instance;
+        Task<WorkPage> Load(CancellationToken token, Action<WorkPage> show) =>
+            app.Sources.FetchFeedAsync(source, feed, ct: token, firstBatch: show);
+        if (FirstPageKey(source, feed) is not { } key) return Load(ct, preview);
+        var retain = app.Sources.GetSource(source)?.Manifest.Category != "live";
+        return FirstPages.ReadAsync(key, refresh, retain, Load, preview, ct);
+    }
 
     private static string BuildContextKey(string sourceKey)
     {
@@ -221,7 +251,7 @@ internal static class DiscoveryFeed
             tailHost.Visibility = stack.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        void RenderFromSession(bool resetRow = false)
+        void RenderFromSession(bool resetRow = false, WorkPage? preview = null)
         {
             if (resetRow)
             {
@@ -230,7 +260,7 @@ internal static class DiscoveryFeed
             }
 
             var block = AppHost.Instance.CurrentBlockEngine;
-            var visibleItems = session.Items.Where(w => !block.IsBlocked(w)).ToList();
+            var visibleItems = (preview?.Items ?? session.Items).Where(w => !block.IsBlocked(w)).ToList();
 
             hasCachedCards = false;
             if (visibleItems.Count == 0)
@@ -352,25 +382,35 @@ internal static class DiscoveryFeed
             var revision = session.Revision;
             var reqPage = append ? session.NextPage : 1;
             bool Superseded() => revision != session.Revision || session.NextPage != reqPage;
+            WorkPage? renderedPreview = null;
             try
             {
-                if (!manual && !append)
+                var page = !manual && !append && FirstPageKey(source, session.FeedKey) is { } key
+                    ? FirstPages.Cached(key) : null;
+                if (page == null)
                 {
-                    await Task.Delay(250, request.Token);
-                    if (!visible || !shelf.IsLoaded) return;
-                }
-                await ShelfLoadGate.WaitAsync(request.Token);
-                WorkPage page;
-                try
-                {
-                    if (!manual && (!visible || !shelf.IsLoaded)) return;
-                    if (Superseded()) { RenderFromSession(resetRow: !append); return; }
-                    var reqCursor = append ? session.Cursor : null;
-                    page = await AppHost.Instance.Sources.FetchFeedAsync(source, session.FeedKey, page: reqPage, cursor: reqCursor, ct: request.Token, resume: resume);
-                }
-                finally
-                {
-                    ShelfLoadGate.Release();
+                    if (!manual && !append)
+                    {
+                        await Task.Delay(80, request.Token);
+                        if (!visible || !shelf.IsLoaded) return;
+                    }
+                    await ShelfLoadGate.WaitAsync(request.Token);
+                    try
+                    {
+                        if (!manual && (!visible || !shelf.IsLoaded)) return;
+                        if (Superseded()) { RenderFromSession(resetRow: !append); return; }
+                        var reqCursor = append ? session.Cursor : null;
+                        void Preview(WorkPage batch)
+                        {
+                            if (request.IsCancellationRequested || !shelf.IsLoaded || !visible || Superseded()) return;
+                            RenderFromSession(resetRow: true, preview: batch);
+                            renderedPreview = batch;
+                        }
+                        page = !append && resume == null
+                            ? await FirstPageAsync(source, session.FeedKey, manual, Preview, request.Token)
+                            : await AppHost.Instance.Sources.FetchFeedAsync(source, session.FeedKey, page: reqPage, cursor: reqCursor, ct: request.Token, resume: resume);
+                    }
+                    finally { ShelfLoadGate.Release(); }
                 }
 
                 if (request.IsCancellationRequested || !shelf.IsLoaded) return;
@@ -427,7 +467,10 @@ internal static class DiscoveryFeed
                     });
                 }
 
-                RenderFromSession(resetRow: !append);
+                var samePrefix = renderedPreview != null && renderedPreview.Items.Count <= fresh.Count &&
+                    renderedPreview.Items.Zip(fresh).All(pair =>
+                        System.Text.Json.Nodes.JsonNode.DeepEquals(pair.First.RawJson, pair.Second.RawJson));
+                RenderFromSession(resetRow: !append && !samePrefix);
             }
             catch (Exception) when (request.IsCancellationRequested) { }
             catch (Exception error)
@@ -521,7 +564,7 @@ internal static class DiscoveryFeed
         void SyncFeed()
         {
             var current = GetOrCreateSession(source, defaultAspect);
-            if (current.FeedKey == session.FeedKey) return;
+            if (ReferenceEquals(current, session)) return;
             CancelPending();
             session = current;
             autoFillsSinceScroll = 0;

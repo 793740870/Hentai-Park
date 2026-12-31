@@ -53,6 +53,10 @@ node 'clients/windows/scripts/package-release.mjs' package x64
 
 ## 运行机制与安全边界
 
+离屏插件调用 `Park.utils.sleep` 等待 1 至 60,000 毫秒时，由宿主计时，每个运行时最多同时等待 32 次。共享限速器仍按插件配置控制相邻请求的开始时间。浏览器页面沿用 WebView2 的计时策略。
+
+发现页和站点页可合并同一站点、频道、配置与会话下的无筛选首页请求。插件可通过[首批回调](../SOURCE_API.md)提前展示作品，分页和缓存只采用最终结果。共享内存缓存最多保留 32 页，每页最多 200 项，有效期一分钟。手动刷新跳过已完成的缓存，直播首页仅合并在途请求。无痕、搜索、验证恢复和后续页不使用这份共享缓存。最后一个视图离开后留出 200 毫秒供新视图接续请求，清除会话时立即取消。
+
 - **插件沙箱与多 Profile 隔离：** 每个插件运行于独立的离屏 InPrivate WebView2 实例与虚拟来源 `https://<source>.source.park.invalid/`，启用 `default-src 'none'` CSP 并拦截全部浏览器网络请求，仅通过受控 `postMessage` 访问归属锁定的 `Park.__native` 桥。站点人工验证和网页视频分别使用一次性无痕 Profile，在线游戏使用加载前强校验名称的 `park_game_<sha256>` 持久 Profile。
 - **站点验证：** WinUI 的目录与详情请求经过插件桥和托管 HTTP 客户端。需要交互时由用户操作原站页面，见[人工验证与读取恢复](#人工验证与读取恢复)。
 - **网络、媒体代理与隐私：** 网络设置中的手动 HTTP/HTTPS 代理单独保存在本机 `site-proxy` 文件，重启应用后同时用于站点请求、WebView2、原生播放、录制、视频下载和模型请求。留空时按目标来源查询 .NET 默认代理和绕过规则，WebView2 使用系统网络设置。启动和恢复设置时仍移除旧版代理字段。站点连接校验公网地址，通过代理时向代理提交已校验的 IP，并保留原域名的 TLS 证书校验。自定义 DoH 地址单独保存在本机 `site-doh` 文件，重启应用后生效。托管请求和原生媒体共用 Rust 的 DoH 解析器。系统 DNS、Fake-IP、自定义 DoH 及可选的备用 DNS 遵循[原生网络规则](../DEVELOPMENT.md#页面与媒体资源)。直接输入的 IP 不享受 fake-ip 例外，跨源重定向自动剥离认证头且停止注入源 Cookie。酒馆 API 密钥与完整 HTTPS 服务地址一起经 Windows DPAPI 加密保存，更换地址后需重新输入密钥。本机和内网模型遵循[原生模型连接规则](../DEVELOPMENT.md#页面与媒体资源)；防截屏使用 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`；自动诊断严格执行字段与文案键白名单。

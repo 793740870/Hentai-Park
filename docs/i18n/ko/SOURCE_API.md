@@ -161,6 +161,8 @@ return { browser: {
 
 익명 접근은 가능하지만 추천에 로그인이 필요한 소스는 `anonymousDefaultFeed: 'ranking'`을 선언합니다. `feeds`에서 실제 익명 접근이 확인된 항목을 지정하고 순위를 우선합니다. 홈과 사이트 화면은 로그아웃 상태에서 이 항목을, 로그인 상태에서 `defaultFeed`를 사용하며 사용자가 직접 선택한 탭은 유지합니다. 빈 목록이나 네트워크 오류를 무조건 익명 상태로 판단하지 마세요.
 
+`feed(key, req)`의 첫 페이지에서 호스트가 `req.onFirstBatch`를 제공할 수 있습니다. 플러그인은 필터링된 목록의 앞부분을 최종 순서대로 `req.onFirstBatch?.(items)`에 한 번 전달할 수 있습니다. 해당 작품을 포함한 전체 페이지를 반환하세요. 페이지 이동과 캐시에는 최종 결과만 사용합니다. 이후 요청이 실패하면 평소처럼 오류를 전달하세요.
+
 ### 옵션 정의
 
 `siteUserAgent`, `siteRequestHeaders`, `siteCookieImport`는 클라이언트의 예약 키입니다. 플러그인은 이 사이트 설정을 선언하지 않으며 `this.config`로 값을 읽을 수 없습니다.

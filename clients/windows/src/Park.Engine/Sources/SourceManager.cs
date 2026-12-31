@@ -343,7 +343,8 @@ public sealed partial class SourceManager
         int page = 1,
         string? cursor = null,
         JsonObject? options = null,
-        CancellationToken ct = default, SiteVerification? resume = null, JsonObject? common = null)
+        CancellationToken ct = default, SiteVerification? resume = null, JsonObject? common = null,
+        Action<WorkPage>? firstBatch = null)
     {
         var rec = RequireSource(sourceKey);
         var effectiveFeed = feedKey
@@ -356,7 +357,14 @@ public sealed partial class SourceManager
         if (options is not null) req["options"] = options.DeepClone();
         if (common is { Count: > 0 }) req["common"] = common.DeepClone();
 
-        var res = await InvokeRawAsync(rec, "feed", [effectiveFeed, req], ct, resume: resume, manualVerification: true);
+        void Preview(JsonArray items)
+        {
+            var prefix = ParseWorkPage(sourceKey, rec.Manifest.Type, new JsonObject { ["items"] = items });
+            if (prefix.Items.Count > 0 && prefix.Items.All(item => !string.IsNullOrWhiteSpace(item.Id)))
+                firstBatch?.Invoke(prefix);
+        }
+        var res = await InvokeRawAsync(rec, "feed", [effectiveFeed, req], ct, resume: resume, manualVerification: true,
+            firstBatch: firstBatch != null && page == 1 && string.IsNullOrEmpty(cursor) && resume == null ? Preview : null);
         return ParseWorkPage(sourceKey, rec.Manifest.Type, res as JsonObject);
     }
 
@@ -1127,6 +1135,7 @@ public sealed partial class SourceManager
                 ?? throw new SourceError("CONFIG", "站点设置无效");
             var values = SiteRequests.Cookies(cookie);
             await _cookies.ImportCookiesAsync(source.Key, homepage, values);
+            AccountChanged?.Invoke(source.Key);
         }
         var saved = (JsonObject)changes.DeepClone();
         saved.Remove("siteCookieImport");
@@ -1242,7 +1251,7 @@ public sealed partial class SourceManager
     }
 
     private async Task<JsonNode?> InvokeRawAsync(InstalledSourceRecord rec, string method, object?[] args, CancellationToken ct, Action<SourceManifest>? loaded = null, ReviewSitePage? review = null, string? expectedScript = null,
-        SiteVerification? resume = null, bool manualVerification = false)
+        SiteVerification? resume = null, bool manualVerification = false, Action<JsonArray>? firstBatch = null)
     {
         if (HostWindowHandle == 0)
             throw new SourceError("CONFIG", "浏览器宿主窗口尚未就绪");
@@ -1282,7 +1291,7 @@ public sealed partial class SourceManager
         try
         {
             return await _js.InvokeAsync(rec.Key, code, state, method, args, HostWindowHandle, ct, OnLoaded, expectedScript is not null,
-                resume, manualVerification || review != null);
+                resume, manualVerification || review != null, firstBatch);
         }
         catch (SourceError error) when (!manualVerification && review != null && resume == null &&
             error.Verification is { } verification)

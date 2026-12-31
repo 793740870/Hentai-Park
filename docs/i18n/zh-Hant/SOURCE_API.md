@@ -161,6 +161,8 @@ return { browser: {
 
 支援匿名存取、但推薦需要登入的源宣告 `anonymousDefaultFeed: 'ranking'`，值必須指向 `feeds` 中實際可匿名存取的入口，優先排行榜。首頁和站點頁在未登入時使用此入口；已登入時使用 `defaultFeed`，使用者明確選擇的分頁維持原選擇。不要把空列表或網路失敗一概視為匿名狀態。
 
+首次載入 `feed(key, req)` 時，支援分批顯示的宿主可提供 `req.onFirstBatch`。外掛可呼叫一次 `req.onFirstBatch?.(items)`，先顯示已通過篩選且順序與最終清單開頭一致的作品。仍須傳回包含這些作品的完整頁面。只有最終結果決定分頁與快取，後續批次失敗時照常拋出錯誤。
+
 ### 選項定義
 
 站點設定中的 `siteUserAgent`、`siteRequestHeaders` 和 `siteCookieImport` 由用戶端保留。外掛無需宣告這些欄位，也無法透過 `this.config` 讀取它們。
