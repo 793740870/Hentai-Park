@@ -18,6 +18,7 @@
 
 ### 修复
 
+- 修复了从本地文件安装站点插件后，恢复备份时可能误报文件无效的问题。
 - 修复了调整字号、重新排版或切换章节后，小说阅读进度可能跳到错误位置的问题。
 - 修复了站点检测结果刷新时，正在进行的插件安装或更新可能中断的问题。
 - 修复了 Windows 设置搜索框使用输入法时，候选词尚未确认就触发搜索的问题。
@@ -52,6 +53,7 @@
 
 ### Fixes
 
+- Fixed an issue where installing a site plugin from a local file could cause valid backups to be rejected during restore.
 - Fixed incorrect reading positions after changing font size, reflowing a novel or switching chapters.
 - Fixed an issue where refreshing site availability could interrupt a plugin installation or update.
 - Fixed Settings search on Windows triggering before an input method finished composing text.
