@@ -21,6 +21,7 @@
 - 修复了在一个窗口确认删除历史记录时，另一个窗口刚更新的进度也可能被删除的问题。
 - 修复了小说译文与原文字数不同时，切换显示语言后阅读位置可能偏移的问题。
 - 修复了 Apple 设备在短视频列表加载下一页时点击下一条，加载完成后仍停留在原视频的问题。
+- 修复了 Apple 设备完成站点验证后，应用仍可能提示验证未完成的问题。
 
 ### 插件更新
 
@@ -49,6 +50,7 @@
 - Fixed an issue where confirming history removal in one window could delete progress just updated in another window.
 - Fixed reading position shifts when switching between a novel and a translation of a different length.
 - Fixed an issue on Apple devices where tapping Next while more short videos were loading could leave you on the same video.
+- Fixed an issue on Apple devices where the app could still report a pending site verification after you completed it.
 
 ### Plugin updates
 
