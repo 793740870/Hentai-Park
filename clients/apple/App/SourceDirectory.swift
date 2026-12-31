@@ -1842,6 +1842,7 @@ struct DirectoryVisit {
   @State private var albumScope: Data?
   @State private var showShorts = false
   @State private var shortStart: String?
+  @State private var shortDetail: SiteWork?
   @StateObject private var filterLabels = TagLabels()
   @Environment(\.autoTranslateContent) private var automaticTranslation
   @StateObject private var translationPage = TranslationPage()
@@ -2379,6 +2380,16 @@ struct DirectoryVisit {
     }
   }
 
+  private func openResult(_ item: SiteWork) {
+    returnWorkID = item.id
+    if site.category == "shortvideo", site.nativeVideo, item.mediaKind == nil || item.mediaKind == "video" {
+      shortStart = item.id
+      showShorts = true
+    } else {
+      selected = item
+    }
+  }
+
   @ViewBuilder private func resultsList(width: CGFloat) -> some View {
     let filterVoice = site.mediaType == "voice" && referenceDomain == nil && !awaitingSearch && (searching || feed != nil)
     let allowed = revealBlocked ? works : works.filter { !blockedIDs.contains($0.id) }
@@ -2411,7 +2422,7 @@ struct DirectoryVisit {
                 ParkWorkRow(session: session, library: library, site: site, work: item, locale: locale, tr: tr,
                   translationPage: translationPage,
                   status: statuses[item.id],
-                  onOpen: { returnWorkID = item.id; selected = item },
+                  onOpen: { openResult(item) },
                   onBlocked: { blockedIDs.insert(item.id) })
                   .background(positionMarker(item.id))
               }
@@ -2424,7 +2435,7 @@ struct DirectoryVisit {
                     locale: locale, tr: tr, translationPage: translationPage,
                     status: statuses[item.id],
                     isLive: site.category == "live",
-                    onOpen: { returnWorkID = item.id; selected = item },
+                    onOpen: { openResult(item) },
                     onBlocked: { blockedIDs.insert(item.id) })
                     .background(positionMarker(item.id))
                 }
@@ -2760,9 +2771,20 @@ struct DirectoryVisit {
       } catch { if !Task.isCancelled && self.attempt == attempt { problem = siteMessage(error) } }
       if !Task.isCancelled && self.attempt == attempt { loading = false }
     }.siteConfirmation(prompt, tr: tr)
-    .parkSheet(isPresented: $showShorts) {
+    .parkVideoCover(isPresented: $showShorts, onDismiss: {
+      if let item = shortDetail { selected = item; shortDetail = nil }
+    }) {
       ShortVideoSequence(session: session, library: library, site: site, initialID: shortStart,
-        incognito: incognito, tr: tr, close: { showShorts = false }) { page, cursor, reveal, ticket in
+        seed: works.filter { revealBlocked || !blockedIDs.contains($0.id) },
+        seedPage: loading || problem != nil ? max(0, page - 1) : page, seedCursor: cursor,
+        seedCursors: visitedCursors, seedNext: next, seedReveal: revealBlocked,
+        filter: { items in
+          SiteWork.withinDays(items, dateRanges[scope]).filter {
+            ($0.mediaKind == nil || $0.mediaKind == "video") && (!site.previewContent || !hidePreviewItems || !$0.onlyPreviews)
+          }
+        }, incognito: incognito, tr: tr, close: { showShorts = false },
+        showDetails: { shortDetail = $0; showShorts = false },
+        remember: { returnWorkID = $0 }) { page, cursor, reveal, ticket in
           try await session.sitePage(library, site: site, keyword: keyword, page: page, cursor: cursor, feedKey: feed,
             values: filters[scope] ?? SiteBrowseOptions.defaults(definitions), filterSearch: filterSearch,
             link: startingLink, referenceDomain: referenceDomain,
@@ -3236,8 +3258,11 @@ private enum DetailDestination: Hashable, Identifiable {
           title: work.chapters.first { $0.id == chapter.chapterId }?.title ?? work.title,
           incognito: incognito,
           showBack: true, tr: tr, back: { self.chapter = nil }, library: library,
-          isLive: work.contentDomain == "live"
-        ).id(chapter)
+          isLive: work.contentDomain == "live",
+          episodes: work.contentDomain == "live" ? [] : work.chapters,
+          verticalEpisodes: work.contentDomain == "aiDrama",
+          selectEpisode: { self.chapter = $0 }
+        ).id(MovieReader.identity(chapter, sequence: work.contentDomain != "live"))
       } else {
         PageReader(
           incognito: incognito, tr: tr, session: session, key: chapter, work: work, showBack: true,

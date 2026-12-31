@@ -81,6 +81,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
@@ -204,7 +205,7 @@ internal fun PostVideoSequence(
         } else {
             allowed.map { row ->
                 val item = JSONObject(row.toString()).put("mediaKind", "video").put("contentDomain", "shortvideo")
-                MovieClip(item.getString("id"), "_", item.optString("title"), item)
+                MovieClip(item.getString("id"), item.optString("singleChapterId").ifBlank { "_" }, item.optString("title"), item)
             }
         }
     }
@@ -516,6 +517,8 @@ private fun ShortVideoTopBar(
     dramaSpeed: Float = 1f,
     onDramaSpeedClick: (() -> Unit)? = null,
     onDramaEpisodesClick: (() -> Unit)? = null,
+    autoplay: Boolean = false,
+    toggleAutoplay: (() -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
     Box(
@@ -588,6 +591,13 @@ private fun ShortVideoTopBar(
                                 DropdownMenuItem(
                                     text = { Text(prefs.tr("刷新")) },
                                     onClick = { menu = false; onRefresh() },
+                                )
+                            }
+                            if (toggleAutoplay != null) {
+                                DropdownMenuItem(
+                                    text = { Text(prefs.tr("自动连播")) },
+                                    trailingIcon = { Checkbox(checked = autoplay, onCheckedChange = null) },
+                                    onClick = { menu = false; toggleAutoplay() },
                                 )
                             }
                             if (onShortSettings != null) {
@@ -899,7 +909,8 @@ internal fun VerticalMovies(
     val prior = remember(current?.identity, recent.toList(), keep) {
         recent.filter { it != current?.identity }.take(keep)
     }
-    var wantsPlay by rememberSaveable(current?.identity) { mutableStateOf(true) }
+    var autoplay by rememberSaveable(source, drama) { mutableStateOf(drama) }
+    var wantsPlay by rememberSaveable(source, drama) { mutableStateOf(true) }
     var dramaSpeed by rememberSaveable(source, dramaWork?.workId) { mutableFloatStateOf(1f) }
     val scrubbing = remember(current?.identity) { mutableStateOf<Float?>(null) }
     val dragging by remember(scrubbing) { derivedStateOf { scrubbing.value != null } }
@@ -911,11 +922,11 @@ internal fun VerticalMovies(
     var showDramaEpisodes by remember { mutableStateOf(false) }
     var showDramaSpeed by remember { mutableStateOf(false) }
     var seekRevision by remember(current?.identity) { mutableIntStateOf(0) }
-    val modalOpen = showComments || showSiteSettings
+    val modalOpen = showComments || showSiteSettings || showWorkActions || showDramaEpisodes || showDramaSpeed
     val playbackVisible = foreground && !appLocked && !modalOpen && !dragging && playback != null &&
         (!drama || !pager.isScrollInProgress)
-    // 预测页回弹时保留原页的暂停状态。
-    val playRequested = wantsPlay || playback?.identity != current?.identity
+    // 手动翻页、预测页回弹都保留用户的暂停意图。
+    val playRequested = wantsPlay
     val overlayTouch = remember { OverlayTouch() }
     val touchExploration = rememberTouchExploration()
     var expanded by rememberSaveable(current?.identity) { mutableStateOf(false) }
@@ -981,10 +992,16 @@ internal fun VerticalMovies(
             recent.removeAll { it != current.identity }
         }
     }
-    LaunchedEffect(current?.identity, active?.ended, foreground, wantsPlay) {
-        if (drama && foreground && wantsPlay && active?.ended == true) {
-            if (pager.settledPage < feed.lastIndex) pager.animateScrollToPage(pager.settledPage + 1)
-            else wantsPlay = false
+    val allowAdvance = foreground && !appLocked && !modalOpen && !dragging && wantsPlay && !dragged
+    LaunchedEffect(current?.identity, active?.ended, allowAdvance, autoplay, feed.size, hasMore, feedError) {
+        if (!allowAdvance || active?.ended != true) return@LaunchedEffect
+        snapshotFlow { pager.isScrollInProgress }.first { !it }
+        if (pager.settledPage != settledPage || !active.ended) return@LaunchedEffect
+        when {
+            !autoplay -> active.player?.seekTo(0L)
+            settledPage < feed.lastIndex -> pager.animateScrollToPage(settledPage + 1)
+            hasMore && feedError == null -> fetchMore()
+            else -> wantsPlay = false
         }
     }
     val desired = buildList {
@@ -1024,7 +1041,7 @@ internal fun VerticalMovies(
                     prefs = prefs,
                     slot = slot,
                     preparing = preparing.takeUnless { clip.identity == current?.identity },
-                    loop = !drama,
+                    offline = store.takeIf { dramaWork?.downloaded == true },
                     pool = pool,
                     initialSpeed = if (drama) dramaSpeed else 1f,
                 )
@@ -1034,9 +1051,17 @@ internal fun VerticalMovies(
         val settled = clip.identity == current?.identity
         DisposableEffect(slot, settled) {
             slot.visited = settled
+            // 回滑到刚播完、仍在池中的视频时从头开始，避免收到上一轮的结束状态又跳走。
+            if (settled && slot.ended) {
+                slot.ended = false
+                slot.player?.seekTo(0L)
+            }
             onDispose { slot.visited = false }
         }
         val selected = clip.identity == playback?.identity
+        LaunchedEffect(slot.player, autoplay) {
+            slot.player?.repeatMode = if (autoplay) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+        }
         DisposableEffect(selected, slot.player, playbackVisible, playRequested) {
             val p = slot.player
             if (selected) {
@@ -1156,7 +1181,7 @@ internal fun VerticalMovies(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                            if (nearby && !frameShown && clip.coverUrl.isNotBlank() && images != null) {
+                            if (nearby && !frameShown && dramaWork?.downloaded != true && clip.coverUrl.isNotBlank() && images != null) {
                                 OnlinePicture(
                                     images = images,
                                     url = clip.coverUrl,
@@ -1286,6 +1311,8 @@ internal fun VerticalMovies(
                         onShortSettings = if (!drama) { { showShortSettings = true } } else null,
                         onSiteSettings = if (!drama) { { showSiteSettings = true } } else null,
                         dramaSpeed = dramaSpeed,
+                        autoplay = autoplay,
+                        toggleAutoplay = if (!drama) { { autoplay = !autoplay } } else null,
                         onDramaSpeedClick = if (drama) { { showDramaSpeed = true } } else null,
                         onDramaEpisodesClick = if (drama && dramaWork != null) { { showDramaEpisodes = true } } else null,
                     )

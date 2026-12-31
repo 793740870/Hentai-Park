@@ -2047,7 +2047,12 @@ extension View {
                     tr: access.tr, back: back).id(key)
             } else if work.media == "video" {
                 MovieReader(key: key, title: work.chapters.first(where: { $0.id == key.chapterId })?.title ?? work.title,
-                             incognito: access.privacy?.incognito == true, showBack: showBack, tr: access.tr, back: back, library:online).id(key)
+                             incognito: access.privacy?.incognito == true, showBack: showBack, tr: access.tr, back: back, library: online,
+                             isLive: work.contentDomain == "live",
+                             episodes: work.contentDomain == "live" ? [] : work.chapters,
+                             verticalEpisodes: work.contentDomain == "aiDrama",
+                             selectEpisode: { route.wrappedValue = .chapter($0) })
+                    .id(MovieReader.identity(key, sequence: work.contentDomain != "live"))
             } else {
                 PageReader(incognito:access.privacy?.incognito==true,tr:access.tr,session:session,key:key,work:work,showBack:showBack,back:back,library:online,changeChapter: { route.wrappedValue = .chapter($0) }).id(key)
             }

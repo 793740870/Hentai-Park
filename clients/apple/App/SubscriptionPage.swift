@@ -423,6 +423,7 @@ import SwiftUI
   @State private var shorts=false
   @State private var offersShorts=false
   @State private var clipIndex=0
+  @State private var clipAutoplay=false
   @State private var post:SiteWork?
   @State private var opening:String?
   @State private var failedOpen:String?
@@ -439,12 +440,17 @@ import SwiftUI
           HStack{
             Button(tr("返回")){shorts=false}
             Spacer()
+            Toggle(tr("自动连播"), isOn: $clipAutoplay).fixedSize()
             Button(tr("上一页")){clipIndex-=1}.disabled(clipIndex==0)
             Button(tr("下一页")){clipIndex+=1}.disabled(clipIndex+1>=clips.count)
           }.padding(.horizontal)
           if clips.indices.contains(clipIndex){
             let clip=clips[clipIndex]
-            MovieReader(key:ChapterKey(source:site.key,workId:clip.owner,chapterId:clip.id),title:clip.title,incognito:true,showBack:false,tr:tr,back:{shorts=false},library:library).id([site.key,clip.owner,clip.id])
+            MovieReader(key:ChapterKey(source:site.key,workId:clip.owner,chapterId:clip.id),title:clip.title,incognito:true,showBack:false,tr:tr,back:{shorts=false},library:library,
+              clipMove:{ direction in
+                let target=clipIndex+direction
+                if clips.indices.contains(target) { clipIndex=target }
+              },clipAutoplay:clipAutoplay).id(site.key)
           }else if !loading{Text(tr("暂无内容"))}
           if let error{Text(tr(error));Button(tr("重试")){retry+=1}}
           else if loading {
