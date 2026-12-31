@@ -430,7 +430,7 @@ async resolveGameResource(workId, resourceId, channelId) {}
 
 ### الروايات: `textChapter`
 
-في Web وmacOS وLinux وWindows يمكن للمصدر المختلط الاحتفاظ بنوعه وتقديم الروايات عبر `mediaKind: 'novel'` و `textChapter`. يجب ألا تتكرر معرّفات الأعمال بين أنواع الوسائط. الحقل الاختياري `characterCount` عدد صحيح غير سالب يمثل عدد الأحرف. يعطّل `interactionAvailable: false` التفاعل مع الموقع ويعطّل `relatedAvailable: false` التوصيات البعيدة مع إبقاء المجموعات الثابتة. يمكن تعطيل الألبوم في قسم أو خيار بحث باستخدام `albumAvailable: false`. عند غياب هذه الحقول تُعتمد إمكانات المصدر.
+في Web وmacOS وLinux وWindows يمكن للمصدر المختلط الاحتفاظ بنوعه وتقديم الروايات عبر `mediaKind: 'novel'` و `textChapter`. يجب ألا تتكرر معرّفات الأعمال بين أنواع الوسائط. الحقل الاختياري `characterCount` عدد صحيح غير سالب يمثل عدد الأحرف. يعطّل `interactionAvailable: false` التفاعل مع الموقع ويعطّل `relatedAvailable: false` التوصيات البعيدة مع إبقاء المجموعات الثابتة. يمكن تعطيل الألبوم في قسم أو خيار بحث باستخدام `albumAvailable: false`. عند غياب هذه الحقول تُعتمد إمكانات المصدر. يتيح Pixiv قوائم الروايات ومرشحات البحث والروابط وقراءة النصوص فقط عندما يعلن المضيف `Park.__native.mixedNovel === true`.
 
 تعلن إضافات الروايات `type: 'novel', category: 'novel'`، وتنفيذ `textChapter` يُخرج `capabilities.textChapter: true`. تحدد القوائم والتفاصيل `mediaKind: 'novel'` و`language: 'zh'` أو `'en'`. بلا غلاف حقيقي أعد `cover: ''` فيعرض التطبيق غلافًا نصيًا بدل طلب صورة وهمية.
 

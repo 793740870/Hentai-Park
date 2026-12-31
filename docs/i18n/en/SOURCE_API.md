@@ -439,7 +439,7 @@ Returns `[{ quality: 1080, label: '1080P', url, headers?, format?, preferred?, f
 
 ### Novels: `textChapter`
 
-On Web, macOS, Linux and Windows, mixed sources can keep their existing type and provide novels through `mediaKind: 'novel'` and `textChapter`. Work IDs must be unique across media. The optional `characterCount` is a nonnegative integer. A work can set `interactionAvailable: false` to disable site interactions and `relatedAvailable: false` to disable remote recommendations while retaining static sections. A feed or search filter choice can set `albumAvailable: false` to disable the album. Omitted flags inherit source capabilities.
+On Web, macOS, Linux and Windows, mixed sources can keep their existing type and provide novels through `mediaKind: 'novel'` and `textChapter`. Work IDs must be unique across media. The optional `characterCount` is a nonnegative integer. A work can set `interactionAvailable: false` to disable site interactions and `relatedAvailable: false` to disable remote recommendations while retaining static sections. A feed or search filter choice can set `albumAvailable: false` to disable the album. Omitted flags inherit source capabilities. Pixiv enables novel feeds, filters, links and reading only when the host declares `Park.__native.mixedNovel === true`.
 
 Novel plugins declare `type: 'novel', category: 'novel'`; implementing `textChapter` exports `capabilities.textChapter: true`. Lists and details set `mediaKind: 'novel'` and `language: 'zh'` or `'en'`. Without a real cover, return `cover: ''` and the app shows a text cover instead of requesting a fake image.
 

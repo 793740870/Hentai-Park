@@ -79,7 +79,7 @@ await cp(join(repoRoot, 'docs/licenses'), join(assetsOut, 'licenses'), { recursi
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const runtime = (await readFile(join(assetsOut, 'runtime/park_runtime.js'), 'utf8')).replace(/^\uFEFF/, '');
 // 冷启动清单须和 WebView2 使用同一宿主能力。前缀只在探针内执行，不改变共享脚本及其身份。
-const probeRuntime = 'globalThis.Park = {__native: {authorSearch: true}};\n' + runtime;
+const probeRuntime = 'globalThis.Park = {__native: {authorSearch: true, mixedNovel: true}};\n' + runtime;
 const indexPath = join(assetsOut, 'sources/index.json');
 const index = JSON.parse(await readFile(indexPath, 'utf8'));
 index.runtimeSha256 = sha256(runtime);

@@ -666,7 +666,7 @@
     {
       "key": "pixiv",
       "name": "Pixiv",
-      "version": "0.0.18",
+      "version": "0.0.19",
       "type": "comic",
       "category": "other",
       "file": "pixiv.js",

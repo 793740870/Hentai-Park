@@ -363,6 +363,7 @@ async function load() {
     // Web 宿主支持独立作者目录，插件在注册时决定是否导出相应方法。
     `Park.__native = Object.freeze({
       authorSearch: true,
+      mixedNovel: true,
       request: args => __call('request', args),
       chatRequest: args => __call('chatRequest', args),
       crypto: (op, args) => __call('crypto', { op, args }),

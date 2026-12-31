@@ -428,7 +428,7 @@ WorkItem 的全部欄位，再加：
 
 ### 小說：`textChapter`
 
-Web、macOS、Linux 和 Windows 混合站點可保留外掛的原有類型，透過作品的 `mediaKind: 'novel'` 和 `textChapter` 提供小說。不同媒體的作品 ID 不得衝突。`characterCount` 是選填的非負整數字數。作品可用 `interactionAvailable: false` 和 `relatedAvailable: false` 分別關閉原站互動及遠端推薦，保留靜態關聯分組。分區或搜尋篩選值可用 `albumAvailable: false` 關閉相簿。省略時沿用站點能力。
+Web、macOS、Linux 和 Windows 混合站點可保留外掛的原有類型，透過作品的 `mediaKind: 'novel'` 和 `textChapter` 提供小說。不同媒體的作品 ID 不得衝突。`characterCount` 是選填的非負整數字數。作品可用 `interactionAvailable: false` 和 `relatedAvailable: false` 分別關閉原站互動及遠端推薦，保留靜態關聯分組。分區或搜尋篩選值可用 `albumAvailable: false` 關閉相簿。省略時沿用站點能力。 Pixiv 僅在宿主宣告 `Park.__native.mixedNovel === true` 時開放小說欄目、搜尋篩選、連結和正文。
 
 小說外掛宣告 `type: 'novel', category: 'novel'`，實現 `textChapter` 後執行時匯出 `capabilities.textChapter: true`。列表和詳情填寫 `mediaKind: 'novel'` 和 `language: 'zh'` 或 `'en'`。沒有真實封面時返回 `cover: ''`，應用顯示文字封面，不請求虛構圖片。
 

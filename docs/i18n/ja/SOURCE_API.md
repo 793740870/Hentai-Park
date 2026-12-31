@@ -439,7 +439,7 @@ WorkItem の全フィールドに加えて：
 
 ### 小説：`textChapter`
 
-Web、macOS、Linux、Windows の混合ソースでは既存の種類を維持し、作品の `mediaKind: 'novel'` と `textChapter` で小説を提供できます。異なるメディアで作品 ID が重複しないようにします。任意の `characterCount` は文字数を表す非負整数です。作品の `interactionAvailable: false` はサイト上の操作を、`relatedAvailable: false` はリモートのおすすめを無効にします。静的な関連項目は残ります。フィードや検索フィルターの選択肢で `albumAvailable: false` を指定するとアルバムが無効になります。省略時はソースの機能に従います。
+Web、macOS、Linux、Windows の混合ソースでは既存の種類を維持し、作品の `mediaKind: 'novel'` と `textChapter` で小説を提供できます。異なるメディアで作品 ID が重複しないようにします。任意の `characterCount` は文字数を表す非負整数です。作品の `interactionAvailable: false` はサイト上の操作を、`relatedAvailable: false` はリモートのおすすめを無効にします。静的な関連項目は残ります。フィードや検索フィルターの選択肢で `albumAvailable: false` を指定するとアルバムが無効になります。省略時はソースの機能に従います。 Pixiv の小説一覧、検索フィルター、リンク、本文はホストが `Park.__native.mixedNovel === true` を宣言した場合のみ利用できます。
 
 小説プラグインは `type: 'novel', category: 'novel'` を宣言し、`textChapter` を実装すると `capabilities.textChapter: true` が出力されます。一覧と詳細では `mediaKind: 'novel'` と `language: 'zh'` または `'en'` を指定します。本物の表紙がなければ `cover: ''` を返し、アプリは架空の画像を要求せずに文字の表紙を表示します。
 

@@ -139,12 +139,13 @@
       /^[1-9]\d{0,11}$/.test(String(w.id)));
   }
   // 只有支持作者目录的宿主才注册新方法。旧宿主仍按原有的作品契约处理作者。
+  const novelsEnabled = Park.__native?.mixedNovel === true;
   const authorEnabled = Park.__native?.authorSearch === true;
   const uidPattern = /^[1-9]\d{0,11}$/;
   const categories = [
     {path: 'illustrations', key: 'illusts', label: '插画'},
     {path: 'manga', key: 'manga', label: '漫画'},
-    {path: 'novels', key: 'novels', label: '小说'},
+    ...(novelsEnabled ? [{path: 'novels', key: 'novels', label: '小说'}] : []),
   ];
   function profileUrl(uid, category) {
     return HOME + '/users/' + uid + (category ? '/' + category : '');
@@ -157,6 +158,7 @@
         !['www.pixiv.net', 'pixiv.net'].includes(url.hostname) ||
         [...url.searchParams.keys()].some(key => !['utm_source', 'utm_medium', 'utm_campaign'].includes(key))) return null;
     const match = /^\/(?:[a-z]{2}\/)?users\/([1-9]\d{0,11})(?:\/(illustrations|manga|novels))?\/?$/.exec(url.pathname);
+    if (match?.[2] === 'novels' && !novelsEnabled) return null;
     return match ? {uid: match[1], category: match[2], url: profileUrl(match[1], match[2])} : null;
   }
   function authorLink(work, category) {
@@ -212,11 +214,11 @@
         const user = users.get(uid);
         items.push(user?.name ? authorCard(user, uid) : await loadAuthor(this, uid));
       }
-      // 原站给出末页时优先采用。未提供时允许手动续查，空页或累计达到总量后停止。
+      // 原站给出末页时允许越过中间空页。未提供时由宿主限制连续无新增的页数。
       const last = Number(data.page.lastPage);
-      const total = Number(data.page.total);
+      const total = data.page.total == null ? NaN : Number(data.page.total);
       let hasNext = items.length > 0;
-      if (Number.isSafeInteger(last) && last > 0) hasNext = hasNext && page < last;
+      if (Number.isSafeInteger(last) && last > 0) hasNext = page < last;
       else if (page === 1 && Number.isSafeInteger(total)) hasNext = hasNext && items.length < total;
       return {items, hasNext, ...(Number.isSafeInteger(total) && total >= 0 ? {total} : {})};
     },
@@ -252,17 +254,18 @@
   Park.register({
     ...(authorEnabled ? authorMethods : {}),
     i18n: {
-      "zh-Hant": {"Pixiv Cookie 格式无效":"Pixiv Cookie 格式無效","Pixiv 作品编号无效":"Pixiv 作品編號無效","Pixiv 动图暂不支持，请在站点查看":"Pixiv 動圖暫不支援，請在站點查看","Pixiv 筛选参数无效":"Pixiv 篩選參數無效","Pixiv 请求失败，请检查网络后重试":"Pixiv 請求失敗，請檢查網路後重試","Pixiv 账号":"Pixiv 帳號","Pixiv 返回的数据无效，请稍后重试":"Pixiv 傳回的資料無效，請稍後重試","作品类型":"作品類型","内容分级":"內容分級","匹配方式":"比對方式","插画":"插畫","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"插畫、漫畫與小說社群，支援推薦、排行、搜尋、原圖與小說閱讀","标签完全匹配":"標籤完全比對","标签部分匹配":"標籤部分比對","标题与简介":"標題與簡介","每日":"每日","站点默认":"站點預設","粘贴 Pixiv 的 PHPSESSID 值":"貼上 Pixiv 的 PHPSESSID 值","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"請登入 Pixiv；Cookie 可能已過期，R-18 內容還需在站點開啟顯示權限","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"輸入關鍵字或標籤，可篩選漫畫、插畫、小說與 R-18 內容","默认作品类型":"預設作品類型","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"登入可獲得個人化推薦、按讚與收藏；R-18 內容需開啟顯示權限。Cookie 僅儲存在本機。","作者其他作品":"作者其他作品","原站不支持取消点赞":"原站不支援取消按讚","上一篇":"上一篇","下一篇":"下一篇","此功能仅支持插画和漫画":"此功能僅支援插畫和漫畫"},
-      "ja": {"Pixiv Cookie 格式无效":"Pixiv Cookie の形式が無効です","Pixiv 作品编号无效":"Pixiv の作品 ID が無効です","Pixiv 动图暂不支持，请在站点查看":"Pixiv のうごイラは未対応です。サイトでご覧ください","Pixiv 筛选参数无效":"Pixiv の絞り込み条件が無効です","Pixiv 请求失败，请检查网络后重试":"Pixiv へのリクエストに失敗しました。ネットワークを確認して再試行してください","Pixiv 账号":"Pixiv アカウント","Pixiv 返回的数据无效，请稍后重试":"Pixiv の応答データが無効です。後でもう一度お試しください","作品类型":"作品種別","内容分级":"対象年齢","匹配方式":"一致方式","插画":"イラスト","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"イラスト・漫画・小説のコミュニティ。おすすめ、ランキング、検索、原寸画像と小説の閲覧に対応","标签完全匹配":"タグの完全一致","标签部分匹配":"タグの部分一致","标题与简介":"タイトルと説明","每日":"毎日","站点默认":"サイトの既定値","粘贴 Pixiv 的 PHPSESSID 值":"Pixiv の PHPSESSID の値を貼り付け","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Pixiv にログインしてください。Cookie の期限が切れた可能性があります。R-18 はサイト側でも表示を有効にしてください","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"キーワードやタグを入力。漫画、イラスト、小説、R-18 で絞り込めます","默认作品类型":"既定の作品種別","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"ログインすると個別のおすすめ、いいね、ブックマークを利用できます。R-18 は表示設定が必要です。Cookie は端末のみに保存されます。","作者其他作品":"作者の他の作品","原站不支持取消点赞":"このサイトではいいねを取り消せません","上一篇":"前の話","下一篇":"次の話","此功能仅支持插画和漫画":"この機能はイラストと漫画のみ対応しています"},
-      "ko": {"Pixiv Cookie 格式无效":"Pixiv Cookie 형식이 올바르지 않습니다","Pixiv 作品编号无效":"Pixiv 작품 번호가 올바르지 않습니다","Pixiv 动图暂不支持，请在站点查看":"Pixiv 움직이는 일러스트는 아직 지원하지 않습니다. 사이트에서 확인하세요","Pixiv 筛选参数无效":"Pixiv 필터 값이 올바르지 않습니다","Pixiv 请求失败，请检查网络后重试":"Pixiv 요청에 실패했습니다. 네트워크를 확인한 후 다시 시도하세요","Pixiv 账号":"Pixiv 계정","Pixiv 返回的数据无效，请稍后重试":"Pixiv 응답 데이터가 올바르지 않습니다. 나중에 다시 시도하세요","作品类型":"작품 유형","内容分级":"콘텐츠 등급","匹配方式":"검색 방식","插画":"일러스트","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"일러스트, 만화, 소설 커뮤니티. 추천, 랭킹, 검색, 원본 이미지와 소설 읽기 지원","标签完全匹配":"태그 완전 일치","标签部分匹配":"태그 부분 일치","标题与简介":"제목과 소개","每日":"매일","站点默认":"사이트 기본값","粘贴 Pixiv 的 PHPSESSID 值":"Pixiv의 PHPSESSID 값을 붙여넣으세요","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Pixiv에 로그인하세요. Cookie가 만료되었을 수 있으며 R-18 콘텐츠는 사이트에서 표시 권한도 켜야 합니다","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"키워드나 태그를 입력하세요. 만화, 일러스트, 소설, R-18 필터 지원","默认作品类型":"기본 작품 유형","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"로그인하면 맞춤 추천, 좋아요, 북마크를 이용할 수 있습니다. R-18 표시를 설정에서 켜세요. Cookie는 이 기기에만 저장됩니다.","作者其他作品":"작가의 다른 작품","原站不支持取消点赞":"사이트에서 좋아요 취소를 지원하지 않음","上一篇":"이전 편","下一篇":"다음 편","此功能仅支持插画和漫画":"일러스트와 만화에서만 사용할 수 있습니다"},
-      "en": {"Pixiv Cookie 格式无效":"Invalid Pixiv cookie format","Pixiv 作品编号无效":"Invalid Pixiv artwork ID","Pixiv 动图暂不支持，请在站点查看":"Pixiv animations are not supported yet. View them on the site","Pixiv 筛选参数无效":"Invalid Pixiv filter parameters","Pixiv 请求失败，请检查网络后重试":"Pixiv request failed. Check your network and try again","Pixiv 账号":"Pixiv account","Pixiv 返回的数据无效，请稍后重试":"Invalid data returned by Pixiv. Try again later","作品类型":"Work type","内容分级":"Content rating","匹配方式":"Match mode","插画":"Illustration","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"Illustrations, manga and novels with recommendations, rankings, search, original images and a novel reader","标签完全匹配":"Exact tag match","标签部分匹配":"Partial tag match","标题与简介":"Title and description","每日":"Daily","站点默认":"Site default","粘贴 Pixiv 的 PHPSESSID 值":"Paste the Pixiv PHPSESSID value","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Sign in to Pixiv. The cookie may have expired; enable R-18 display on the site as well","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"Search by keyword or tag and filter by manga, illustrations, novels or R-18 content","默认作品类型":"Default work type","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"Sign in for personalized recommendations, likes and bookmarks. Enable R-18 display in your account settings. Cookies stay on this device.","作者其他作品":"More by this creator","原站不支持取消点赞":"The site does not support undoing likes","上一篇":"Previous story","下一篇":"Next story","此功能仅支持插画和漫画":"Only available for illustrations and manga"},
-      "es": {"Pixiv Cookie 格式无效":"Formato de cookie de Pixiv no válido","Pixiv 作品编号无效":"ID de obra de Pixiv no válido","Pixiv 动图暂不支持，请在站点查看":"Las animaciones de Pixiv aún no son compatibles. Ábrelas en el sitio","Pixiv 筛选参数无效":"Parámetros de filtro de Pixiv no válidos","Pixiv 请求失败，请检查网络后重试":"La solicitud a Pixiv falló. Comprueba la red e inténtalo de nuevo","Pixiv 账号":"Cuenta de Pixiv","Pixiv 返回的数据无效，请稍后重试":"Pixiv devolvió datos no válidos. Inténtalo más tarde","作品类型":"Tipo de obra","内容分级":"Clasificación de contenido","匹配方式":"Modo de coincidencia","插画":"Ilustración","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"Comunidad de ilustraciones, manga y novelas con recomendaciones, rankings, búsqueda, imágenes originales y lectura de novelas","标签完全匹配":"Coincidencia exacta de etiqueta","标签部分匹配":"Coincidencia parcial de etiqueta","标题与简介":"Título y descripción","每日":"Diario","站点默认":"Predeterminado del sitio","粘贴 Pixiv 的 PHPSESSID 值":"Pega el valor PHPSESSID de Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Inicia sesión en Pixiv. La cookie puede haber caducado; activa también la visualización de R-18 en el sitio","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"Busca por palabra o etiqueta y filtra por manga, ilustraciones, novelas o contenido R-18","默认作品类型":"Tipo de obra predeterminado","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"Inicia sesión para recomendaciones personalizadas, Me gusta y favoritos. Activa R-18 en los ajustes. Las cookies se guardan solo en este dispositivo.","作者其他作品":"Más del autor","原站不支持取消点赞":"El sitio no permite deshacer Me gusta","上一篇":"Entrega anterior","下一篇":"Entrega siguiente","此功能仅支持插画和漫画":"Solo disponible para ilustraciones y manga"},
-      "ru": {"Pixiv Cookie 格式无效":"Некорректный формат Cookie Pixiv","Pixiv 作品编号无效":"Некорректный ID произведения Pixiv","Pixiv 动图暂不支持，请在站点查看":"Анимации Pixiv пока не поддерживаются. Смотрите их на сайте","Pixiv 筛选参数无效":"Некорректные параметры фильтра Pixiv","Pixiv 请求失败，请检查网络后重试":"Запрос Pixiv не удался. Проверьте сеть и повторите","Pixiv 账号":"Аккаунт Pixiv","Pixiv 返回的数据无效，请稍后重试":"Pixiv вернул некорректные данные. Повторите позже","作品类型":"Тип произведения","内容分级":"Возрастной рейтинг","匹配方式":"Режим совпадения","插画":"Иллюстрация","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"Сообщество иллюстраторов и авторов манги и романов. Рекомендации, рейтинги, поиск, оригиналы изображений и чтение романов","标签完全匹配":"Точное совпадение тега","标签部分匹配":"Частичное совпадение тега","标题与简介":"Название и описание","每日":"Ежедневно","站点默认":"По умолчанию на сайте","粘贴 Pixiv 的 PHPSESSID 值":"Вставьте значение PHPSESSID Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Войдите в Pixiv. Возможно, Cookie истёк; для R-18 также разрешите показ на сайте","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"Введите слово или тег. Фильтры по манге, иллюстрациям, романам и материалам R-18","默认作品类型":"Тип произведений по умолчанию","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"Войдите для персональных рекомендаций, отметок «Нравится» и закладок. Включите показ R-18 в настройках. Cookie хранятся только на устройстве.","作者其他作品":"Другие работы автора","原站不支持取消点赞":"Сайт не поддерживает отмену отметки «Нравится»","上一篇":"Предыдущая часть","下一篇":"Следующая часть","此功能仅支持插画和漫画":"Доступно только для иллюстраций и манги"},
-      "ar": {"Pixiv Cookie 格式无效":"تنسيق Cookie الخاص بـ Pixiv غير صالح","Pixiv 作品编号无效":"معرّف عمل Pixiv غير صالح","Pixiv 动图暂不支持，请在站点查看":"رسوم Pixiv المتحركة غير مدعومة حالياً. شاهدها في الموقع","Pixiv 筛选参数无效":"معلمات تصفية Pixiv غير صالحة","Pixiv 请求失败，请检查网络后重试":"فشل طلب Pixiv. تحقّق من الشبكة وحاول مجدداً","Pixiv 账号":"حساب Pixiv","Pixiv 返回的数据无效，请稍后重试":"أعاد Pixiv بيانات غير صالحة. حاول لاحقاً","作品类型":"نوع العمل","内容分级":"تصنيف المحتوى","匹配方式":"طريقة المطابقة","插画":"رسوم","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"مجتمع للرسوم والمانغا والروايات يدعم التوصيات والتصنيفات والبحث وعرض الصور الأصلية وقراءة الروايات","标签完全匹配":"مطابقة تامة للوسم","标签部分匹配":"مطابقة جزئية للوسم","标题与简介":"العنوان والوصف","每日":"يومي","站点默认":"الإعداد الافتراضي للموقع","粘贴 Pixiv 的 PHPSESSID 值":"الصق قيمة PHPSESSID من Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"سجّل الدخول إلى Pixiv. قد تكون صلاحية Cookie انتهت؛ يجب أيضاً تفعيل عرض R-18 في الموقع","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"أدخل كلمة أو وسمًا وصفّ النتائج حسب المانغا أو الرسوم أو الروايات أو محتوى R-18","默认作品类型":"نوع العمل الافتراضي","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"سجّل الدخول للتوصيات الشخصية والإعجابات والمفضلة. فعّل عرض R-18 في إعدادات الحساب. تُحفظ ملفات Cookie على الجهاز فقط.","作者其他作品":"أعمال أخرى للمبدع","原站不支持取消点赞":"لا يدعم الموقع إلغاء الإعجاب","上一篇":"الجزء السابق","下一篇":"الجزء التالي","此功能仅支持插画和漫画":"متاح للرسوم والمانغا فقط"},
+      "zh-Hant": {"Pixiv Cookie 格式无效":"Pixiv Cookie 格式無效","Pixiv 作品编号无效":"Pixiv 作品編號無效","Pixiv 动图暂不支持，请在站点查看":"Pixiv 動圖暫不支援，請在站點查看","Pixiv 筛选参数无效":"Pixiv 篩選參數無效","Pixiv 请求失败，请检查网络后重试":"Pixiv 請求失敗，請檢查網路後重試","Pixiv 账号":"Pixiv 帳號","Pixiv 返回的数据无效，请稍后重试":"Pixiv 傳回的資料無效，請稍後重試","作品类型":"作品類型","内容分级":"內容分級","匹配方式":"比對方式","插画":"插畫","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"插畫、漫畫與小說社群，支援推薦、排行、搜尋、原圖與小說閱讀","标签完全匹配":"標籤完全比對","标签部分匹配":"標籤部分比對","标题与简介":"標題與簡介","每日":"每日","站点默认":"站點預設","粘贴 Pixiv 的 PHPSESSID 值":"貼上 Pixiv 的 PHPSESSID 值","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"請登入 Pixiv；Cookie 可能已過期，R-18 內容還需在站點開啟顯示權限","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"輸入關鍵字或標籤，可篩選漫畫、插畫、小說與 R-18 內容","默认作品类型":"預設作品類型","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"登入可獲得個人化推薦、按讚與收藏；R-18 內容需開啟顯示權限。Cookie 僅儲存在本機。","作者其他作品":"作者其他作品","原站不支持取消点赞":"原站不支援取消按讚","上一篇":"上一篇","下一篇":"下一篇","此功能仅支持插画和漫画":"此功能僅支援插畫和漫畫","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"插畫與漫畫社群，支援個人化推薦、排行、搜尋和多頁原圖閱讀","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"輸入關鍵字或標籤，可篩選漫畫、插畫與 R-18 內容"},
+      "ja": {"Pixiv Cookie 格式无效":"Pixiv Cookie の形式が無効です","Pixiv 作品编号无效":"Pixiv の作品 ID が無効です","Pixiv 动图暂不支持，请在站点查看":"Pixiv のうごイラは未対応です。サイトでご覧ください","Pixiv 筛选参数无效":"Pixiv の絞り込み条件が無効です","Pixiv 请求失败，请检查网络后重试":"Pixiv へのリクエストに失敗しました。ネットワークを確認して再試行してください","Pixiv 账号":"Pixiv アカウント","Pixiv 返回的数据无效，请稍后重试":"Pixiv の応答データが無効です。後でもう一度お試しください","作品类型":"作品種別","内容分级":"対象年齢","匹配方式":"一致方式","插画":"イラスト","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"イラスト・漫画・小説のコミュニティ。おすすめ、ランキング、検索、原寸画像と小説の閲覧に対応","标签完全匹配":"タグの完全一致","标签部分匹配":"タグの部分一致","标题与简介":"タイトルと説明","每日":"毎日","站点默认":"サイトの既定値","粘贴 Pixiv 的 PHPSESSID 值":"Pixiv の PHPSESSID の値を貼り付け","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Pixiv にログインしてください。Cookie の期限が切れた可能性があります。R-18 はサイト側でも表示を有効にしてください","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"キーワードやタグを入力。漫画、イラスト、小説、R-18 で絞り込めます","默认作品类型":"既定の作品種別","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"ログインすると個別のおすすめ、いいね、ブックマークを利用できます。R-18 は表示設定が必要です。Cookie は端末のみに保存されます。","作者其他作品":"作者の他の作品","原站不支持取消点赞":"このサイトではいいねを取り消せません","上一篇":"前の話","下一篇":"次の話","此功能仅支持插画和漫画":"この機能はイラストと漫画のみ対応しています","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"イラスト・漫画コミュニティ。おすすめ、ランキング、検索、複数ページの原寸画像に対応","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"キーワードやタグを入力。漫画、イラスト、R-18 で絞り込めます"},
+      "ko": {"Pixiv Cookie 格式无效":"Pixiv Cookie 형식이 올바르지 않습니다","Pixiv 作品编号无效":"Pixiv 작품 번호가 올바르지 않습니다","Pixiv 动图暂不支持，请在站点查看":"Pixiv 움직이는 일러스트는 아직 지원하지 않습니다. 사이트에서 확인하세요","Pixiv 筛选参数无效":"Pixiv 필터 값이 올바르지 않습니다","Pixiv 请求失败，请检查网络后重试":"Pixiv 요청에 실패했습니다. 네트워크를 확인한 후 다시 시도하세요","Pixiv 账号":"Pixiv 계정","Pixiv 返回的数据无效，请稍后重试":"Pixiv 응답 데이터가 올바르지 않습니다. 나중에 다시 시도하세요","作品类型":"작품 유형","内容分级":"콘텐츠 등급","匹配方式":"검색 방식","插画":"일러스트","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"일러스트, 만화, 소설 커뮤니티. 추천, 랭킹, 검색, 원본 이미지와 소설 읽기 지원","标签完全匹配":"태그 완전 일치","标签部分匹配":"태그 부분 일치","标题与简介":"제목과 소개","每日":"매일","站点默认":"사이트 기본값","粘贴 Pixiv 的 PHPSESSID 值":"Pixiv의 PHPSESSID 값을 붙여넣으세요","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Pixiv에 로그인하세요. Cookie가 만료되었을 수 있으며 R-18 콘텐츠는 사이트에서 표시 권한도 켜야 합니다","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"키워드나 태그를 입력하세요. 만화, 일러스트, 소설, R-18 필터 지원","默认作品类型":"기본 작품 유형","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"로그인하면 맞춤 추천, 좋아요, 북마크를 이용할 수 있습니다. R-18 표시를 설정에서 켜세요. Cookie는 이 기기에만 저장됩니다.","作者其他作品":"작가의 다른 작품","原站不支持取消点赞":"사이트에서 좋아요 취소를 지원하지 않음","上一篇":"이전 편","下一篇":"다음 편","此功能仅支持插画和漫画":"일러스트와 만화에서만 사용할 수 있습니다","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"일러스트·만화 커뮤니티. 맞춤 추천, 랭킹, 검색 및 여러 페이지 원본 감상 지원","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"키워드나 태그를 입력하고 만화, 일러스트, R-18 콘텐츠를 선택하세요"},
+      "en": {"Pixiv Cookie 格式无效":"Invalid Pixiv cookie format","Pixiv 作品编号无效":"Invalid Pixiv artwork ID","Pixiv 动图暂不支持，请在站点查看":"Pixiv animations are not supported yet. View them on the site","Pixiv 筛选参数无效":"Invalid Pixiv filter parameters","Pixiv 请求失败，请检查网络后重试":"Pixiv request failed. Check your network and try again","Pixiv 账号":"Pixiv account","Pixiv 返回的数据无效，请稍后重试":"Invalid data returned by Pixiv. Try again later","作品类型":"Work type","内容分级":"Content rating","匹配方式":"Match mode","插画":"Illustration","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"Illustrations, manga and novels with recommendations, rankings, search, original images and a novel reader","标签完全匹配":"Exact tag match","标签部分匹配":"Partial tag match","标题与简介":"Title and description","每日":"Daily","站点默认":"Site default","粘贴 Pixiv 的 PHPSESSID 值":"Paste the Pixiv PHPSESSID value","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Sign in to Pixiv. The cookie may have expired; enable R-18 display on the site as well","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"Search by keyword or tag and filter by manga, illustrations, novels or R-18 content","默认作品类型":"Default work type","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"Sign in for personalized recommendations, likes and bookmarks. Enable R-18 display in your account settings. Cookies stay on this device.","作者其他作品":"More by this creator","原站不支持取消点赞":"The site does not support undoing likes","上一篇":"Previous story","下一篇":"Next story","此功能仅支持插画和漫画":"Only available for illustrations and manga","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"Illustration and manga community with personalized recommendations, rankings, search and multi-page originals","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"Enter keywords or tags; filter by manga, illustrations and R-18 content"},
+      "es": {"Pixiv Cookie 格式无效":"Formato de cookie de Pixiv no válido","Pixiv 作品编号无效":"ID de obra de Pixiv no válido","Pixiv 动图暂不支持，请在站点查看":"Las animaciones de Pixiv aún no son compatibles. Ábrelas en el sitio","Pixiv 筛选参数无效":"Parámetros de filtro de Pixiv no válidos","Pixiv 请求失败，请检查网络后重试":"La solicitud a Pixiv falló. Comprueba la red e inténtalo de nuevo","Pixiv 账号":"Cuenta de Pixiv","Pixiv 返回的数据无效，请稍后重试":"Pixiv devolvió datos no válidos. Inténtalo más tarde","作品类型":"Tipo de obra","内容分级":"Clasificación de contenido","匹配方式":"Modo de coincidencia","插画":"Ilustración","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"Comunidad de ilustraciones, manga y novelas con recomendaciones, rankings, búsqueda, imágenes originales y lectura de novelas","标签完全匹配":"Coincidencia exacta de etiqueta","标签部分匹配":"Coincidencia parcial de etiqueta","标题与简介":"Título y descripción","每日":"Diario","站点默认":"Predeterminado del sitio","粘贴 Pixiv 的 PHPSESSID 值":"Pega el valor PHPSESSID de Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Inicia sesión en Pixiv. La cookie puede haber caducado; activa también la visualización de R-18 en el sitio","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"Busca por palabra o etiqueta y filtra por manga, ilustraciones, novelas o contenido R-18","默认作品类型":"Tipo de obra predeterminado","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"Inicia sesión para recomendaciones personalizadas, Me gusta y favoritos. Activa R-18 en los ajustes. Las cookies se guardan solo en este dispositivo.","作者其他作品":"Más del autor","原站不支持取消点赞":"El sitio no permite deshacer Me gusta","上一篇":"Entrega anterior","下一篇":"Entrega siguiente","此功能仅支持插画和漫画":"Solo disponible para ilustraciones y manga","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"Comunidad de ilustraciones y manga con recomendaciones, rankings, búsqueda y originales de varias páginas","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"Introduce palabras o etiquetas; filtra manga, ilustraciones y contenido R-18"},
+      "ru": {"Pixiv Cookie 格式无效":"Некорректный формат Cookie Pixiv","Pixiv 作品编号无效":"Некорректный ID произведения Pixiv","Pixiv 动图暂不支持，请在站点查看":"Анимации Pixiv пока не поддерживаются. Смотрите их на сайте","Pixiv 筛选参数无效":"Некорректные параметры фильтра Pixiv","Pixiv 请求失败，请检查网络后重试":"Запрос Pixiv не удался. Проверьте сеть и повторите","Pixiv 账号":"Аккаунт Pixiv","Pixiv 返回的数据无效，请稍后重试":"Pixiv вернул некорректные данные. Повторите позже","作品类型":"Тип произведения","内容分级":"Возрастной рейтинг","匹配方式":"Режим совпадения","插画":"Иллюстрация","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"Сообщество иллюстраторов и авторов манги и романов. Рекомендации, рейтинги, поиск, оригиналы изображений и чтение романов","标签完全匹配":"Точное совпадение тега","标签部分匹配":"Частичное совпадение тега","标题与简介":"Название и описание","每日":"Ежедневно","站点默认":"По умолчанию на сайте","粘贴 Pixiv 的 PHPSESSID 值":"Вставьте значение PHPSESSID Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"Войдите в Pixiv. Возможно, Cookie истёк; для R-18 также разрешите показ на сайте","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"Введите слово или тег. Фильтры по манге, иллюстрациям, романам и материалам R-18","默认作品类型":"Тип произведений по умолчанию","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"Войдите для персональных рекомендаций, отметок «Нравится» и закладок. Включите показ R-18 в настройках. Cookie хранятся только на устройстве.","作者其他作品":"Другие работы автора","原站不支持取消点赞":"Сайт не поддерживает отмену отметки «Нравится»","上一篇":"Предыдущая часть","下一篇":"Следующая часть","此功能仅支持插画和漫画":"Доступно только для иллюстраций и манги","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"Сообщество иллюстраций и манги: рекомендации, рейтинги, поиск и многостраничные оригиналы","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"Введите слова или теги; фильтруйте мангу, иллюстрации и контент R-18"},
+      "ar": {"Pixiv Cookie 格式无效":"تنسيق Cookie الخاص بـ Pixiv غير صالح","Pixiv 作品编号无效":"معرّف عمل Pixiv غير صالح","Pixiv 动图暂不支持，请在站点查看":"رسوم Pixiv المتحركة غير مدعومة حالياً. شاهدها في الموقع","Pixiv 筛选参数无效":"معلمات تصفية Pixiv غير صالحة","Pixiv 请求失败，请检查网络后重试":"فشل طلب Pixiv. تحقّق من الشبكة وحاول مجدداً","Pixiv 账号":"حساب Pixiv","Pixiv 返回的数据无效，请稍后重试":"أعاد Pixiv بيانات غير صالحة. حاول لاحقاً","作品类型":"نوع العمل","内容分级":"تصنيف المحتوى","匹配方式":"طريقة المطابقة","插画":"رسوم","插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读":"مجتمع للرسوم والمانغا والروايات يدعم التوصيات والتصنيفات والبحث وعرض الصور الأصلية وقراءة الروايات","标签完全匹配":"مطابقة تامة للوسم","标签部分匹配":"مطابقة جزئية للوسم","标题与简介":"العنوان والوصف","每日":"يومي","站点默认":"الإعداد الافتراضي للموقع","粘贴 Pixiv 的 PHPSESSID 值":"الصق قيمة PHPSESSID من Pixiv","请登录 Pixiv；Cookie 可能已过期，R-18 内容还需在站点开启显示权限":"سجّل الدخول إلى Pixiv. قد تكون صلاحية Cookie انتهت؛ يجب أيضاً تفعيل عرض R-18 في الموقع","输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容":"أدخل كلمة أو وسمًا وصفّ النتائج حسب المانغا أو الرسوم أو الروايات أو محتوى R-18","默认作品类型":"نوع العمل الافتراضي","登录可获得个性化推荐、点赞与收藏；R-18 内容需开启显示权限。Cookie 仅保存在本机。":"سجّل الدخول للتوصيات الشخصية والإعجابات والمفضلة. فعّل عرض R-18 في إعدادات الحساب. تُحفظ ملفات Cookie على الجهاز فقط.","作者其他作品":"أعمال أخرى للمبدع","原站不支持取消点赞":"لا يدعم الموقع إلغاء الإعجاب","上一篇":"الجزء السابق","下一篇":"الجزء التالي","此功能仅支持插画和漫画":"متاح للرسوم والمانغا فقط","插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读":"مجتمع للرسوم والمانغا مع توصيات شخصية وترتيب وبحث وقراءة الصور الأصلية متعددة الصفحات","输入关键词或标签，可筛选漫画、插画与 R-18 内容":"أدخل كلمات أو وسوماً؛ صفِّ النتائج حسب المانغا والرسوم ومحتوى R-18"},
     },
-    key: 'pixiv', name: 'Pixiv', version: '0.0.18', minAppVersion: '0.9.2', type: 'comic', category: 'other',
+    key: 'pixiv', name: 'Pixiv', version: '0.0.19', minAppVersion: '0.9.2', type: 'comic', category: 'other',
     color: '#0096FA', icon: 'https://www.pixiv.net/favicon.ico',
-    description: '插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读',
+    description: novelsEnabled ? '插画、漫画与小说社区，支持推荐、排行、搜索、原图和小说阅读'
+      : '插画与漫画社区，支持个性化推荐、排行、搜索和多页原图阅读',
     homepage: HOME, domains: ['pixiv.net'], language: 'multi',
     linkPatterns: ['pixiv\\.net/(?:[a-z]{2}/)?artworks/(\\d+)', 'pixiv\\.net/(?:member_illust|i)\\.php\\?[^#]*?illust_id=(\\d+)', 'pixiv\\.net/i/(\\d+)', 'pixiv\\.net/(?:[a-z]{2}/)?artworks\\?[^#]*?illust_id=(\\d+)'],
     idPattern: '^(?:pixiv)?([1-9]\\d{0,11})$', idExample: '150687026',
@@ -321,16 +324,18 @@
     rankings: [{key:'ranking',label:'排行榜',category:'other',metric:'站内热度',feed:'ranking'}],
     feeds: [
       { key: 'recommended', label: '推荐', options: [contentOption, ratingOption] },
-      { key: 'novel', label: '小说', albumAvailable: false, options: [ratingOption] },
+      ...(novelsEnabled ? [{ key: 'novel', label: '小说', albumAvailable: false, options: [ratingOption] }] : []),
       { key: 'ranking', label: '排行榜', options: [contentOption, ratingOption, {
         key: 'period', label: '周期', default: 'daily', values: [
           { value: 'daily', label: '每日' }, { value: 'weekly', label: '每周' },
         ],
       }] },
     ],
-    searchHint: '输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容',
+    searchHint: novelsEnabled ? '输入关键词或标签，可筛选漫画、插画、小说与 R-18 内容'
+      : '输入关键词或标签，可筛选漫画、插画与 R-18 内容',
     searchFilters: [
-      {...contentOption, values: [...contentOption.values, {value: 'novel', label: '小说', albumAvailable: false}]},
+      novelsEnabled ? {...contentOption, values: [...contentOption.values,
+        {value: 'novel', label: '小说', albumAvailable: false}]} : contentOption,
       ratingOption, {
       key: 'match', label: '匹配方式', default: 's_tag', values: [
         { value: 's_tag', label: '标签部分匹配' }, { value: 's_tag_full', label: '标签完全匹配' },
@@ -344,19 +349,21 @@
       const selected = options && options.content;
       return choice(!selected || selected === '@setting' ? this.config.content : selected, ['manga', 'illust'], 'manga');
     },
-    // 仅 Web 增加作者路径。画作链接和裸数字仍交给原来的匹配规则。
-    resolveContentLink(value) {
+    // 站内搜索也能直达画作，裸数字仍交给原有匹配规则。
+    resolveContentLink: authorEnabled || novelsEnabled ? function(value) {
       const target = authorEnabled && profileTarget(value);
       if (target) return {type: 'search', url: target.url};
       let url;
       try { url = new URL(value); } catch (_) { return null; }
       if (url.protocol !== 'https:' || url.username || url.password || url.port ||
-          !['www.pixiv.net', 'pixiv.net'].includes(url.hostname) ||
-          !/^\/(?:[a-z]{2}\/)?novel\/show\.php$/.test(url.pathname)) return null;
+          !['www.pixiv.net', 'pixiv.net'].includes(url.hostname)) return null;
+      const artwork = /^\/(?:[a-z]{2}\/)?artworks\/([1-9]\d{0,11})\/?$/.exec(url.pathname);
+      if (artwork) return {type: 'work', id: artwork[1]};
+      if (!novelsEnabled || !/^\/(?:[a-z]{2}\/)?novel\/show\.php$/.test(url.pathname)) return null;
       const ids = url.searchParams.getAll('id');
       if (ids.length !== 1 || !/^[1-9]\d{0,11}$/.test(ids[0])) return null;
       return {type: 'work', id: 'novel-' + ids[0]};
-    },
+    } : undefined,
     async requireLogin() {
       const cookies = await this.cookies.get(HOME + '/');
       if (!/^\d+_[A-Za-z0-9_-]+$/.test(cookies.PHPSESSID || '')) throw Park.error('LOGIN_REQUIRED', LOGIN);
@@ -495,6 +502,7 @@
     async feed(key, req = {}) {
       const page = pageNumber(req.page), options = req.options || {};
       const rating = choice(options.rating, ['all', 'r18'], 'all');
+      if (key === 'novel' && !novelsEnabled) throw Park.error('UNSUPPORTED', ART_ONLY);
       if (key === 'novel') return this.novelFeed(page, req.cursor, rating);
       const content = this.contentOf(options);
       if (key === 'recommended') {
@@ -540,6 +548,7 @@
       const page = pageNumber(req.page), filters = req.filters || {};
       const keyword = String(req.keyword || '').trim();
       if (!keyword) return { items: [], page, hasNext: false };
+      if (filters.content === 'novel' && !novelsEnabled) throw Park.error('UNSUPPORTED', ART_ONLY);
       const content = filters.content === 'novel' ? 'novel' : this.contentOf(filters);
       const rating = choice(filters.rating, ['all', 'r18'], 'all');
       if (rating === 'r18') await this.requireLogin();
@@ -641,6 +650,7 @@
     },
     // 详情和阅读均独立验证权限，避免从旧书架或链接直接打开受限预览。
     async novel(id) {
+      if (!novelsEnabled) throw Park.error('UNSUPPORTED', ART_ONLY);
       const match = novelId.exec(id);
       if (!match) throw Park.error('NOT_FOUND', 'Pixiv 作品编号无效');
       const data = await this.request('/ajax/novel/' + match[1], {lang: 'zh'});
@@ -650,11 +660,11 @@
       if (typeof data.content !== 'string' || !data.content.trim()) throw Park.error('PARSE', PARSE);
       return data;
     },
-    async textChapter(id, chapterId) {
+    textChapter: novelsEnabled ? async function(id, chapterId) {
       if (chapterId && chapterId !== '_') throw Park.error('NOT_FOUND', 'Pixiv 作品编号无效');
       const work = await this.novel(id);
       return {title: work.title, paragraphs: novelParagraphs(work)};
-    },
+    } : undefined,
     async novelDetail(id) {
       const data = await this.novel(id);
       const item = novelItem(data);
