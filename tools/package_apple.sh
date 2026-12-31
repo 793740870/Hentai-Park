@@ -38,9 +38,15 @@ codesign --verify --deep --strict "$mac"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$mac/Contents/Info.plist")" = "$name"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$mac/Contents/Info.plist")" = "$number"
 ditto -c -k --keepParent "$mac" "$out/distribution/$prefix-macos-universal-adhoc.zip"
+# No installer scripts. Only replace HentaiPark.app in /Applications.
+pkg="$out/distribution/$prefix-macos-universal-unsigned.pkg"
+pkgbuild --component "$mac" --install-location /Applications \
+  --identifier com.hentaipark.hentaiPark.pkg --version "$number" "$pkg"
+pkgutil --payload-files "$pkg" > "$out/apple-payload/package-files.txt"
+grep -Eq '^(\./)?HentaiPark\.app/Contents/MacOS/HentaiPark$' "$out/apple-payload/package-files.txt"
 (
   cd "$out/distribution"
-  for package in *.ipa *.zip; do
+  for package in *.ipa *.zip *.pkg; do
     shasum -a 256 "$package" > "$package.sha256"
   done
 )
