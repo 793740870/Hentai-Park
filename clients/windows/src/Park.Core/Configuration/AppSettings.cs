@@ -313,6 +313,18 @@ public sealed class AppSettings
         set => Set("libraryDisplay", value ? "grid" : "list");
     }
 
+    public int VideoDoubleTapSeekSeconds
+    {
+        get => GetInt32("videoDoubleTapSeekSeconds", 5) switch { 10 => 10, 15 => 15, 30 => 30, _ => 5 };
+        set => Set("videoDoubleTapSeekSeconds", value is 5 or 10 or 15 or 30 ? value : 5);
+    }
+
+    public int VideoLongPressSpeed
+    {
+        get => Math.Clamp(GetInt32("videoLongPressSpeed", 2), 2, 4);
+        set => Set("videoLongPressSpeed", Math.Clamp(value, 2, 4));
+    }
+
     public bool VoiceBackgroundPlayback
     {
         get => GetBool("voiceBackgroundPlayback", false);
@@ -493,6 +505,9 @@ public sealed class AppSettings
         get => GetBool("siteDnsFallback", false);
         set => Set("siteDnsFallback", value);
     }
+
+    public int ShortVideoAhead => DataSavingMode ? 0 : Math.Clamp(GetInt32("shortVideoPreloadCount", 2), 0, 2);
+    public int ShortVideoBehind => ShortVideoAhead == 0 ? 0 : Math.Clamp(GetInt32("shortVideoRetainedCount", 2), 0, 1);
 
     public bool DataSavingMode
     {

@@ -492,7 +492,8 @@ public sealed class LibraryStore
         int durationSeconds,
         bool completed,
         CancellationToken ct = default,
-        AppSettings.PlaybackHistoryScope? historyScope = null)
+        AppSettings.PlaybackHistoryScope? historyScope = null,
+        ChapterKey? bundle = null)
     {
         var settings = AppSettings.Instance;
         var scope = historyScope ?? settings.BeginPlaybackHistory();
@@ -508,7 +509,9 @@ public sealed class LibraryStore
                 durationSeconds > 0 ? durationSeconds : null, now);
             await SaveProgressAsync(key, now, p => p.PositionUpdatedMs,
                 time => settings.MaySavePlayback(scope)
-                    ? _db.Progress.SavePositionAsync(position with { UpdatedMs = time }, token)
+                    ? bundle == null
+                        ? _db.Progress.SavePositionAsync(position with { UpdatedMs = time }, token)
+                        : _db.Progress.SaveBundlePositionAsync(bundle, position with { UpdatedMs = time }, token)
                     : Task.CompletedTask, token).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
 

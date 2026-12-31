@@ -1558,6 +1558,20 @@ public static partial class LibraryAndSettingsViews
         foreach (var label in new[] { "关", "普通省流", "超级省流" }) saving.Items.Add(L.Tr(label));
         saving.SelectedIndex = Math.Max(0, Array.IndexOf(levels, AppSettings.Instance.DataSavingLevel));
         saving.SelectionChanged += (_, _) => { if (saving.SelectedIndex >= 0) AppSettings.Instance.DataSavingLevel = levels[saving.SelectedIndex]; };
+        var skipOptions = new[] { 5, 10, 15, 30 };
+        var skipSeconds = new ComboBox { Header = L.Tr("双击快进/快退秒数"), ItemsSource = skipOptions,
+            SelectedIndex = Array.IndexOf(skipOptions, AppSettings.Instance.VideoDoubleTapSeekSeconds) };
+        skipSeconds.SelectionChanged += (_, _) =>
+        {
+            if (skipSeconds.SelectedIndex >= 0) AppSettings.Instance.VideoDoubleTapSeekSeconds = skipOptions[skipSeconds.SelectedIndex];
+        };
+        var holdSpeed = new ComboBox { Header = L.Tr("长按倍速"), ItemsSource = new[] { "2×", "3×", "4×" },
+            SelectedIndex = AppSettings.Instance.VideoLongPressSpeed - 2 };
+        holdSpeed.SelectionChanged += (_, _) =>
+        {
+            if (holdSpeed.SelectedIndex >= 0) AppSettings.Instance.VideoLongPressSpeed = holdSpeed.SelectedIndex + 2;
+        };
+        AddSection("视频", SettingsCard(L.Tr("播放设置"), [skipSeconds, holdSpeed]));
         var backgroundVoice = new ToggleSwitch { Header = L.Tr("后台播放"),
             IsOn = AppSettings.Instance.VoiceBackgroundPlayback };
         backgroundVoice.Toggled += (_, _) => AppSettings.Instance.VoiceBackgroundPlayback = backgroundVoice.IsOn;

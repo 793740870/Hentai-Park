@@ -662,7 +662,7 @@ public static class DiscoverAndSearchViews
             };
         }
 
-        bool MatchesDate(WorkItem work)
+        static bool MatchesDate(WorkItem work, JsonObject preset)
         {
             var from = preset["start"]?.ToString();
             var to = preset["end"]?.ToString();
@@ -698,15 +698,57 @@ public static class DiscoverAndSearchViews
 
         bool showBlocked = false, hidePreviews = false;
         string form = "all", language = "all";
-        bool Visible(WorkItem item)
+        bool Visible(WorkItem item) => Matches(item, preset, showBlocked, hidePreviews, form, language);
+        static bool Matches(WorkItem item, JsonObject preset, bool showBlocked, bool hidePreviews, string form, string language)
         {
             var raw = item.RawJson;
-            if (!MatchesDate(item) || (!showBlocked && AppHost.Instance.CurrentBlockEngine.IsBlocked(item))) return false;
+            if (!MatchesDate(item, preset) || (!showBlocked && AppHost.Instance.CurrentBlockEngine.IsBlocked(item))) return false;
             if (hidePreviews && (raw["previewOnly"]?.ToString() == "true" ||
                 raw["media"] is JsonArray { Count: > 0 } media && media.All(m => m is JsonObject o && o["previewOnly"]?.ToString() == "true"))) return false;
             return VoiceDirectoryView.Matches(form, raw["voiceMediaForm"]?.ToString(), false)
                 && VoiceDirectoryView.Matches(language, raw["voiceLanguageStatus"]?.ToString(), true);
         }
+
+        bool openingClip = false;
+        async void OpenClip(WorkItem item, bool background)
+        {
+            if (background || item.MediaKind != "video") { callbacks.OpenWork(item, background); return; }
+            if (openingClip || !window.OwnsActivePage(pageGrid)) return;
+            var query = (JsonObject)preset.DeepClone();
+            var (feed, term, url, search) = (currentFeed, currentKeyword, link, searching);
+            var (blocked, previews, format, lang) = (showBlocked, hidePreviews, form, language);
+            var sources = AppHost.Instance.Sources;
+            var generation = requestGeneration;
+            bool Include(WorkItem row) => Matches(row, query, blocked, previews, format, lang);
+            Task<WorkPage> Load(int number, string? cursor, CancellationToken ct) => url != null
+                ? sources.SearchLinkAsync(sourceKey, url, number, cursor, ct)
+                : search ? sources.SearchSourceAsync(sourceKey, term, number, cursor, query["filters"] as JsonObject,
+                    ct, category: category, common: query["common"] as JsonObject)
+                : sources.FetchFeedAsync(sourceKey, feed, number, cursor, query["filters"] as JsonObject,
+                    ct, common: query["common"] as JsonObject);
+            var rows = cachedItems.Where(row => row.MediaKind == "video" && Include(row)).ToList();
+            if (!rows.Any(row => row.Uid == item.Uid)) return;
+            var queue = new ShortVideoQueue(rows, currentPage, currentCursor, hasNextPage, cursors, Include,
+                Load, row => callbacks.OpenWork(row, false));
+            var detail = ShortVideoQueue.Detail(item);
+            var episode = detail.EffectiveChapters[0];
+            openingClip = true;
+            try
+            {
+                var progress = await AppHost.Instance.Library.GetChapterProgressAsync(item.Source, item.Id);
+                if (generation != requestGeneration || !window.OwnsActivePage(pageGrid)) return;
+                var position = MediaPlayerView.ResumePosition(progress.GetValueOrDefault(episode.Id));
+                window.NavigatePrimary(() => MediaPlayerView.CreateMediaPlayerView(detail, episode.Id, episode.Title,
+                    position, window, clips: queue), recordHistory: true, returnView: pageGrid);
+            }
+            catch (Exception)
+            {
+                if (window.OwnsActivePage(pageGrid)) window.ShowToast(L.Tr("加载失败"), severity: InfoBarSeverity.Error);
+            }
+            finally { openingClip = false; }
+        }
+        var cardActions = rec.Manifest is { Category: "shortvideo", Capabilities.Videos: true }
+            ? callbacks with { OpenWork = OpenClip } : callbacks;
 
         bool LocalActive() => form != "all" || language != "all" || hidePreviews;
         void ClearLocal()
@@ -762,8 +804,8 @@ public static class DiscoverAndSearchViews
                 box.Margin = new Thickness(4);
                 box.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 host.Child = reference ? titles.Reference(work.Title, () => callbacks.OpenWork(work, false))
-                    : view is ListView ? WorkCardBuilder.CreateListRow(work, callbacks, bindTitle: titles.Bind)
-                    : WorkCardBuilder.CreateCard(work, callbacks, width: double.NaN, aspectRatio: lockedAspect, bindTitle: titles.Bind);
+                    : view is ListView ? WorkCardBuilder.CreateListRow(work, cardActions, bindTitle: titles.Bind)
+                    : WorkCardBuilder.CreateCard(work, cardActions, width: double.NaN, aspectRatio: lockedAspect, bindTitle: titles.Bind);
                 args.Handled = true;
             }
             void Reflow()

@@ -526,6 +526,62 @@ public static class WorkDetailAndReadersViews
                     // Article Sequential Blocks (for type: 'article' feed posts)
                     if (detail.Blocks.Count > 0)
                     {
+                        var media = detail.Blocks.Where(block => block.Type == "image" && !string.IsNullOrEmpty(block.Url)
+                            || block.Type == "video" && !string.IsNullOrWhiteSpace(block.VideoId)).ToList();
+                        var videos = media.Where(row => row.Type == "video")
+                            .Select((row, i) => new ChapterInfo(row.VideoId!, $"{L.Tr("播放视频")} {i + 1}")).ToList();
+                        void Gallery(ArticleBlock selected)
+                        {
+                            positions.Open(() => hostWindow.NavigatePrimary(() =>
+                            {
+                                var gallery = new ReaderSurface();
+                                gallery.RowDefinitions.Add(new RowDefinition());
+                                gallery.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                                var stage = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                                    VerticalContentAlignment = VerticalAlignment.Stretch };
+                                gallery.Children.Add(stage);
+                                var previous = ParkKit.TonalButton(L.Tr("上一条"));
+                                var next = ParkKit.TonalButton(L.Tr("下一条"));
+                                var count = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+                                var bar = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center,
+                                    Spacing = 10, Children = { previous, count, next } };
+                                Grid.SetRow(bar, 1);
+                                gallery.Children.Add(bar);
+                                int index = media.IndexOf(selected);
+                                void Update(int target)
+                                {
+                                    index = target;
+                                    previous.IsEnabled = index > 0;
+                                    next.IsEnabled = index + 1 < media.Count;
+                                    count.Text = $"{index + 1} / {media.Count}";
+                                }
+                                void Display(int target)
+                                {
+                                    if (target < 0 || target >= media.Count) return;
+                                    Update(target);
+                                    var block = media[target];
+                                    if (block.Type == "image")
+                                    {
+                                        var image = new Image { Stretch = Stretch.Uniform };
+                                        stage.Content = image;
+                                        _ = WorkCardBuilder.LoadCoverIntoImageAsync(srcRec?.Manifest, block.Url!, image);
+                                    }
+                                    else
+                                    {
+                                        var chapter = videos.First(v => v.Id == block.VideoId);
+                                        var post = detail with { Chapters = videos, SingleChapterId = chapter.Id };
+                                        MediaPlayerView.Open(hostWindow, post, chapter,
+                                            MediaPlayerView.ResumePosition(positions.Chapter(chapter.Id)),
+                                            embedded: view => stage.Content = view, autoplay: false,
+                                            articleChanged: id => Update(media.FindIndex(row => row.VideoId == id)));
+                                    }
+                                }
+                                previous.Click += (_, _) => Display(index-1);
+                                next.Click += (_, _) => Display(index+1);
+                                Display(index);
+                                return gallery;
+                            }));
+                        }
                         foreach (var blk in detail.Blocks)
                         {
                             if (blk.Type == "text" && !string.IsNullOrWhiteSpace(blk.Text))
@@ -545,12 +601,14 @@ public static class WorkDetailAndReadersViews
                             {
                                 var blkImg = new Image { MaxHeight = 680, Stretch = Stretch.Uniform };
                                 _ = WorkCardBuilder.LoadCoverIntoImageAsync(srcRec?.Manifest, blk.Url, blkImg);
-                                articleStack.Children.Add(blkImg);
+                                var zoom = new Button { Content = blkImg, HorizontalAlignment = HorizontalAlignment.Stretch };
+                                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(zoom, L.Tr("图片"));
+                                zoom.Click += (_, _) => Gallery(blk);
+                                articleStack.Children.Add(zoom);
                             }
                             else if (blk.Type == "video" && !string.IsNullOrWhiteSpace(blk.VideoId))
                             {
                                 var target = new ChapterInfo(blk.VideoId, L.Tr("播放视频"));
-                                var video = detail with { Chapters = [target], SingleChapterId = target.Id };
                                 var frame = new Grid { Height = 180, Background = c.ContainerHigh, CornerRadius = new CornerRadius(12) };
                                 if (!string.IsNullOrWhiteSpace(blk.Preview))
                                 {
@@ -561,7 +619,7 @@ public static class WorkDetailAndReadersViews
                                     WorkCardBuilder.BindCover(srcRec?.Manifest, blk.Preview, image, placeholder, blk.Blurred);
                                 }
                                 var play = ParkKit.PrimaryButton(target.Title, "\uE768", () =>
-                                    positions.Open(() => WorkDestination.PlayArticle(video, target, positions.Chapter(target.Id)?.Position ?? 0, hostWindow)));
+                                    Gallery(blk));
                                 play.HorizontalAlignment = HorizontalAlignment.Center;
                                 play.VerticalAlignment = VerticalAlignment.Center;
                                 frame.Children.Add(play);
