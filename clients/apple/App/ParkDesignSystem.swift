@@ -1096,6 +1096,11 @@ struct ParkCoverSelection: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, ParkGap.m)
+        .task(id: "\(hasNext)-\(loading)-\(paused)-\(totalLoaded)") {
+            // Keep loading when a short page leaves this footer mounted.
+            guard hasNext, !loading, !paused else { return }
+            loadMore()
+        }
     }
 }
 

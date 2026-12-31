@@ -612,7 +612,7 @@ private extension FocusedValues {
     }
     @State private var section: AppleSettingsSection = .appearance
     @State private var query = ""
-    @FocusState private var searchFocused: Bool
+    @Namespace private var settingsScope
 
     private var matches: [AppleSettingsSection] {
         AppleSettingsSection.allCases.filter { $0.match(query, access: access) != nil }
@@ -620,9 +620,7 @@ private extension FocusedValues {
 
     private var lookup: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ParkSearchCapsule(text: $query, placeholder: access.tr("搜索设置"), clearLabel: access.tr("清空"),
-                              focus: $searchFocused) {}
-                .onAppear { searchFocused = true }
+            ParkSearchCapsule(text: $query, placeholder: access.tr("搜索设置"), clearLabel: access.tr("清空")) {}
             if matches.isEmpty { Text(access.tr("没有结果")).foregroundStyle(.secondary) }
         }.padding(10)
     }
@@ -662,6 +660,7 @@ private extension FocusedValues {
                         sidebarLabel(item).tag(item)
                     }
                     .listStyle(.sidebar)
+                    .prefersDefaultFocus(true, in: settingsScope)
                     .safeAreaInset(edge: .top) { lookup }
                     .navigationSplitViewColumnWidth(min: 170, ideal: 196, max: 230)
                 } detail: {
@@ -678,6 +677,7 @@ private extension FocusedValues {
                         .padding(.vertical, 3)
                     }
                     .listStyle(.sidebar)
+                    .prefersDefaultFocus(true, in: settingsScope)
                     .safeAreaInset(edge: .top) { lookup }
                     .frame(width: 196)
                     Divider()
@@ -689,6 +689,7 @@ private extension FocusedValues {
         .environment(\.privacyMessage, obscured ? access.tr("切回此窗口即可显示内容。") : nil)
         .background(DesktopWindowActivity(main: $mainWindow))
         .frame(minWidth: 680, minHeight: 480)
+        .focusScope(settingsScope)
         .task {
             if access.privacy == nil { await access.load() }
             if session == nil { session = try? await ProgressSession.openApplicationLibrary() }
@@ -1602,8 +1603,7 @@ extension View {
                                   focus: $settingsFocused) {}
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)
-                    .onAppear { if group == 3 && destination == nil { settingsFocused = true } }
-                    .onChange(of: group) { value in settingsFocused = value == 3 && destination == nil }
+                    .onChange(of: group) { _ in settingsFocused = false }
 
                 List {
                     if items.isEmpty { Text(access.tr("没有结果")).foregroundStyle(.secondary) }
@@ -3176,14 +3176,14 @@ private struct HomeRefresh: ViewModifier {
     }
 }
 
-private struct HomeShelfHeight: EnvironmentKey {
-    static let defaultValue: CGFloat = 0
+private struct HomeShelfSize: EnvironmentKey {
+    static let defaultValue: CGSize = .zero
 }
 
 private extension EnvironmentValues {
-    var homeShelfHeight: CGFloat {
-        get { self[HomeShelfHeight.self] }
-        set { self[HomeShelfHeight.self] = newValue }
+    var homeShelfSize: CGSize {
+        get { self[HomeShelfSize.self] }
+        set { self[HomeShelfSize.self] = newValue }
     }
 }
 
@@ -3193,7 +3193,8 @@ private struct HomeShelfViewport: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.homeShelfHeight, size.width > size.height ? size.height : 0)
+            .coordinateSpace(name: "homeShelfViewport")
+            .environment(\.homeShelfSize, size)
             .background(GeometryReader { area in
                 Color.clear.onAppear { size = area.size }
                     .onChange(of: area.size) { size = $0 }
@@ -3343,15 +3344,21 @@ private struct HomePreviewRetries {
                     : "主页和域页仅显示站点入口，进入站点后再加载作品"))
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if textSize.isAccessibilityCategory {
-                VStack(alignment: .leading, spacing: ParkGap.s) {
-                    TranslationControls(page: translation, tr: tr)
-                    scopeMenus
+            if #available(iOS 16, macOS 13, *), !textSize.isAccessibilityCategory {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        TranslationControls(page: translation, tr: tr)
+                        Spacer(minLength: 0)
+                        scopeMenus
+                    }
+                    ParkFlowLayout(spacing: 10, lineSpacing: ParkGap.s) {
+                        TranslationControls(page: translation, tr: tr)
+                        scopeMenus
+                    }
                 }
             } else {
-                HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: ParkGap.s) {
                     TranslationControls(page: translation, tr: tr)
-                    Spacer(minLength: 0)
                     scopeMenus
                 }
             }
@@ -3664,21 +3671,48 @@ private struct HomePreviewRetries {
     @State private var paused = false
     @State private var cursorHistory = Set<String>()
     @Environment(\.sizeCategory) private var textSize
-    @Environment(\.homeShelfHeight) private var viewportHeight
+    @Environment(\.homeShelfSize) private var viewport
+    @Environment(\.scenePhase) private var phase
     @Environment(\.blurCovers) private var blurCovers
     @ScaledMetric(relativeTo: .subheadline) private var titleLine: CGFloat = 19
 
     private func shelfWidth(aspect: CGFloat) -> CGFloat {
         if textSize.isAccessibilityCategory { return 192 }
         let regular: CGFloat = aspect > 1 ? 184 : 112
-        guard viewportHeight > 0 else { return regular }
+        guard viewport.width > viewport.height, viewport.height > 0 else { return regular }
         let textCovers = site.mediaType == "novel" && !blurCovers &&
             works.allSatisfy { ($0.cover ?? "").isEmpty && $0.coverBlurred != true }
         let lines: CGFloat = site.category == "live" || textCovers ? 0 : (site.mediaType == "game" ? 5 : 4)
         // Site header, surrounding margins and the caption below the image.
-        let height = viewportHeight - 84 - lines * titleLine
+        let height = viewport.height - 84 - lines * titleLine
         let minimum: CGFloat = aspect > 1 ? 144 : (textCovers ? 104 : 96)
         return min(regular, max(minimum, floor(height * aspect)))
+    }
+
+    @ViewBuilder private var shelfFooter: some View {
+        if hasNext && !paused {
+            ProgressView()
+                .padding(.vertical, ParkGap.m)
+                .background(GeometryReader { tail in
+                    // A lazy row may mount its footer early, or keep it mounted over several short pages.
+                    let bounds = CGRect(origin: .zero, size: viewport)
+                    let nearEnd = bounds.insetBy(dx: -viewport.width / 2, dy: 0)
+                        .intersects(tail.frame(in: .named("homeShelfViewport")))
+                    let ready = nearEnd && phase == .active && selected == nil &&
+                        !loadingMore && completedAppend == appendRevision
+                    Color.clear.task(id: ready ? pageNumber : nil) {
+                        guard ready, !Task.isCancelled, completedAppend == appendRevision else { return }
+                        appendRevision += 1
+                    }
+                })
+        } else {
+            ParkAutoLoadFooter(hasNext: hasNext, loading: loadingMore, paused: paused,
+                               error: nil, totalLoaded: works.count, tr: tr) {
+                guard hasNext, !loadingMore, completedAppend == appendRevision else { return }
+                emptyPages = 0
+                appendRevision += 1
+            }
+        }
     }
 
     var body: some View {
@@ -3705,16 +3739,8 @@ private struct HomePreviewRetries {
                                    alignment: .leading)
                         }.buttonStyle(.plain).disabled(!site.detail)
                     }
-                    // Keep the continuation trigger at the end of the horizontal
-                    // shelf.  An onAppear outside this scroll view fires while the
-                    // shelf is merely mounted and can request every page at once.
-                    if !failed {
-                        ParkAutoLoadFooter(hasNext: hasNext, loading: loadingMore, paused: paused,
-                                           error: nil, totalLoaded: works.count, tr: tr) {
-                            guard hasNext, !loadingMore else { return }
-                            appendRevision += 1
-                        }
-                        .frame(width: 132)
+                    if !failed && !loading {
+                        shelfFooter.frame(width: 132)
                     }
                 }
             }
@@ -3815,9 +3841,9 @@ private struct HomePreviewRetries {
                 } else {
                     if let nextCursor = page.cursor { cursorHistory.insert(nextCursor) }
                     emptyPages = incoming.isEmpty ? emptyPages + 1 : 0
-                    paused = emptyPages >= 3
+                    paused = page.hasNext && emptyPages >= 3
                     cursor = page.cursor
-                    hasNext = page.hasNext && !paused
+                    hasNext = page.hasNext
                     completedAppend = appendRevision
                     lastSuccess = Date()
                     if partition != nil, !works.isEmpty {
