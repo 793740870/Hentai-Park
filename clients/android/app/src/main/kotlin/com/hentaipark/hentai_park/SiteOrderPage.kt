@@ -47,6 +47,20 @@ private fun SitePhoneTile(
     }
 }
 
+private val availabilityLabels = linkedMapOf(
+    "" to "全部状态", "available" to "可用", "unavailable" to "不可用", "attention" to "需处理",
+    "uncertain" to "网络异常", "unsupported" to "不支持检测", "unchecked" to "未检测",
+    "auto" to "自动停用", "manual" to "手动停用", "enabled" to "已启用",
+)
+
+private fun JSONObject.matchesStatus(status: String) = when (status) {
+    "" -> true
+    "enabled" -> optBoolean("enabled", true)
+    "manual" -> !optBoolean("enabled", true) && !optBoolean("disabledByCheck")
+    "auto" -> optBoolean("disabledByCheck")
+    else -> optString("availability", "unchecked") == status
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_ffi.PluginChange>) -> Unit, leave: () -> Unit) {
@@ -82,7 +96,10 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
     fun identity(site: JSONObject) = site.getString("key") to
         site.optString("sha256").ifEmpty { site.optString("installGeneration", site.optString("version")) }
     fun info(site: JSONObject) = descriptions[identity(site)] ?: bundled[site.getString("key")]
-    val filtering = category != null || query.isNotBlank()
+    var status by rememberSaveable { mutableStateOf("") }
+    var statusMenu by remember { mutableStateOf(false) }
+    var confirmCheck by remember { mutableStateOf(false) }
+    val filtering = category != null || query.isNotBlank() || status.isNotEmpty()
     LaunchedEffect(sites, filtering, revision) {
         if (!filtering) return@LaunchedEffect
         // 筛选前也要读取屏外第三方站点的分类。
@@ -98,7 +115,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
         }
     }
     val visibleSites = if (!filtering) sites else sites.filter { site ->
-        matchesSite(prefs, info(site) ?: site, site.getString("key"), category, query)
+        site.matchesStatus(status) && matchesSite(prefs, info(site) ?: site, site.getString("key"), category, query)
     }
     val order = prefs.displayOrder
     LaunchedEffect(revision) {
@@ -247,6 +264,21 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 }
             }
             if (filtering) Text("${visibleSites.size} / ${sites.size}", style = MaterialTheme.typography.labelMedium)
+            Box {
+                ParkMenuChip(prefs.tr(availabilityLabels.getValue(status)), status.isNotEmpty(), { statusMenu = true })
+                DropdownMenu(statusMenu, onDismissRequest = { statusMenu = false }) {
+                    availabilityLabels.forEach { (key, label) ->
+                        DropdownMenuItem(text = { Text(prefs.tr(label) + " (" + sites.count { it.matchesStatus(key) } + ")") },
+                            enabled = !batchBusy, onClick = {
+                                statusMenu = false
+                                status = key
+                                picked = emptyList()
+                                batchFailures = emptyList()
+                                scope.launch { list.scrollToItem(0) }
+                            })
+                    }
+                }
+            }
             ParkTab(prefs.tr("全部"), category == null) { filter(null) }
             for (domain in domains) ParkTab(prefs.tr(domainNames[domain] ?: domain), category == domain) { filter(domain) }
         }
@@ -267,7 +299,9 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                     ordering = true
                 }
                 ParkTool(prefs.tr("批量操作"), R.drawable.select_action, canEdit && visibleSites.isNotEmpty()) { managing = true }
-                ParkTool(prefs.tr("站点设置"), R.drawable.tune) { settings = true }
+                ParkTool(prefs.tr("站点设置"), R.drawable.tune, canEdit) { settings = true }
+                if (probe == null) ParkTool(prefs.tr("检测可用性"), R.drawable.settings_network,
+                    canEdit && visibleSites.any { !it.matchesStatus("manual") }) { confirmCheck = true }
             }
             if (probe != null) ParkTool(prefs.tr("取消探测"), R.drawable.close_action) { probe?.cancel() }
         }
@@ -305,6 +339,8 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                     val categoryLabel=info?.optText("category")?.let { domainNames[it] }?.let(prefs::tr)
                     val summary=info?.optText("description").orEmpty()
                     val subtitle=listOfNotNull(
+                        prefs.tr(availabilityLabels[site.optString("availability", "unchecked")] ?: "未检测"),
+                        if (!enabled) prefs.tr(if (site.optBoolean("disabledByCheck")) "自动停用" else "手动停用") else null,
                         site.optText("version")?.let { "v$it" },
                         categoryLabel,
                         when(site.optString("origin")) { "builtin" -> prefs.tr("内置"); "official" -> prefs.tr("官方"); else -> null },
@@ -367,6 +403,23 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 revision++
             }
         }
+    }
+    if (confirmCheck) {
+        val keys = visibleSites.filterNot { it.matchesStatus("manual") }.map { it.getString("key") }
+        AlertDialog(onDismissRequest = { confirmCheck = false },
+            title = { Text(prefs.tr("检测可用性") + " (${keys.size})") },
+            text = { Text(prefs.tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。")) },
+            dismissButton = { TextButton(onClick = { confirmCheck = false }) { Text(prefs.tr("取消")) } },
+            confirmButton = { Button(enabled = canEdit && keys.isNotEmpty(), onClick = {
+                confirmCheck = false
+                failed = false
+                probe = scope.launch {
+                    try { checkSiteAvailability(context, keys) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { failed = true }
+                    finally { probe = null; revision++; order.clear() }
+                }
+            }) { Text(prefs.tr("检测可用性")) } })
     }
     if (confirmReset) AlertDialog(onDismissRequest={confirmReset=false},title={Text(prefs.tr("恢复站点默认顺序"))},
         text={Text(prefs.tr("将替换当前手动排列的站点顺序，是否继续？"))}, dismissButton={TextButton(onClick={confirmReset=false}){Text(prefs.tr("取消"))}},

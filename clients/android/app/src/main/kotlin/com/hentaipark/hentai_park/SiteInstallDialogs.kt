@@ -97,10 +97,6 @@ internal fun SiteInstallFlow(
     val file = rememberPluginFilePicker(version) { preview -> work { offer = preview() } }
     suspend fun installSelection(entries: List<JSONObject>) {
         val ids = selected.sorted()
-        if (ids.size == 1) {
-            offer = sourceCall(context) { s, r -> s.previewEntry(entries[ids.single()], version, r) }
-            return
-        }
         fun unfinished(ids: Collection<Int>): String {
             val names = ids.map { entries[it].optText("name") ?: entries[it].optString("key") }
             return prefs.tr("未完成：{items}", mapOf("items" to names.joinToString("、")))
@@ -145,6 +141,10 @@ internal fun SiteInstallFlow(
                 prefs.displayOrder.clear()
                 installedOrigins = installedOrigins + installed.associateWith { "url" }
                 selected = ids.filterNot { entries[it].optText("key") in installed }.toSet()
+                if (!stopping) {
+                    progress = BatchProgress(0, installed.size, installing = false, checking = true)
+                    checkSiteAvailability(context, installed.toList())
+                }
             }
             if (selected.isEmpty()) onInstalled(emptyList(), null) else message = unfinished(selected)
         }
@@ -206,10 +206,15 @@ internal fun SiteInstallFlow(
             }
             AlertDialog(onDismissRequest = ::stop, text = {
                 Column(verticalArrangement = Arrangement.spacedBy(ParkGap.m)) {
-                    val action = if (status.installing) prefs.tr("正在安装…") else prefs.tr("正在下载并检查站点脚本…")
-                    Text("$action ${status.done + 1} / ${status.total}")
-                    LinearProgressIndicator(progress = { status.done.toFloat() / status.total },
-                        modifier = Modifier.fillMaxWidth())
+                    if (status.checking) {
+                        Text(prefs.tr("检测可用性") + " (${status.total})")
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    } else {
+                        val action = if (status.installing) prefs.tr("正在安装…") else prefs.tr("正在下载并检查站点脚本…")
+                        Text("$action ${status.done + 1} / ${status.total}")
+                        LinearProgressIndicator(progress = { status.done.toFloat() / status.total },
+                            modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }, confirmButton = {
                 TextButton(enabled = !stopping, onClick = ::stop) { Text(prefs.tr("停止")) }
@@ -298,7 +303,7 @@ internal fun SiteInstallFlow(
         }, confirmButton = {
             Button(enabled = !busy && selected.isNotEmpty(), onClick = {
                 work { installSelection(entries) }
-            }) { Text(prefs.tr("预览")) }
+            }) { Text(prefs.tr("安装并检测")) }
         })
     }
     offer?.let { candidate ->
@@ -319,7 +324,7 @@ internal fun SiteInstallFlow(
     }
 }
 
-private data class BatchProgress(val done: Int, val total: Int, val installing: Boolean)
+private data class BatchProgress(val done: Int, val total: Int, val installing: Boolean, val checking: Boolean = false)
 
 private class BatchReview(val sites: Map<Int, ReviewedSite>, val failure: String?) {
     val confirmed = CompletableDeferred<Boolean>()
@@ -335,6 +340,7 @@ private fun RepositoryReviewDialog(prefs: ReaderPreferences, entries: List<JSONO
         LazyColumn(verticalArrangement = Arrangement.spacedBy(ParkGap.m)) {
             item {
                 Text(prefs.tr("只安装你信任的站点：站点脚本可以访问网络，并读取它所属站点的登录信息。"))
+                Text(prefs.tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
                 review.failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             items(sites, key = { it.first }) { (id, site) ->

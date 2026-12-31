@@ -70,3 +70,9 @@ internal class RepositoryBatch : AutoCloseable {
         cached.clear()
     }
 }
+
+internal suspend fun checkSiteAvailability(context: Context, keys: List<String>) {
+    sourceCall(context) { service, request ->
+        service.checkSiteAvailability(keys, request).forEach { HomeSnapshots.invalidate(context, it) }
+    }
+}
