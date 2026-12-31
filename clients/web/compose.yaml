@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     stop_grace_period: 30s
     environment:
+      WEB_UPDATE_AGENT: ${WEB_UPDATE_AGENT:-0}
       WEB_DATA_KEY_DIR: /var/lib/park-keys
       # Required on first start (openssl rand -hex 32). Remove after setting a Web UI account.
       AUTH_TOKEN: ${AUTH_TOKEN:-}

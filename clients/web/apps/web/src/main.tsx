@@ -13,6 +13,7 @@ import {
   type FormEvent,
 } from 'react';
 import { createRoot } from 'react-dom/client';
+import { UpdateNotices } from './software-updates.js';
 import { ConfirmProvider, StatusMessage, ToastHost, applySeedTheme } from '@hentai-park/design-system';
 import { workIdentityKey } from '@hentai-park/domain-model';
 import { progressIndex } from './progress-index.js';
@@ -1127,6 +1128,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
             </CategoryCatalog.Provider>
           </SourceNames.Provider>
         </SourceCatalog.Provider>
+        {!locked && !privateSearch && <UpdateNotices navigate={navigate} plugins={preferences.settings.autoSourceUpdates !== false ? sourceNameState.data : undefined} />}
         {!locked && <ToastHost key={String(privateSearch) + ':' + epoch} />}
       </PreferenceContext.Provider>
     </AppNavigate.Provider>

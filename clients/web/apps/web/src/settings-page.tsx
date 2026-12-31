@@ -9,6 +9,7 @@ import { SettingsIndex } from './settings-index.js';
 import { SourceOrderPreferences } from './home-preferences.js';
 import { languageNames, t } from './i18n.js';
 import { LanguageTools } from './language-tools.js';
+import { SoftwareUpdates } from './software-updates.js';
 import { MaintenanceStatus } from './maintenance-status.js';
 import { resolveThemePreference, setThemeMode } from './native.js';
 import { PageHeader, StateView, errorMessage, useAsync } from './page-ui.js';
@@ -801,6 +802,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               {t('开源许可与声明')}
             </a>
           </div>
+          <SoftwareUpdates />
           <details>
             <summary>{t('关于与诊断')}</summary>
             <pre className="diagnostics" tabIndex={0} role="region" aria-label={t('详细信息')}>
