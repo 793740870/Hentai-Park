@@ -17,6 +17,8 @@ pub use host_live::{host_live_lines, HostLiveGrant, HostLiveRecording};
 pub use host_video::host_episode_lines;
 pub use host_video::open_host_video;
 mod accounts;
+mod availability;
+mod site_batch;
 pub use accounts::{SiteAccount, SiteCookie, SiteDocumentSession};
 mod game;
 mod tavern_resource;
@@ -54,7 +56,7 @@ mod recordings;
 pub use recordings::LiveRecording;
 mod live_chat;
 pub use live_chat::{ChatMessage, LiveChatOutput};
-pub use plugins::{BundledScripts, PluginChange, PluginOffer, PluginUpdates};
+pub use plugins::{BundledScripts, PluginChange, PluginOffer, PluginUpdates, RepositoryReview};
 pub use updates::{AppRelease, UpdateProgress};
 
 #[derive(Debug, thiserror::Error, uniffi::Error)]

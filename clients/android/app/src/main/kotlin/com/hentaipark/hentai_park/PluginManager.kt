@@ -25,19 +25,46 @@ import uniffi.park_ffi.*
 
 private fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 
-internal suspend fun <T> nativeRequest(run:(Request)->T):T = coroutineScope {
-    val request=Request()
-    val watcher=launch(start=CoroutineStart.UNDISPATCHED) {try {awaitCancellation()} finally {request.cancel()} }
-    try {withContext(Dispatchers.IO){run(request)}}
-    finally {withContext(NonCancellable){watcher.cancelAndJoin();request.close()}}
+internal suspend fun <T> nativeRequest(
+    onSiteProgress: ((Int, Int) -> Unit)? = null,
+    run: (Request) -> T,
+): T = coroutineScope {
+    val request = Request()
+    val watcher = launch(start = CoroutineStart.UNDISPATCHED) {
+        try { awaitCancellation() } finally { request.cancel() }
+    }
+    val progress = onSiteProgress?.let { report ->
+        launch {
+            while (isActive) {
+                delay(200)
+                request.siteBatchProgress()?.let { report(it.completed.toInt(), it.total.toInt()) }
+            }
+        }
+    }
+    try {
+        withContext(Dispatchers.IO) { run(request) }
+    } catch (e: SourceFailure.Cancelled) {
+        // 如果用户已停止操作，原生请求先返回时也要走协程取消路径。
+        currentCoroutineContext().ensureActive()
+        throw e
+    } finally {
+        withContext(NonCancellable) {
+            progress?.cancelAndJoin()
+            watcher.cancelAndJoin()
+            request.close()
+        }
+    }
 }
 
-internal suspend fun <T> sourceCall(context:Context,run:(SourceService,Request)->T):T =
-    nativeRequest { request ->
-        val service = try { AndroidSources.get(context) }
-        catch (e: Exception) { RuntimeJournal.sourceFailure(RuntimeJournal.Event.SourceHost,e); throw e }
-        run(service, request)
-    }
+internal suspend fun <T> sourceCall(
+    context: Context,
+    onSiteProgress: ((Int, Int) -> Unit)? = null,
+    run: (SourceService, Request) -> T,
+): T = nativeRequest(onSiteProgress) { request ->
+    val service = try { AndroidSources.get(context) }
+    catch (e: Exception) { RuntimeJournal.sourceFailure(RuntimeJournal.Event.SourceHost,e); throw e }
+    run(service, request)
+}
 
 internal fun SourceService.applyPluginChange(context: Context, offer: PluginOffer, request: Request) {
     val info = JSONObject(offer.description())
@@ -267,13 +294,14 @@ internal fun PluginManager(prefs:ReaderPreferences,initial:List<PluginChange>,ch
 
 @Composable
 internal fun PluginReview(prefs: ReaderPreferences, candidate: PluginOffer, busy: Boolean,
-                          message: String?, cancel: () -> Unit, confirm: () -> Unit) {
+                          message: String?, cancel: () -> Unit, checkAfterInstall: Boolean = false,
+                          confirm: () -> Unit) {
         val info=remember(candidate){JSONObject(candidate.description())}
         val manifest=info.optJSONObject("manifest")
         val old=info.optJSONObject("existing")
         val withdraw=info.optBoolean("withdrawn")
         val reset=info.optBoolean("resetPrivateState")
-        val action=when { info.optBoolean("personal")->"卸载";withdraw->"移除";info.optString("origin")=="builtin"->"恢复内置版本";else->"安装" }
+        val action=when { info.optBoolean("personal")->"卸载";withdraw->"移除";info.optString("origin")=="builtin"->"恢复内置版本";checkAfterInstall->"安装并检测";else->"安装" }
         AlertDialog(onDismissRequest={if(!busy)cancel()},title={Text(manifest?.optString("name") ?: old?.optString("key").orEmpty())},
             text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 val key = manifest?.optString("key").orEmpty().ifBlank { old?.optString("key").orEmpty() }
@@ -293,6 +321,7 @@ internal fun PluginReview(prefs: ReaderPreferences, candidate: PluginOffer, busy
                     val domains=manifest?.optJSONArray("domains")?:JSONArray()
                     if(domains.length()>0) ReviewField(prefs.tr("所属站点")+"\n"+List(domains.length()){domains.getString(it)}.joinToString(", "))
                     Text(prefs.tr("站点脚本会以你的身份访问上述站点。只安装你信任的来源。"))
+                    if (checkAfterInstall) Text(prefs.tr("仅检测已启用站点的默认列表。检测不会更改站点的启用状态。"))
                 }
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 message?.let{Text(prefs.tr(it))}

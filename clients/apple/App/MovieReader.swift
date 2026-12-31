@@ -542,6 +542,17 @@ struct ShortPageAdvance {
   }
 }
 
+private struct MovieSpeedBadge: View {
+  var body: some View {
+    Text("2×")
+      .font(.subheadline.weight(.semibold).monospacedDigit())
+      .padding(.horizontal, 12).padding(.vertical, 6)
+      .parkFloatingGlass(in: Capsule())
+      .padding()
+      .allowsHitTesting(false)
+  }
+}
+
 @MainActor private struct ShortMovieSurface:View {
   @ObservedObject var playback:MoviePlayback
   @Environment(\.scenePhase) private var phase
@@ -562,10 +573,7 @@ struct ShortPageAdvance {
           #endif
         }
           .overlay(alignment: .top) {
-            if playback.temporarySpeed {
-              Text("2×").monospacedDigit().padding(6).background(.regularMaterial, in: Capsule())
-                .padding().allowsHitTesting(false)
-            }
+            if playback.temporarySpeed { MovieSpeedBadge() }
           }
           .accessibilityIdentifier("short-native-player")
           .task {while !Task.isCancelled {do{try await Task.sleep(nanoseconds:2_000_000_000)}catch{return};playback.tick()}}
@@ -626,19 +634,29 @@ struct ShortPageAdvance {
   private var active:Bool {visible && phase == .active && !obscured}
   var body:some View {
     VStack {
-      HStack {
+      HStack(spacing: 8) {
+        #if os(iOS)
+        Button(action: close) { Image(systemName: "chevron.backward") }
+          .buttonStyle(ParkCircleGlassButtonStyle())
+          .accessibilityLabel(tr("返回"))
+        #else
         Button(tr("返回"),action:close)
+        #endif
         if !pure { Text(site.name ?? site.key).lineLimit(1).truncationMode(.tail) }
-        Spacer()
+        Spacer(minLength: 0)
         Menu {
           Button(tr("刷新")){restart()}
           Button(tr(reveal ? "隐藏已屏蔽内容" : "显示已屏蔽内容")){if reveal{reveal=false;restart()}else{confirmReveal=true}}
           Button(tr("短视频设置")){setup=true}
-        } label:{Image(systemName:"ellipsis.circle").frame(minWidth:44,minHeight:44).accessibilityLabel(tr("更多"))}
+        } label: { Image(systemName: "ellipsis") }
+        .buttonStyle(ParkCircleGlassButtonStyle())
+        .accessibilityLabel(tr("更多"))
         Button { pure.toggle(); details = false } label: {
           Label(tr(pure ? "带信息" : "仅视频"), systemImage: pure ? "eye" : "eye.slash")
         }.buttonStyle(ParkGlassPillButtonStyle())
-      }.padding(.horizontal)
+      }
+      .parkGlassGroup()
+      .padding(.horizontal)
       if let i=index {
         if deck.registerFailed {Button(tr("重试")){updateDeck(force:true)}}
         else if let slot=deck.current {
@@ -662,6 +680,11 @@ struct ShortPageAdvance {
             Button {move(1)} label:{Image(systemName:"chevron.down").frame(minWidth:44,minHeight:44)}.accessibilityLabel(tr("下一集")).disabled(i+1==rows.count && (!next || (job != nil && pendingAdvance.origin == focus)))
             if !pure && rows[i].description?.isEmpty==false{Button(tr(details ? "收起简介" : "展开简介")){details.toggle()}}
           }
+          #if os(iOS)
+          .buttonStyle(.plain)
+          .padding(.horizontal, 12)
+          .parkFloatingGlass(in: Capsule())
+          #endif
           if !pure && details,let description=rows[i].description{ScrollView{Text(description)}.frame(maxHeight:120)}
         }
 
@@ -1144,6 +1167,7 @@ struct MovieReader: View {
           .disabled(changing)
         }
       }
+      .parkGlassGroup(spacing: 10)
       .padding(.horizontal, 12)
       .padding(.vertical, 8)
       .padding(.horizontal, 4)
@@ -1309,10 +1333,7 @@ struct MovieReader: View {
         await chat.listen(library, session: session, key: key)
       }
       .overlay(alignment: .topTrailing) {
-        if playback.temporarySpeed {
-          Text("2×").monospacedDigit().padding(6).background(.regularMaterial, in: Capsule())
-            .padding().allowsHitTesting(false)
-        }
+        if playback.temporarySpeed { MovieSpeedBadge() }
       }
       .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { event in
         guard !obscured, phase == .active, let item = event.object as? AVPlayerItem,
@@ -1395,6 +1416,10 @@ struct MovieReader: View {
         .accessibilityValue(Text(index + 1 < tracks.count ? tracks[index + 1].name : "")).disabled(index + 1 >= tracks.count)
     }
     .buttonStyle(.plain)
+    #if os(iOS)
+    .padding(.horizontal, 6)
+    .parkFloatingGlass(in: Capsule())
+    #endif
     .disabled(transitioned || selectTrack == nil)
   }
 
@@ -1420,6 +1445,7 @@ struct MovieReader: View {
                   .buttonStyle(ParkGlassPillButtonStyle())
               }
             }
+            .parkGlassGroup(spacing: 10)
             .padding(.top, 14)
             .zIndex(10)
           }

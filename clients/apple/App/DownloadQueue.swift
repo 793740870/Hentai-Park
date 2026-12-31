@@ -405,7 +405,7 @@ struct DownloadRemoval {
         }.pickerStyle(.inline)
       } label: {
         ParkFilterLabel(title: tr(kinds.first { $0.0 == selection.kind }?.1 ?? "全部类型"))
-      }.buttonStyle(.borderless)
+      }.parkFilterAction()
         .accessibilityLabel(Text(tr("媒体类型")))
         .accessibilityValue(Text(tr(kinds.first { $0.0 == selection.kind }?.1 ?? "全部")))
       Menu {
@@ -418,7 +418,7 @@ struct DownloadRemoval {
       } label: {
         let label = selection.status.flatMap { statuses.indices.contains(Int($0)) ? statuses[Int($0)] : nil }
         ParkFilterLabel(title: tr(label ?? "下载状态"))
-      }.buttonStyle(.borderless)
+      }.parkFilterAction()
       .accessibilityLabel(Text(tr("下载状态")))
       .accessibilityValue(Text(tr(selection.status.flatMap { statuses.indices.contains(Int($0)) ? statuses[Int($0)] : nil } ?? "全部")))
       Button { selection.selecting = true } label: {
@@ -426,7 +426,7 @@ struct DownloadRemoval {
           #if os(iOS)
           .frame(minHeight: 44).contentShape(Rectangle())
           #endif
-      }.buttonStyle(.borderless).disabled(selectable.isEmpty)
+      }.parkFilterAction().disabled(selectable.isEmpty)
     }
   }
 
@@ -469,7 +469,7 @@ struct DownloadRemoval {
           if needsTools { modeButton() }
           actions
         }
-      }.padding(.horizontal, 16).disabled(busy)
+      }.parkGlassGroup().padding(.horizontal, 16).disabled(busy)
       Group {
         if selection.selecting {
           ParkFlowLayout {
@@ -481,7 +481,7 @@ struct DownloadRemoval {
             }.disabled(selectedWorks.isEmpty)
           }
         } else if needsTools { filters }
-      }.padding(.horizontal, 16).padding(.vertical, 3).disabled(busy)
+      }.parkGlassGroup().padding(.horizontal, 16).padding(.vertical, 3).disabled(busy)
       if let importMessage { Text(tr(importMessage)).padding(.horizontal) }
       if let removal = selection.removal {
         VStack(alignment: .leading, spacing: 4) {

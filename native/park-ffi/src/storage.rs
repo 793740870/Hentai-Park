@@ -32,8 +32,15 @@ pub struct ReaderPageResult {
     pub cleanup_pending: bool,
 }
 
+#[derive(Clone, Copy, uniffi::Record)]
+pub struct SiteBatchProgress {
+    pub completed: u32,
+    pub total: u32,
+}
+
 #[derive(uniffi::Object, Default)]
 pub struct Request {
+    site_batch: std::sync::Mutex<Option<SiteBatchProgress>>,
     worker: bool,
     pub(crate) cancelled: CancellationToken,
     pub(crate) playback_page: std::sync::Mutex<Option<crate::source_service::PlaybackConfirmation>>,
@@ -48,6 +55,10 @@ impl Request {
     pub fn cancel(&self) {
         self.cancelled.cancel();
     }
+    /// Only counts are shared with the UI. Skipped and failed entries also count as processed.
+    pub fn site_batch_progress(&self) -> Option<SiteBatchProgress> {
+        *self.site_batch.lock().ok()?
+    }
     pub fn take_playback_confirmation(
         &self,
     ) -> Option<crate::source_service::PlaybackConfirmation> {
@@ -56,6 +67,23 @@ impl Request {
 }
 
 impl Request {
+    pub(crate) fn begin_site_batch(&self, total: usize) {
+        if let Ok(mut slot) = self.site_batch.lock() {
+            *slot = Some(SiteBatchProgress {
+                completed: 0,
+                total: total as u32,
+            });
+        }
+    }
+
+    pub(crate) fn finish_site_item(&self) {
+        if let Ok(mut slot) = self.site_batch.lock() {
+            if let Some(progress) = slot.as_mut() {
+                progress.completed += 1;
+            }
+        }
+    }
+
     pub(crate) fn worker_child(&self) -> Arc<Self> {
         Arc::new(Self {
             worker: true,

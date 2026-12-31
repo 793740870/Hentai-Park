@@ -776,28 +776,53 @@ extension ProgressSession {
     public let name: String
     public let enabled: Bool
     public let thirdParty: Bool
+    public let availability: String
+    public let repositoryURL, pluginURL: String?
+    public let scriptDigest, installGeneration: String?
     public let category, summary: String
+    fileprivate let categoryOverride: String?
+    fileprivate let hasDetails: Bool
     fileprivate let record: String
   }
 
-  public func managedSites(_ library: SourceLibrary) async throws -> [ManagedSite] {
+  public func managedSites(_ library: SourceLibrary, reusing previous: [ManagedSite] = []) async throws -> [ManagedSite] {
     let root = directory
     return try await run { _, request in
       let service = try library.service(directory: root, request: request)
       let json = try service.pluginRegistry(request: request)
       guard let registry = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
             let rows = registry["sources"] as? [[String: Any]] else { throw SiteReadError.malformed }
-      let names = Dictionary(uniqueKeysWithValues: try library.bundledSites())
+      let existing = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
+      var fallbackNames: [String: String]?
       struct Details: Decodable { let name, category, description: String? }
       return try rows.sorted { ($0["order"] as? Int ?? 0) < ($1["order"] as? Int ?? 0) }.map { row in
+        try Task.checkCancellation()
         guard let key = row["key"] as? String else { throw SiteReadError.malformed }
         let origin = row["origin"] as? String ?? "builtin"
         let data = try JSONSerialization.data(withJSONObject: row)
-        let details = try? JSONDecoder().decode(Details.self, from: Data(service.pluginDescription(key: key, request: request).utf8))
-        return ManagedSite(id: key, name: details?.name ?? names[key] ?? key, enabled: row["enabled"] as? Bool ?? true,
+        let digest = (row["sha256"] as? String)?.lowercased()
+        let generation = row["installGeneration"] as? String
+        let category = row["categoryOverride"] as? String
+        let details: Details?
+        // A description lookup reads the registry and script again. Never reuse failed lookups.
+        if let old = existing[key], old.hasDetails, let digest, !digest.isEmpty,
+           digest == old.scriptDigest, generation == old.installGeneration, category == old.categoryOverride {
+          details = Details(name: old.name, category: old.category, description: old.summary)
+        } else {
+          details = try? JSONDecoder().decode(Details.self, from: Data(service.pluginDescription(key: key, request: request).utf8))
+        }
+        if details?.name == nil && fallbackNames == nil {
+          fallbackNames = Dictionary(uniqueKeysWithValues: try library.bundledSites())
+        }
+        return ManagedSite(id: key, name: details?.name ?? fallbackNames?[key] ?? key, enabled: row["enabled"] as? Bool ?? true,
                            thirdParty: origin != "official" && origin != "builtin",
-                           category: details?.category ?? row["categoryOverride"] as? String ?? "other",
+                           availability: row["availability"] as? String ?? "unchecked",
+                           repositoryURL: row["repositoryUrl"] as? String,
+                           pluginURL: row["url"] as? String,
+                           scriptDigest: digest, installGeneration: generation,
+                           category: details?.category ?? category ?? "other",
                            summary: details?.description ?? "",
+                           categoryOverride: category, hasDetails: details?.name != nil,
                            record: String(decoding: data, as: UTF8.self))
       }
     }
@@ -824,11 +849,20 @@ extension ProgressSession {
     fileprivate let change: PluginChange
   }
 
-  public struct RepositorySite: Identifiable, Decodable, Sendable {
+  public struct RepositorySite: Identifiable, Codable, Sendable {
     public var id: String { url }
     public let name, url, repositoryUrl: String
     public let key, version, sha256, linkVersion: String?
     public let category, type, description: String?
+
+    // The repository parser may use a script address in place of a missing name.
+    public static func displayName(_ name: String, key: String?, index: Int) -> String {
+      let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !title.isEmpty, !title.contains("?"), !title.contains("#"),
+         !title.contains("/"), !title.lowercased().hasSuffix(".js") { return title }
+      if let key, key.range(of: #"^[a-zA-Z0-9_.-]{1,128}$"#, options: .regularExpression) != nil { return key }
+      return "#\(index + 1)"
+    }
   }
 
   private var pluginClientVersion: String {
@@ -883,42 +917,65 @@ extension ProgressSession {
     }
   }
 
-  public struct SiteReview: Identifiable, @unchecked Sendable {
-    public let id, name, version, host: String
-    public let category, type, summary: String?
+  public struct ReviewedSite: Decodable, Identifiable, Sendable {
+    public var id: String { key }
+    public let index: Int
+    public let key, name, version, host, sha256: String
+    public let previous: String?
     public let domains: [String]
-    fileprivate let offer: PluginOffer
-    fileprivate let root: URL
   }
 
-  public func previewSite(_ library: SourceLibrary, site: RepositorySite) async throws -> SiteReview {
+  public struct SiteBatch: Identifiable, @unchecked Sendable {
+    public let id = UUID()
+    public let sites: [ReviewedSite]
+    public let indices: [Int]
+    public let skippedNames: [String]
+    fileprivate let review: RepositoryReview
+  }
+
+  public func previewSites(_ library: SourceLibrary, entries: [RepositorySite],
+                           indices: [Int], replacing: [String], request: Request = Request()) async throws -> SiteBatch {
     let root = directory, app = try pluginClientVersion
-    return try await run { _, request in
+    guard let address = entries.first?.repositoryUrl, !indices.isEmpty,
+          indices.allSatisfy({ entries.indices.contains($0) && entries[$0].repositoryUrl == address })
+    else { throw SiteReadError.malformed }
+    return try await run(request: request) { _, request in
       let service = try library.service(directory: root, request: request)
-      let offer = try service.previewRepositoryPlugin(url: site.url, expectedSha256: site.sha256,
-        repositoryUrl: site.repositoryUrl, expectedKey: site.key, app: app, request: request)
-      struct Manifest: Decodable {
-        let key, name, version: String
-        let category, type, description: String?
-        let domains: [String]?
+      let data = try JSONEncoder().encode(indices.map { entries[$0] })
+      let review = try service.previewRepositoryBatch(address: address, entries: String(decoding: data, as: UTF8.self),
+        replacing: replacing, app: app, request: request)
+      let sites = try JSONDecoder().decode([ReviewedSite].self, from: Data(review.description().utf8))
+      guard sites.allSatisfy({ indices.indices.contains($0.index) })
+      else { throw SiteReadError.malformed }
+      let reviewed = Set(sites.map(\.index))
+      let keys = Set(sites.map(\.key))
+      let digests = Set(sites.map { $0.sha256.lowercased() })
+      // Multiple mirrors can describe the same site. Report only sites without a valid candidate.
+      let skipped = indices.indices.compactMap { offset -> String? in
+        guard !reviewed.contains(offset) else { return nil }
+        let index = indices[offset]
+        let entry = entries[index]
+        if let key = entry.key, keys.contains(key) { return nil }
+        if entry.key == nil, let digest = entry.sha256, digests.contains(digest.lowercased()) { return nil }
+        return RepositorySite.displayName(entry.name, key: entry.key, index: index)
       }
-      struct Detail: Decodable { let manifest: Manifest }
-      let manifest = try JSONDecoder().decode(Detail.self, from: Data(offer.description().utf8)).manifest
-      guard site.version == nil || site.version == manifest.version else { throw SiteReadError.malformed }
-      return SiteReview(id: manifest.key, name: manifest.name, version: manifest.version,
-                        host: URL(string: site.url)?.host ?? "",
-                        category: manifest.category ?? site.category, type: manifest.type ?? site.type,
-                        summary: manifest.description ?? site.description,
-                        domains: manifest.domains ?? [], offer: offer, root: root)
+      return SiteBatch(sites: sites, indices: indices, skippedNames: skipped, review: review)
     }
   }
 
-  public func installSite(_ library: SourceLibrary, review: SiteReview) async throws {
+  public func installSites(_ library: SourceLibrary, batch: SiteBatch, request: Request = Request()) async throws -> [String] {
     let root = directory
-    guard review.root == root else { throw SiteReadError.malformed }
-    try await run { _, request in
+    return try await run(request: request) { _, request in
+      try library.service(directory: root, request: request)
+        .confirmRepositoryBatch(review: batch.review, browser: SiteCookieRecovery(), request: request)
+    }
+  }
+
+  public func checkSites(_ library: SourceLibrary, keys: [String], request: Request = Request()) async throws -> Set<String> {
+    let root = directory
+    return try await run(request: request) { _, request in
       let service = try library.service(directory: root, request: request)
-      try service.confirmPlugin(offer: review.offer, browser: SiteCookieRecovery(), request: request)
+      return Set(try service.checkSiteAvailability(keys: keys, request: request))
     }
   }
 

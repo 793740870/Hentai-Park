@@ -351,6 +351,11 @@ impl Import {
             incoming.insert(key.to_owned(), row.clone());
             if let Some(current) = installed.get_mut(key) {
                 current["enabled"] = json!(row["enabled"] != false);
+                // 恢复的配置与会话可能不同，本机检测结果不能代表恢复后的状态。
+                if let Some(site) = current.as_object_mut() {
+                    site.remove("availability");
+                    site.remove("disabledByCheck");
+                }
                 if !row["order"].is_null() {
                     current["order"] = row["order"].clone();
                 }

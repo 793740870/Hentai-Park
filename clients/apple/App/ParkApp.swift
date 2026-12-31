@@ -399,7 +399,7 @@ extension View {
                 Text(tr(label)).font(.callout)
             }
                 .padding(.horizontal, 16).padding(.vertical, 10)
-                .background(.regularMaterial, in: Capsule())
+                .parkFloatingGlass(in: Capsule())
                 .padding(.bottom, 80).allowsHitTesting(false)
         }
     }
@@ -1365,16 +1365,10 @@ extension View {
                 Spacer(minLength: 0)
                 Button { destination = .search(nil, LibrarySearchDraft()) } label: {
                     Label(access.tr("搜索"), systemImage: "magnifyingglass").labelStyle(.iconOnly)
-                        .font(.body.weight(.medium))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(ParkCircleGlassButtonStyle())
                 Button { destination = .subscriptions } label: {
                     Label(access.tr("订阅"), systemImage: "bell").labelStyle(.iconOnly)
-                        .font(.body.weight(.medium))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(ParkCircleGlassButtonStyle())
                 Menu {
                     Button { destination = .manageSites } label: {
                         Label(access.tr("站点管理"), systemImage: "slider.horizontal.3")
@@ -1387,11 +1381,9 @@ extension View {
                     Button { homeRefresh += 1 } label: { Label(access.tr("刷新"), systemImage: "arrow.clockwise") }
                 } label: {
                     Label(access.tr("更多"), systemImage: "ellipsis").labelStyle(.iconOnly)
-                        .font(.body.weight(.medium))
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(ParkCircleGlassButtonStyle())
             }
+            .parkGlassGroup(spacing: 0)
         }.padding(.top, ParkGap.s)
     }
 
@@ -1581,6 +1573,7 @@ extension View {
                         }.buttonStyle(ParkGlassPillButtonStyle())
                             .accessibilityLabel(access.tr("更多"))
                     }
+                    .parkGlassGroup(spacing: 12)
                     .padding(.horizontal, 16)
                     .padding(.top, 10)
                     .padding(.bottom, 8)
@@ -2376,7 +2369,7 @@ private struct ComicDirectoryAction: ViewModifier {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .parkFloatingGlass(in: RoundedRectangle(cornerRadius: 18))
                 .padding(8)
             }
         }
@@ -2392,10 +2385,10 @@ private struct ComicDirectoryAction: ViewModifier {
                 .environment(\.layoutDirection, readingSettings?.effective == .rightToLeft ? .rightToLeft : .leftToRight)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+                .parkFloatingGlass(in: RoundedRectangle(cornerRadius: 18))
                 .padding(8)
             } else if appearance?.showPageNumber != false && count > 0 {
-                Text("\(current + 1) / \(count)").font(.caption).monospacedDigit().padding(6).background(.regularMaterial, in: Capsule()).padding(8).allowsHitTesting(false)
+                Text("\(current + 1) / \(count)").font(.caption).monospacedDigit().padding(6).parkFloatingGlass(in: Capsule()).padding(8).allowsHitTesting(false)
             }
         }
         #if os(iOS)
@@ -2411,7 +2404,7 @@ private struct ComicDirectoryAction: ViewModifier {
         .background(ReaderSceneOrientation(preference: obscured ? "auto" : orientationBeforeAppearance ?? appearance?.orientation ?? "auto") { orientationDenied = $0 })
         .overlay(alignment: .top) {
             if controlsVisible && orientationDenied {
-                Text(tr("当前窗口的方向由系统管理")).font(.caption).padding(6).background(.regularMaterial)
+                Text(tr("当前窗口的方向由系统管理")).font(.caption).padding(6).parkFloatingGlass(in: Capsule())
             }
         }
         #else
@@ -3330,10 +3323,9 @@ private struct HomePreviewRetries {
                 } label: {
                     Label(tr("更多"), systemImage: "ellipsis.circle")
                         .labelStyle(.iconOnly)
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
-                }
+                }.buttonStyle(ParkCircleGlassButtonStyle())
             }
+            .parkGlassGroup(spacing: 10)
             .padding(.horizontal)
             .padding(.bottom, 10)
             Divider()
@@ -4573,7 +4565,7 @@ private struct AppleSettingsForm<Content: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 32)
         }
-        .buttonStyle(.borderedProminent)
+        .parkProminentAction()
         .disabled(choosingInterests && categories.isEmpty)
         #if os(macOS)
         if choosingInterests {
@@ -4592,7 +4584,15 @@ private struct AppleSettingsForm<Content: View>: View {
             Spacer(minLength: 0)
             Button(access.tr("跳过")) { complete([]) }
         }
+        .parkFilterAction()
         .frame(minHeight: 44)
+    }
+
+    private func legacyFooter(width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            footer(width: width)
+        }.background(.regularMaterial)
     }
 
     private func footer(width: CGFloat) -> some View {
@@ -4624,10 +4624,13 @@ private struct AppleSettingsForm<Content: View>: View {
             .id(step)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !short {
-                    VStack(spacing: 0) {
-                        Divider()
-                        footer(width: geometry.size.width)
-                    }.background(.regularMaterial)
+                    #if os(iOS) && compiler(>=6.2)
+                    if #available(iOS 26, *) {
+                        footer(width: geometry.size.width).parkGlassGroup(spacing: 16)
+                    } else { legacyFooter(width: geometry.size.width) }
+                    #else
+                    legacyFooter(width: geometry.size.width)
+                    #endif
                 }
             }
         }

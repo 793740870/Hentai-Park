@@ -2487,5 +2487,17 @@
   "未找到上次浏览的作品，已保留加载的收藏": "Couldn’t find the last work you viewed. The favorites already loaded are still here.",
   "历史记录已变化，本次未删除。请核对后重试。": "History changed. Nothing was deleted. Review the entries and try again.",
   "修改订阅目标": "Modify subscription target",
-  "打开作品详情页，在标签菜单中选择“{action}”。": "Open a work’s detail page and choose “{action}” from the tag menu."
+  "打开作品详情页，在标签菜单中选择“{action}”。": "Open a work’s detail page and choose “{action}” from the tag menu.",
+  "全部状态": "All statuses",
+  "检测可用性": "Check availability",
+  "可用": "Available",
+  "不可用": "Unavailable",
+  "未检测": "Not checked",
+  "需处理": "Needs attention",
+  "不支持检测": "Check unsupported",
+  "网络异常": "Network error",
+  "安装并检测": "Install and check",
+  "部分站点未通过检查": "Some sites did not pass the check",
+  "仅检测已启用站点的默认列表。检测不会更改站点的启用状态。": "Only the default lists of enabled sites are checked. Checking never enables or disables a site.",
+  "外置插件源": "External plugin repositories"
 }

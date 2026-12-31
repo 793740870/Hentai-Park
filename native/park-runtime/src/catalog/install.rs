@@ -303,6 +303,17 @@ impl SourceCatalog {
         self.warm.invalidate(key);
         park_storage::plugins::set_enabled(&self.root, key, enabled).map_err(|_| Error::Storage)
     }
+
+    pub fn save_site_checks(
+        &self,
+        checks: &HashMap<String, (Value, &'static str)>,
+        call: &Invocation,
+    ) -> Result<Vec<String>, Error> {
+        let _lock = self.lock(true, call)?;
+        call.check()?;
+        park_storage::plugins::save_checks(&self.root, checks).map_err(|_| Error::Storage)
+    }
+
     pub fn edit_sites(
         &self,
         keys: &[String],
@@ -564,6 +575,7 @@ impl SourceCatalog {
                 row["order"] = meta["order"].clone();
             }
         }
+        row.as_object_mut().unwrap().remove("availability");
         row["version"] = preview.manifest["version"].clone();
         row["origin"] = json!(origin);
         row["url"] = json!(preview.url);
