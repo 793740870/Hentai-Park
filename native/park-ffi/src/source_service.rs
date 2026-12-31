@@ -18,6 +18,7 @@ pub use host_video::host_episode_lines;
 pub use host_video::open_host_video;
 mod accounts;
 mod availability;
+mod site_batch;
 pub use accounts::{SiteAccount, SiteCookie, SiteDocumentSession};
 mod game;
 mod tavern_resource;

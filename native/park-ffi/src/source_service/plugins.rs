@@ -4,7 +4,7 @@ use park_runtime::{release, PluginPreview};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    sync::LazyLock,
+    sync::{LazyLock, Mutex},
 };
 
 #[uniffi::export(callback_interface)]
@@ -741,7 +741,7 @@ impl SourceService {
     }
 }
 
-// 预览和安装有多个跳过分支，离开当前条目时统一更新计数。
+// 安装有多个跳过分支，离开当前条目时统一更新计数。
 struct BatchItem<'a>(&'a Request);
 impl Drop for BatchItem<'_> {
     fn drop(&mut self) {
@@ -758,6 +758,38 @@ struct ReviewedPlugin {
     summary: Value,
     existing: Option<Value>,
     offer: Option<Arc<PluginOffer>>,
+}
+
+// 只在批量预览期间保存缓存预算，确认安装时无须再使用它。
+struct ReviewBuffer {
+    sites: HashMap<String, (ReviewedPlugin, usize)>,
+    remaining: usize,
+}
+
+impl ReviewBuffer {
+    fn has_earlier(&self, key: &str, index: usize) -> bool {
+        self.sites
+            .get(key)
+            .is_some_and(|(site, _)| site.index < index)
+    }
+
+    fn accept(&mut self, mut site: ReviewedPlugin, size: usize) {
+        // 同一站点以清单中最先通过校验的镜像为准，不受响应速度影响。
+        if self.has_earlier(&site.key, site.index) {
+            return;
+        }
+        if let Some((_, bytes)) = self.sites.remove(&site.key) {
+            self.remaining += bytes;
+        }
+        let bytes = if size <= self.remaining {
+            self.remaining -= size;
+            size
+        } else {
+            site.offer = None;
+            0
+        };
+        self.sites.insert(site.key.clone(), (site, bytes));
+    }
 }
 
 #[derive(Object)]
@@ -801,21 +833,22 @@ impl SourceService {
             return Err(SourceFailure::Unsupported);
         }
         let replacing: HashSet<_> = replacing.into_iter().collect();
-        let mut seen = HashSet::new();
-        let mut sites = Vec::new();
-        let mut remaining = 16 * 1024 * 1024;
-        request.begin_site_batch(entries.len());
-        for (index, entry) in entries.iter().enumerate() {
-            if request.cancelled.is_cancelled() {
-                return Err(SourceFailure::Cancelled);
-            }
-            let _item = BatchItem(&request);
+        // 仅在挑选候选项时锁定，下载和沙盒检查不会阻塞其他工作线程。
+        let accepted = Mutex::new(ReviewBuffer {
+            sites: HashMap::new(),
+            remaining: 16 * 1024 * 1024,
+        });
+        site_batch::run(&request, entries.len(), 3, |index| {
+            let entry = &entries[index];
             let Some(url) = entry["url"].as_str() else {
-                continue;
+                return Ok(());
             };
             let expected = entry["key"].as_str();
-            if expected.is_some_and(|k| seen.contains(k)) {
-                continue;
+            if let Some(key) = expected {
+                let guard = accepted.lock().map_err(|_| SourceFailure::Storage)?;
+                if guard.has_earlier(key, index) {
+                    return Ok(());
+                }
             }
             let offer = match self.preview_repository_plugin(
                 url.into(),
@@ -827,36 +860,45 @@ impl SourceService {
             ) {
                 Ok(offer) => offer,
                 Err(SourceFailure::Cancelled) => return Err(SourceFailure::Cancelled),
-                Err(_) => continue,
+                Err(_) => return Ok(()),
             };
-            let Some(p) = &offer.preview else { continue };
+            let Some(p) = &offer.preview else {
+                return Ok(());
+            };
             let key = value(&p.manifest, "key")?.to_owned();
             if p.existing.is_some() != expected.is_some_and(|k| replacing.contains(k))
                 || entry["version"]
                     .as_str()
                     .is_some_and(|v| p.manifest["version"] != v)
                 || p.resets_private_state("url")
-                || !seen.insert(key.clone())
             {
-                continue;
+                return Ok(());
             }
             let size = p.script_len() + p.manifest.to_string().len();
-            let cached = if size <= remaining {
-                remaining -= size;
-                Some(offer.clone())
-            } else {
-                None
-            };
-            sites.push(ReviewedPlugin {
+            let summary = review_summary(p, index);
+            let site = ReviewedPlugin {
                 index,
                 key,
                 url: url.into(),
                 digest: p.sha256.clone(),
                 existing: p.existing.clone(),
-                summary: review_summary(p, index),
-                offer: cached,
-            });
-        }
+                summary,
+                offer: Some(offer),
+            };
+            accepted
+                .lock()
+                .map_err(|_| SourceFailure::Storage)?
+                .accept(site, size);
+            Ok(())
+        })?;
+        let mut sites: Vec<_> = accepted
+            .into_inner()
+            .map_err(|_| SourceFailure::Storage)?
+            .sites
+            .into_values()
+            .map(|(site, _)| site)
+            .collect();
+        sites.sort_unstable_by_key(|site| site.index);
         Ok(Arc::new(RepositoryReview {
             catalog: self.catalog.clone(),
             address,
@@ -908,6 +950,9 @@ impl SourceService {
             {
                 installed.push(site.key.clone());
             }
+        }
+        if request.cancelled.is_cancelled() {
+            return Err(SourceFailure::Cancelled);
         }
         Ok(installed)
     }
