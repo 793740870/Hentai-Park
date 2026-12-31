@@ -375,11 +375,12 @@ export function DiscoverPage({
   );
 
   useEffect(() => {
-    if (!category) return;
-    domainStrip.current
-      ?.querySelector<HTMLElement>('[aria-current="page"]')
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [category, dimension, media]);
+    if (!category || !prefs.ready) return;
+    const selected = Array.from(
+      domainStrip.current?.querySelectorAll<HTMLElement>('[aria-current="page"]') ?? [],
+    ).find((element) => element.getClientRects().length > 0);
+    selected?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [category, dimension, media, prefs.ready]);
 
   const status = (loading: boolean, error: unknown) =>
     loading ? (

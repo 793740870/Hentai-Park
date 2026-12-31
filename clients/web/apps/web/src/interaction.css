@@ -723,7 +723,7 @@
   .app-shell .channel-target, .app-shell .album-target { max-width:100%; }
 }
 .app-shell .chapter-list.source-manager-list > li {
-  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px;
+  content-visibility: auto; contain-intrinsic-size: auto 64px; display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 10px;
   padding:10px 16px; align-items:center;
 }
 .app-shell .source-manager-list > li > :is(a,label) {

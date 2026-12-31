@@ -1,7 +1,7 @@
-import { useContext, useId, useLayoutEffect, useRef, useState, type MouseEventHandler } from 'react';
+import { useId, useState, type MouseEventHandler } from 'react';
 import { preferenceDefinitions as defaults } from '@hentai-park/domain-model';
 import { preferenceLabel } from './preference-fields.js';
-import { ActiveRoot, settingsSectionTitles as titles } from './app/app-context.js';
+import { settingsSectionTitles as titles } from './app/app-context.js';
 import { languageNames, t } from './i18n.js';
 import { PageHeader } from './page-ui.js';
 
@@ -111,12 +111,7 @@ export function SettingsIndex({ server, section, active, settings, link, unsaved
       ],
     },
   ];
-  const visible = useContext(ActiveRoot);
-  const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
-  useLayoutEffect(() => {
-    if (visible && input.current?.getClientRects().length) input.current.focus();
-  }, [visible]);
 
   const term = query.trim().toLocaleLowerCase();
   const matches = (text: string) => text.toLocaleLowerCase().includes(term);
@@ -141,7 +136,7 @@ export function SettingsIndex({ server, section, active, settings, link, unsaved
   return (
     <nav className="settings-index" aria-label={t('设置分组')}>
       {section ? <strong>{t('设置')}</strong> : <PageHeader title={t('设置')} />}
-      <input className="settings-search" type="search" ref={input} autoComplete="off" spellCheck={false}
+      <input className="settings-search" type="search" autoComplete="off" spellCheck={false}
         aria-label={t('搜索设置')} placeholder={t('搜索设置')} value={query}
         onChange={event => setQuery(event.currentTarget.value)} />
       {!results.length && <p role="status">{t('没有结果')}</p>}

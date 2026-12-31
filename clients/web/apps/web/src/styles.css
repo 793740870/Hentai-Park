@@ -443,7 +443,6 @@ html[data-theme='dark'] .collection-tag { background: var(--control-soft); color
   @keyframes home-skeleton-shimmer { to { background-position: -120% 0; } }
 }
 .source-feed-actions { margin-block: 12px 20px; }
-.shelf-tail { flex: 0 0 1px; align-self: stretch; }
 .domain-section > .chip { margin-block-start: 16px; }
 
 .source-management-tools form.settings-panel { display: flex; flex-direction: column; align-items: stretch; gap: 16px; }
@@ -1032,3 +1031,6 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
   z-index: 20;
   pointer-events: none;
 }
+
+/* Keep long source management lists out of layout and paint until they approach the viewport. */
+.source-manager-list > li { content-visibility: auto; contain-intrinsic-size: auto 64px; }
