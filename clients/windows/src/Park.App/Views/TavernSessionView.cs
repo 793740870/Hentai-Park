@@ -184,7 +184,7 @@ internal static class TavernSessionView
             recovery.Children.Add(retrySave);
             var copyStatus = new TextBlock { TextWrapping = TextWrapping.Wrap };
             AutomationProperties.SetLiveSetting(copyStatus, AutomationLiveSetting.Polite);
-            recovery.Children.Add(ParkKit.CompactIconButton("\uE8C8", L.Tr("复制"), onClick: () =>
+            recovery.Children.Add(ParkKit.TonalButton(L.Tr("复制"), "\uE8C8", onClick: () =>
             {
                 try
                 {

@@ -63,6 +63,8 @@ internal static class ComicReaderView
             Text = "…",
             FontFamily = ParkTheme.MonoFont,
             FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
 
@@ -111,14 +113,18 @@ internal static class ComicReaderView
         };
         var prevBtn = ParkKit.TonalButton("←");
         var nextBtn = ParkKit.TonalButton("→");
-        var pagePrompt = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var pagePrompt = new Grid { ColumnSpacing = 4 };
+        pagePrompt.ColumnDefinitions.Add(new ColumnDefinition());
+        pagePrompt.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var pageArrow = new FontIcon { Glyph = "\uE70D", FontSize = 10 };
+        Grid.SetColumn(pageArrow, 1);
         pagePrompt.Children.Add(pageBadge);
-        pagePrompt.Children.Add(new FontIcon { Glyph = "\uE70D", FontSize = 10 });
-        var progressButton = new Button { Content = pagePrompt, IsEnabled = false };
+        pagePrompt.Children.Add(pageArrow);
+        var progressButton = new Button { Content = pagePrompt, IsEnabled = false, Padding = new Thickness(6, 5, 6, 5) };
         var dualBtn = ParkKit.TonalButton(L.Tr("双页并排"), selected: UseDualPages());
         var displayBtn = ParkKit.TonalButton(L.Tr("阅读设置"), "\uE713");
-        var fullBtn = ParkKit.CompactIconButton("\uE740", L.Tr("全屏") + " (F11)",
-            () => NativeWindowHelper.ToggleFullScreen(hostWindow));
+        var fullBtn = ParkKit.TonalButton(L.Tr("全屏"), "\uE740",
+            onClick: () => NativeWindowHelper.ToggleFullScreen(hostWindow));
         var labelFullScreen = ReaderSurface.BindFullScreenButton(hostWindow, fullBtn);
         void LabelControls()
         {
@@ -171,13 +177,19 @@ internal static class ComicReaderView
             }
             chromeStack.Children.Add(new DropDownButton { Content = L.Tr("章节"), Flyout = chapters });
         }
-        chromeStack.Children.Add(prevBtn);
         ToolTipService.SetToolTip(progressButton, L.Tr("阅读进度"));
-        chromeStack.Children.Add(progressButton);
-        chromeStack.Children.Add(nextBtn);
+        var navigation = new Grid { ColumnSpacing = 6 };
+        navigation.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        navigation.ColumnDefinitions.Add(new ColumnDefinition());
+        navigation.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(progressButton, 1);
+        Grid.SetColumn(nextBtn, 2);
+        navigation.Children.Add(prevBtn);
+        navigation.Children.Add(progressButton);
+        navigation.Children.Add(nextBtn);
+        chromeStack.Children.Add(navigation);
         chromeStack.Children.Add(dualBtn);
-        chromeStack.Children.Add(displayBtn);
-        chromeStack.Children.Add(fullBtn);
+        chromeStack.Children.Add(ParkKit.ToolGroup(6, displayBtn, fullBtn));
         chromeBar.Child = new StackPanel { Children = { chromeStack, chapterError } };
         root.Children.Add(chromeBar);
 
@@ -283,24 +295,36 @@ internal static class ComicReaderView
             var promote = new Button { Content = L.Tr("设为默认"), IsEnabled = workMode.HasValue && workMode != prefs.ReaderMode };
             var follow = new Button { Content = L.Tr("跟随默认"), IsEnabled = workMode.HasValue };
             var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-            async Task SaveMode(ReaderPageMode? selected)
+            var savingMode = false;
+            async Task ChangeMode(Func<Task> save)
             {
-                modes.IsEnabled = promote.IsEnabled = follow.IsEnabled = false;
+                if (savingMode) return;
+                savingMode = true;
+                modes.IsHitTestVisible = promote.IsHitTestVisible = follow.IsHitTestVisible = false;
                 try
                 {
-                    await library.SetWorkReaderModeAsync(item, selected);
-                    await RefreshMode();
+                    await save();
                     displayFlyout.Hide();
                 }
                 catch (Exception)
                 {
                     feedback.Text = L.Tr("保存失败，请重试");
                     feedback.Visibility = Visibility.Visible;
-                    modes.IsEnabled = true;
+                    modes.SelectedIndex = (int)(workMode ?? prefs.ReaderMode);
                     promote.IsEnabled = workMode.HasValue && workMode != prefs.ReaderMode;
                     follow.IsEnabled = workMode.HasValue;
                 }
+                finally
+                {
+                    modes.IsHitTestVisible = promote.IsHitTestVisible = follow.IsHitTestVisible = true;
+                    savingMode = false;
+                }
             }
+            Task SaveMode(ReaderPageMode? selected) => ChangeMode(async () =>
+            {
+                await library.SetWorkReaderModeAsync(item, selected);
+                await RefreshMode();
+            });
             modes.SelectionChanged += async (_, _) =>
             {
                 if (modes.SelectedIndex >= 0) await SaveMode((ReaderPageMode)modes.SelectedIndex);
@@ -308,17 +332,11 @@ internal static class ComicReaderView
             promote.Click += async (_, _) =>
             {
                 if (workMode is not { } mode) return;
-                try
+                await ChangeMode(async () =>
                 {
                     prefs.ReaderMode = mode;
                     await prefs.FlushAsync();
-                    displayFlyout.Hide();
-                }
-                catch (Exception)
-                {
-                    feedback.Text = L.Tr("保存失败，请重试");
-                    feedback.Visibility = Visibility.Visible;
-                }
+                });
             };
             follow.Click += async (_, _) => await SaveMode(null);
             fields.Children.Add(modes);

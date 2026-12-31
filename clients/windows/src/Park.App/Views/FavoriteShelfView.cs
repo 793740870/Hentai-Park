@@ -271,15 +271,20 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                     }
                     else if (items.Count > 0)
                     {
-                        toolbar.Children.Add(ParkKit.CompactIconButton(Settings.HistoryGrid ? "\uE8FD" : "\uF0E2",
-                            L.Tr(Settings.HistoryGrid ? "切换为列表" : "切换为网格"), onClick: () =>
+                        var switchView = ParkKit.TonalButton(L.Tr(Settings.HistoryGrid ? "列表" : "网格"),
+                            Settings.HistoryGrid ? "\uE8FD" : "\uF0E2", onClick: () =>
                         {
                             Settings.HistoryGrid = !Settings.HistoryGrid;
                             _ = Refresh();
-                        }));
-                        toolbar.Children.Add(selection = ParkKit.TonalButton(L.Tr("批量选择"), onClick: () => { selecting = true; _ = Refresh(HistoryFocus.Selection); }));
-                        if (historyKeyword.Length == 0)
-                            toolbar.Children.Add(ParkKit.RemovalMenu(L.Tr("清空历史"), () => _ = ClearHistoryScope()));
+                        });
+                        var viewLabel = L.Tr(Settings.HistoryGrid ? "切换为列表" : "切换为网格");
+                        ToolTipService.SetToolTip(switchView, viewLabel);
+                        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(switchView, viewLabel);
+                        toolbar.Children.Add(switchView);
+                        selection = ParkKit.TonalButton(L.Tr("批量选择"), onClick: () => { selecting = true; _ = Refresh(HistoryFocus.Selection); });
+                        toolbar.Children.Add(historyKeyword.Length == 0
+                            ? ParkKit.ToolGroup(8, selection, ParkKit.RemovalMenu(L.Tr("清空历史"), () => _ = ClearHistoryScope()))
+                            : selection);
                     }
                     var historyCards = Settings.HistoryGrid ? CreateCardGrid(Settings.GridColumns, scroll) : null;
                     var historyCardWidth = historyCards == null ? 186 : ComputeCardWidth(scroll, Settings.GridColumns);
@@ -540,9 +545,17 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
 
         void EnableToolbar(bool enabled)
         {
-            foreach (var control in toolbar.Children.OfType<Control>()) control.IsEnabled = enabled;
+            void EnableControls(Panel panel)
+            {
+                foreach (var child in panel.Children)
+                {
+                    if (child is Control control) control.IsEnabled = enabled;
+                    else if (child is FlowWrapPanel group) EnableControls(group);
+                }
+            }
+            EnableControls(toolbar);
             body.IsHitTestVisible = enabled;
-            foreach (var control in tabs.Children.OfType<Control>()) control.IsEnabled = enabled;
+            EnableControls(tabs);
             updateSelection?.Invoke();
         }
 

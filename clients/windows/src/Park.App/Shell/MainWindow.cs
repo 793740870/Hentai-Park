@@ -1624,7 +1624,7 @@ public sealed class MainWindow : Window
             NavigateInActiveTab(() => history.Create(CreateCallbacks(), this), recordHistory: true, returnView: CurrentActiveView);
         }
 
-        return () => DiscoverAndSearchViews.CreateDiscoverView(
+        FrameworkElement Create() => DiscoverAndSearchViews.CreateDiscoverView(
             domainFilter,
             CreateCallbacks(),
             onSelectDomain: OpenDiscoverDomain,
@@ -1635,12 +1635,29 @@ public sealed class MainWindow : Window
             onReferenceSearch: (keyword, category) => SearchAcrossSources(keyword, category, metadataOnly: true, returnView: CurrentActiveView),
             onDomainSearch: (keyword, category) => SearchAcrossSources(keyword, category, remember: true, returnView: CurrentActiveView),
             onSearchSource: src => OpenSource(src.Key, returnView: CurrentActiveView, focusSearch: true));
+
+        return () =>
+        {
+            var view = Create();
+            view.Loaded += (_, _) =>
+            {
+                if (_tabs.Count == 0 || _tabs[0].StageHost.Child != view) return;
+                _primarySectionTag = domainFilter is null ? "discover" : "domain:" + domainFilter;
+                var discover = (NavigationViewItem)_navView.MenuItems[0];
+                var target = domainFilter is null ? discover : discover.MenuItems.OfType<NavigationViewItem>()
+                    .FirstOrDefault(item => Equals(item.Tag, _primarySectionTag));
+                if (target == null || ReferenceEquals(_navView.SelectedItem, target)) return;
+                _restoringNavigation = true;
+                try { _navView.SelectedItem = target; }
+                finally { _restoringNavigation = false; }
+            };
+            return view;
+        };
     }
 
     internal void OpenDiscoverDomain(string? domainFilter)
     {
         // Clicking a domain capsule on Discover preserves Back history instead of wiping it.
-        _primarySectionTag = domainFilter is null ? "discover" : "domain:" + domainFilter;
         NavigateInActiveTab(BuildDiscoverBuilder(domainFilter), recordHistory: true, returnView: CurrentActiveView);
     }
 

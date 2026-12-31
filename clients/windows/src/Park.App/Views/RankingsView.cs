@@ -98,7 +98,7 @@ internal sealed class RankingsView : UserControl
         {
             HorizontalSpacing = 6, VerticalSpacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _titles.Controls, _blockedButton, _refreshButton, _configButton },
+            Children = { _titles.Controls, ParkKit.ToolGroup(6, _blockedButton, _refreshButton, _configButton) },
         };
         header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         header.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

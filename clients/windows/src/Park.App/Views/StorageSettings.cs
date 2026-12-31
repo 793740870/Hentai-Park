@@ -16,6 +16,7 @@ internal static class StorageSettings
     {
         var host = AppHost.Instance;
         var panel = new StackPanel { Spacing = 8 };
+        var actions = new List<UIElement>();
         var controls = new ContentControl { Content = panel, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var feedback = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
         AutomationProperties.SetLiveSetting(feedback, AutomationLiveSetting.Polite);
@@ -58,7 +59,7 @@ internal static class StorageSettings
                         button.Focus(focus == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
                 }
             };
-            panel.Children.Add(button);
+            actions.Add(button);
         }
         foreach (var (label, home) in new[] { ("主页数据缓存", true), ("媒体缓存", false) })
         {
@@ -117,7 +118,10 @@ internal static class StorageSettings
             await host.Cookies.ClearAsync((string)selected.Tag);
             return L.Tr("已清除 {value0} 的 Cookie").Replace("{value0}", selected.Content.ToString());
         });
+        var card = LibraryAndSettingsViews.SettingsCard(L.Tr("存储空间"), actions);
+        panel.Children.Add(card);
         panel.Children.Add(feedback);
-        return ParkKit.RowGroupCard(L.Tr("存储空间"), [controls]);
+        controls.Tag = card.Tag;
+        return controls;
     }
 }

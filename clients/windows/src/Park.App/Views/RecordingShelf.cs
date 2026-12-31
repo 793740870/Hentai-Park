@@ -51,7 +51,7 @@ internal static class RecordingShelf
             var refresh = ParkKit.TonalButton(L.Tr("刷新"));
             var stop = ParkKit.TonalButton(L.Tr("停止录制"));
             var remove = new MenuFlyoutItem { Text = L.Tr("删除录制") };
-            var more = ParkKit.CompactIconButton("\uE712", L.Tr("更多"));
+            var more = ParkKit.TonalButton(L.Tr("更多"), "\uE712");
             AutomationProperties.SetName(more, L.Tr("更多"));
             more.Flyout = new MenuFlyout { Items = { remove } };
             panel.Children.Add(new FlowWrapPanel { Children = { refresh, more, stop } });

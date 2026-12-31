@@ -93,7 +93,8 @@ public static class DiscoverAndSearchViews
                 option.Resources["ToggleButtonForegroundChecked"] = c.OnSurface;
                 option.Click += (_, _) =>
                 {
-                    option.IsChecked = true;
+                    // 新范围在下一页生效，返回栈中保留本页自己的筛选状态。
+                    option.IsChecked = selected;
                     if (selected) return;
                     apply(key);
                     onSelectDomain(null);
@@ -129,7 +130,9 @@ public static class DiscoverAndSearchViews
         {
             bool selected = key == activeDomain;
             var tab = new RadioButton { Content = label, IsChecked = selected, MinHeight = 36 };
-            tab.Checked += (_, _) => onSelectDomain(key);
+            // 单选按钮先改变选中项，再触发导航。回到保留的页面时按该页的分区复位。
+            tab.Loaded += (_, _) => tab.IsChecked = selected;
+            if (!selected) tab.Checked += (_, _) => onSelectDomain(key);
             domainRow.Children.Add(tab);
         }
         AddDomain(null, L.Tr("全部"));
@@ -175,7 +178,7 @@ public static class DiscoverAndSearchViews
             visibleDomains.Where(d => interests.Count == 0 || interests.Contains(d)).ToList();
         var historyScope = PublicContract.Categories.All(targetDomains.Contains) ? null :
             new HistoryDomainScope(targetDomains, AppHost.Instance.Sources.AllSources.ToDictionary(s => s.Key, s => s.Manifest.Category));
-        _ = PopulateContinueShelfAsync(continueHost, callbacks, historyScope, () => onOpenHistory(historyScope), titles);
+        BindContinueShelf(continueHost, callbacks, historyScope, () => onOpenHistory(historyScope), titles);
         var allSources = AppHost.Instance.Sources.AllSources
             .Where(s => s.Enabled && !s.Manifest.Capabilities.MetadataOnly && !s.Manifest.Capabilities.RankingOnly && !s.Manifest.Capabilities.ReverseSearch)
             .ToList();
@@ -513,7 +516,7 @@ public static class DiscoverAndSearchViews
         var showCards = ParkKit.TonalButton(L.Tr("网格"), "\uF0E2");
         var showList = ParkKit.TonalButton(L.Tr("列表"), "\uE8FD");
         showCards.CornerRadius = showList.CornerRadius = new CornerRadius(18);
-        var columnsButton = ParkKit.CompactIconButton("\uECA5", L.Tr("每行封面数"));
+        var columnsButton = ParkKit.TonalButton(L.Tr("每行封面数"), "\uECA5");
         var columnsMenu = new MenuFlyout();
         columnsButton.Flyout = columnsMenu;
         layoutTools.Children.Add(showCards);
@@ -2017,11 +2020,61 @@ public static class DiscoverAndSearchViews
     public static FrameworkElement CreateRankingsView(WorkNavigationCallbacks callbacks, MainWindow window, string? domain)
         => new RankingsView(window, domain);
 
-    private static async Task PopulateContinueShelfAsync(StackPanel host, WorkNavigationCallbacks callbacks, HistoryDomainScope? scope, Action openHistory, DiscoveryTitles titles, int? restoreFocus = null)
+    private static void BindContinueShelf(StackPanel host, WorkNavigationCallbacks callbacks, HistoryDomainScope? scope, Action openHistory, DiscoveryTitles titles)
     {
-        var history = await AppHost.Instance.Library.GetHistoryAsync(limit: Math.Clamp((int)Math.Ceiling(host.ActualWidth / 152) + 4, 12, 48), scope: scope);
-        host.DispatcherQueue.TryEnqueue(() =>
+        var library = AppHost.Instance.Library;
+        var queue = host.DispatcherQueue;
+        IReadOnlyList<HistoryEntry>? history = null;
+        int? focusAfterRemoval = null;
+        var revision = 0;
+
+        // 后退会复用原发现页。离开时停止监听，返回时补读期间发生的历史变更。
+        host.Loaded += (_, _) =>
         {
+            library.CollectionChanged += Changed;
+            _ = RefreshAsync();
+        };
+        host.Unloaded += (_, _) =>
+        {
+            library.CollectionChanged -= Changed;
+            revision++;
+            focusAfterRemoval = null;
+            history = null;
+            host.Children.Clear();
+        };
+
+        void Changed(LibraryCollection collection)
+        {
+            if (collection == LibraryCollection.History)
+                queue.TryEnqueue(() => { if (host.IsLoaded) _ = RefreshAsync(); });
+        }
+
+        async Task RefreshAsync()
+        {
+            var current = ++revision;
+            IReadOnlyList<HistoryEntry> fresh;
+            try
+            {
+                fresh = await library.GetHistoryAsync(limit: Math.Clamp((int)Math.Ceiling(host.ActualWidth / 152) + 4, 12, 48), scope: scope);
+            }
+            catch
+            {
+                if (current != revision || !host.IsLoaded) return;
+                history = null;
+                focusAfterRemoval = null;
+                host.Children.Clear();
+                host.Children.Add(ParkKit.TonalButton(L.Tr("历史") + " · " + L.Tr("重试"), onClick: () => _ = RefreshAsync()));
+                return;
+            }
+            if (current != revision || !host.IsLoaded) return;
+            var previous = history;
+            history = fresh;
+            var restoreFocus = focusAfterRemoval;
+            focusAfterRemoval = null;
+            // 播放进度写回时更新删除所需的快照，卡片未变就保留原来的横向滚动和焦点。
+            if (previous != null && restoreFocus == null && previous.Count == history.Count &&
+                previous.Zip(history).All(pair => pair.First.Item.Uid == pair.Second.Item.Uid &&
+                    JsonNode.DeepEquals(pair.First.Item.RawJson, pair.Second.Item.RawJson))) return;
             host.Children.Clear();
             if (history.Count == 0) return;
             var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
@@ -2051,12 +2104,15 @@ public static class DiscoverAndSearchViews
                 var remove = new MenuFlyoutItem { Text = L.Tr("移除"), Icon = new FontIcon { Glyph = "\uE74D" } };
                 remove.Click += async (_, _) =>
                 {
-                    if (!remove.IsEnabled || card.XamlRoot is not { } root) return;
+                    if (!remove.IsEnabled || !card.IsLoaded || card.XamlRoot is not { } root ||
+                        history == null || index >= history.Count || history[index].Item.Uid != entry.Item.Uid) return;
+                    var snapshot = history[index];
                     remove.IsEnabled = false;
                     try
                     {
-                        if (!await HistoryRemovalDialog.ConfirmAsync(root, [entry]) || !card.IsLoaded) return;
-                        try { await AppHost.Instance.Library.RemoveHistoryAsync([entry]); }
+                        if (!await HistoryRemovalDialog.ConfirmAsync(root, [snapshot]) || !card.IsLoaded) return;
+                        focusAfterRemoval = index;
+                        try { await library.RemoveHistoryAsync([snapshot]); }
                         catch (Park.Native.Bindings.StorageException.Conflict)
                         {
                             if (!card.IsLoaded) return;
@@ -2065,11 +2121,12 @@ public static class DiscoverAndSearchViews
                                 XamlRoot = root, Content = L.Tr("历史记录已变化，本次未删除。请核对后重试。"),
                                 CloseButtonText = L.Tr("确定")
                             }.ShowAsync();
+                            if (host.IsLoaded) await RefreshAsync();
                         }
-                        if (host.IsLoaded) await PopulateContinueShelfAsync(host, callbacks, scope, openHistory, titles, index);
                     }
                     catch
                     {
+                        focusAfterRemoval = null;
                         if (card.IsLoaded)
                             await new ContentDialog { XamlRoot = root, Content = L.Tr("保存失败，请重试"), CloseButtonText = L.Tr("确定") }.ShowAsync();
                     }
@@ -2090,7 +2147,7 @@ public static class DiscoverAndSearchViews
             }
             hScroll.ShelfContent = row;
             host.Children.Add(hScroll);
-        });
+        }
     }
 
     private static List<string> FilterDomains(IReadOnlyList<string> domains, string dimension, string media)

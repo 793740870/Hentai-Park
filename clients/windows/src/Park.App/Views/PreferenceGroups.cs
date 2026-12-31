@@ -36,7 +36,7 @@ public static partial class LibraryAndSettingsViews
             return MakeSettingRow(L.Tr(label), box);
         }
 
-        body.Children.Add(ParkKit.RowGroupCard(L.Tr("外观"),
+        body.Children.Add(SettingsCard(L.Tr("外观"),
         [
             Choice("每行封面数", Enumerable.Range(0, 11), prefs.GridColumns, n => prefs.GridColumns = n,
                 n => n == 0 ? L.Tr("自动") : n.ToString()),
@@ -58,7 +58,7 @@ public static partial class LibraryAndSettingsViews
         comic.Flyout = flyout;
         var novel = ParkKit.TonalButton(L.Tr("小说"));
         novel.Click += async (_, _) => await NovelReaderView.ShowNovelTypographyAsync(novel, () => { });
-        addSection("阅读", ParkKit.RowGroupCard(L.Tr("阅读"),
+        addSection("阅读", SettingsCard(L.Tr("阅读"),
         [
             Choice("默认阅读模式", Enum.GetValues<ReaderPageMode>(), prefs.ReaderMode, m => prefs.ReaderMode = m,
                 m => L.Tr(m switch { ReaderPageMode.Vertical => "上下滚动（条漫）", ReaderPageMode.RightToLeft => "左右翻页（日漫，从右到左）", _ => "左右翻页（从左到右）" })),
@@ -71,7 +71,7 @@ public static partial class LibraryAndSettingsViews
         ]));
 
         static string Layout(bool grid) => L.Tr(grid ? "网格" : "列表");
-        addSection("书架与下载", ParkKit.RowGroupCard(L.Tr("书架与下载"),
+        addSection("书架与下载", SettingsCard(L.Tr("书架与下载"),
         [
             Choice("收藏", new[] { true, false }, prefs.LibraryGrid, b => prefs.LibraryGrid = b, Layout),
             Choice("浏览历史", new[] { true, false }, prefs.HistoryGrid, b => prefs.HistoryGrid = b, Layout),

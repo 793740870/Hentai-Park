@@ -161,7 +161,7 @@ internal static class NovelReaderView
         var typeButton = ParkKit.CompactIconButton("\uE8D2", L.Tr("阅读设置"));
         var aids = ParkKit.CompactIconButton("\uE712", L.Tr("阅读辅助"));
         var ttsBtn = ParkKit.TonalButton(L.Tr("朗读本章"), "\uE767");
-        var fullButton = ParkKit.CompactIconButton("\uE740", L.Tr("全屏"), onClick: () => NativeWindowHelper.ToggleFullScreen(hostWindow));
+        var fullButton = ParkKit.TonalButton(L.Tr("全屏"), "\uE740", onClick: () => NativeWindowHelper.ToggleFullScreen(hostWindow));
         var labelFullScreen = ReaderSurface.BindFullScreenButton(hostWindow, fullButton);
         outer.RefreshLabels = () =>
         {
@@ -172,11 +172,9 @@ internal static class NovelReaderView
             ParkKit.SetTonalButtonLabel(ttsBtn, L.Tr("朗读本章"));
         };
         toolbar.Children.Add(colToggle);
-        toolbar.Children.Add(typeButton);
-        toolbar.Children.Add(aids);
-        toolbar.Children.Add(ttsBtn);
-        toolbar.Children.Add(ttsAudioHost);
-        toolbar.Children.Add(fullButton);
+        toolbar.Children.Add(ParkKit.ToolGroup(8, typeButton, aids));
+        toolbar.Children.Add(ParkKit.ToolGroup(8, ttsBtn, fullButton));
+        outer.Children.Add(ttsAudioHost);
         var chapterHeading = ParkKit.SerifHeader(chapterTitle, 20);
         chapterHeading.MaxLines = 1;
         chapterHeading.TextTrimming = TextTrimming.CharacterEllipsis;
