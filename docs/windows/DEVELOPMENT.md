@@ -86,6 +86,8 @@ node 'clients/windows/scripts/package-release.mjs' package x64
 
 页面和图片分别授权。`network.mode` 为 `browser` 或 `auto` 时，运行时显式选择浏览器的同源 HTTPS 公开 GET 或 HEAD 可以使用 WebView2。仅接受默认端口、无自定义头、无请求体且未指定连接地址的文本请求。动态筛选和关键词联想也遵循页面读取限制，不授予验证后重读权限。
 
+在 `browser` 模式下，插件可以单独向 `domains` 中明确列出的备用主机发送 `document: true` 的公开 GET。请求的 `origin` 必须与目标一致。备用页面使用适用于该主机的 Cookie，原页面不能跨来源跳转到备用站。
+
 Windows 站内搜索框支持插件声明的 `searchSuggestions`。在线联想默认关闭，用户在设置中主动开启后，非无痕页面才会在输入暂停 300 毫秒后请求候选。取消输入、离开页面、开启无痕或关闭设置都会取消未完成请求。
 
 上述 WebView2 请求使用隔离的临时无痕环境。宿主校验目标域和 DNS 结果后，默认从本地空白文档发起 fetch。插件可用 `document: true` 标注公开 HTML 页的 GET 请求。此时浏览器直接读取主文档，禁用脚本、消息桥、子框架和其他资源。成功响应仅接受 HTML 或 XHTML，宿主最多读取 24 MiB 的解压后内容。初次页面请求最多允许五次同源跳转，图片和验证后的重读禁止跳转。外部图片域不使用站点 Cookie。最终解析和 TLS 连接由 WebView2 或代理完成。原站要求人工验证时仍使用独立的可见验证窗口。
@@ -109,6 +111,8 @@ Windows 站内搜索框支持插件声明的 `searchSuggestions`。在线联想�
 ## 视频播放
 
 打开原生视频时，WebView2 从同一插件实例取出运行时清单和一次 `videos` 调用的返回值。Park.Native 把两者、站点标识、代理解析回调和系统信任根交给核心。核心校验授权域和请求头，选择线路，为系统播放器提供只在回环生效的会话地址。长 TS 点播按窗转封装为 fMP4。退出播放页会撤销回环地址并取消在途传输，画中画转交沿用原播放会话。
+
+对于 `media.mode: 'browser'` 的 HLS 线路，核心按[媒体权限](../SOURCE_API.md#媒体权限hls-与直链文件)确定本次播放来源和每次读取的资源地址。[Windows 浏览器媒体接口](../../clients/windows/src/Park.Engine/Runtime/BrowserMedia.cs)按站点与播放会话复用离屏无痕 WebView2。在该来源下使用本地空白文档，逐次校验目标域名和公网地址，只允许对指定地址发起一次不带凭据的 HTTPS GET，禁止重定向。响应按核心给出的字节上限读取，会话结束时释放控制器。
 
 主播放器的 [PlaybackCheckpoint](../../clients/windows/src/Park.App/Views/PlaybackCheckpoint.cs) 在播放期间每 5 秒采样，暂停、提交跳转和离页时立即采样。写入期间只保留最新候选，成功后才按位置和时长去重。失败且没有更新的候选时重试一次。直播不走这条路径。`LibraryStore` 在入队和执行时复核播放历史权限。
 

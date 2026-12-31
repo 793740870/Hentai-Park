@@ -27,7 +27,7 @@ public sealed record ScriptProbeResult(string Key, SourceManifest Manifest);
 /// - Pool cap of 6 active runtimes and 5-minute idle LRU eviction per SOURCE_API.md
 /// - Multi-profile isolation helper for WebGames (park_game_&lt;sha256&gt;) and WebVideo (InPrivate)
 /// </summary>
-public sealed class WebViewJsEngine : IAsyncDisposable
+public sealed partial class WebViewJsEngine : IAsyncDisposable
 {
     private const int MaxPoolSize = 6;
     private static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(5);
@@ -57,6 +57,7 @@ public sealed class WebViewJsEngine : IAsyncDisposable
     public void ChangeParent(nint parent)
     {
         _parent = parent;
+        foreach (var session in _mediaSessions.Values) session.ChangeParent(parent);
         _ = CancelBrowserImagesAsync();
         foreach (var runtime in _pool.Values) runtime.ChangeParent(parent);
     }
@@ -264,6 +265,7 @@ public sealed class WebViewJsEngine : IAsyncDisposable
     {
         if (NeedsDispatch) return await _ui!.StartNew(() => InvokeAsync(sourceKey, scriptCode, initialState, method, args, hostWindowHandle, ct, loaded, requireCurrentScript, resume, manualVerification), ct).Unwrap();
         if (_disposed || _suspended) throw new SourceError("CANCELLED", "应用正在关闭");
+        if (_parent == 0) _parent = hostWindowHandle;
 
         while (true)
         {
@@ -365,6 +367,7 @@ public sealed class WebViewJsEngine : IAsyncDisposable
     {
         if (NeedsDispatch) { await _ui!.StartNew(SuspendAsync).Unwrap(); return; }
         _suspended = true;
+        CloseMediaSessions();
         await Task.WhenAll(CancelBrowserImagesAsync(), CancelCreationsAsync());
         foreach (var rt in _pool.Values)
             rt.CancelPendingForSuspend();
@@ -393,6 +396,7 @@ public sealed class WebViewJsEngine : IAsyncDisposable
     {
         if (NeedsDispatch) { await _ui!.StartNew(() => DisposeAsync().AsTask()).Unwrap(); return; }
         _disposed = true;
+        CloseMediaSessions();
         await Task.WhenAll(CancelBrowserImagesAsync(), CancelCreationsAsync());
         foreach (var (key, runtime) in _pool.ToArray())
         {
