@@ -747,7 +747,6 @@ extension ProgressSession {
     public let enabled: Bool
     public let thirdParty: Bool
     public let availability: String
-    public let disabledByCheck: Bool
     public let repositoryURL, pluginURL: String?
     public let scriptDigest, installGeneration: String?
     public let category, summary: String
@@ -788,7 +787,6 @@ extension ProgressSession {
         return ManagedSite(id: key, name: details?.name ?? fallbackNames?[key] ?? key, enabled: row["enabled"] as? Bool ?? true,
                            thirdParty: origin != "official" && origin != "builtin",
                            availability: row["availability"] as? String ?? "unchecked",
-                           disabledByCheck: row["disabledByCheck"] as? Bool == true,
                            repositoryURL: row["repositoryUrl"] as? String,
                            pluginURL: row["url"] as? String,
                            scriptDigest: digest, installGeneration: generation,

@@ -365,7 +365,7 @@ private fun RepositoryReviewDialog(prefs: ReaderPreferences, entries: List<JSONO
         LazyColumn(verticalArrangement = Arrangement.spacedBy(ParkGap.m)) {
             item {
                 Text(prefs.tr("只安装你信任的站点：站点脚本可以访问网络，并读取它所属站点的登录信息。"))
-                Text(prefs.tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
+                Text(prefs.tr("仅检测已启用站点的默认列表。检测不会更改站点的启用状态。"))
                 review.failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
             items(sites, key = { it.first }) { (id, site) ->

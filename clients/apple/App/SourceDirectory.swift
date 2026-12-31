@@ -442,7 +442,7 @@ private struct RepositoryReviewSheet: View {
       Text(tr("安装并检测") + " (\(batch.sites.count) / \(batch.indices.count))").font(.headline)
       List {
         Text(tr("只安装你信任的站点：站点脚本可以访问网络，并读取它所属站点的登录信息。")).font(.callout)
-        Text(tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
+        Text(tr("仅检测已启用站点的默认列表。检测不会更改站点的启用状态。"))
           .font(.caption).foregroundStyle(.secondary)
         if batch.sites.isEmpty {
           Section(header: Text(tr("未完成") + " (\(batch.skippedNames.count))")) { skipped }
@@ -480,7 +480,7 @@ private struct RepositoryReviewSheet: View {
 private let siteStatuses = [
   ("", "全部状态"), ("available", "可用"), ("unavailable", "不可用"), ("attention", "需处理"),
   ("uncertain", "网络异常"), ("unsupported", "不支持检测"), ("unchecked", "未检测"),
-  ("auto", "自动停用"), ("manual", "手动停用"), ("enabled", "已启用")
+  ("disabled", "已停用"), ("enabled", "已启用")
 ]
 
 private extension ProgressSession.ManagedSite {
@@ -488,8 +488,7 @@ private extension ProgressSession.ManagedSite {
   func matchesStatus(_ status: String) -> Bool {
     switch status {
     case "": return true
-    case "manual": return !enabled && !disabledByCheck
-    case "auto": return disabledByCheck
+    case "disabled": return !enabled
     case "enabled": return enabled
     default: return availability == status
     }
@@ -597,25 +596,19 @@ private extension ProgressSession.ManagedSite {
   private func reloadAfterStop(_ batch: ProgressSession.SiteBatch?) async {
     let before = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
     await update {}
-    guard let batch else { return }
-    replacements.removeAll()
-    guard !failed else {
-      selection.removeAll()
-      unfinished.removeAll()
-      return
-    }
+    guard let batch, !failed, !repository.isEmpty else { return }
     // A cancelled install may already have committed some scripts. Only count the exact
     // reviewed digest and a new installation generation, never a pre-existing copy.
     let reviewed = Dictionary(uniqueKeysWithValues: batch.sites.map { ($0.id, $0.sha256.lowercased()) })
+    var committed = Set<String>()
     for row in rows {
       if let digest = row.scriptDigest, reviewed[row.id] == digest,
          let generation = row.installGeneration, before[row.id]?.installGeneration != generation {
-        installedKeys.insert(row.id)
+        committed.insert(row.id)
       }
     }
-    selection.formIntersection(newSites(repository))
-    unfinished = selection
-    if selection.isEmpty { repository = [] }
+    installedKeys.formUnion(committed)
+    retainPending(batch, installed: committed)
   }
 
   private func beginBatchRequest() -> Request {
@@ -670,7 +663,7 @@ private extension ProgressSession.ManagedSite {
       let installed = installedKeys.isEmpty ? [] : [tr("已安装") + " (\(installedKeys.count))"]
       Text((installed + report).joined(separator: " · ")).font(.callout)
       let pending = rows.filter { installedKeys.contains($0.id) && $0.availability == "unchecked"
-        && ($0.enabled || $0.disabledByCheck) }.map(\.id)
+        && $0.enabled }.map(\.id)
       if !failed && !pending.isEmpty {
         Button(tr("检测可用性") + " · " + tr("未检测") + " (\(pending.count))") {
           startCheck(pending, afterInstall: true)
@@ -689,23 +682,29 @@ private extension ProgressSession.ManagedSite {
     }
   }
 
+  // 取消与部分成功共用同一套镜像去重规则，保留尚未提交的手动替换项。
+  private func retainPending(_ batch: ProgressSession.SiteBatch, installed: Set<String>) {
+    guard batch.indices.allSatisfy({ repository.indices.contains($0) }) else { return }
+    let completed = batch.sites.filter { installed.contains($0.id) }
+    let urls = Set(completed.map { repository[batch.indices[$0.index]].url })
+    let hashes = Set(completed.map { $0.sha256.lowercased() })
+    // Mirrors may omit the key, or list an already installed script under another address.
+    selection = selection.filter { index in
+      let site = repository[index]
+      return !installed.contains(site.key ?? "") && !urls.contains(site.url)
+        && !hashes.contains(site.sha256?.lowercased() ?? "")
+    }
+    unfinished = selection
+    replacements.formIntersection(selection.compactMap { repository[$0].key })
+    if selection.isEmpty { repository = [] }
+  }
+
   private func installBatch(_ batch: ProgressSession.SiteBatch) {
     guard !batch.sites.isEmpty, batch.indices.allSatisfy({ repository.indices.contains($0) }) else { return }
     start("正在安装…", retry: .preview, installing: batch) {
       let keys = try await session.installSites(library, batch: batch, request: beginBatchRequest())
       let installed = Set(keys)
-      let completed = batch.sites.filter { installed.contains($0.id) }
-      let urls = Set(completed.map { repository[batch.indices[$0.index]].url })
-      let hashes = Set(completed.map { $0.sha256.lowercased() })
-      // Mirrors may omit the key, or list an already installed script under another address.
-      selection = Set(batch.indices.filter { index in
-        let site = repository[index]
-        return !installed.contains(site.key ?? "") && !urls.contains(site.url)
-          && !hashes.contains(site.sha256?.lowercased() ?? "")
-      })
-      unfinished = selection
-      replacements.formIntersection(selection.compactMap { repository[$0].key })
-      if selection.isEmpty { repository = [] }
+      retainPending(batch, installed: installed)
       guard !keys.isEmpty else { throw SiteReadError.malformed }
       installedKeys.formUnion(installed)
       changed(clearSummary: false)
@@ -720,7 +719,7 @@ private extension ProgressSession.ManagedSite {
     let candidates = matching
     let counts = candidates.reduce(into: [String: Int]()) { counts, row in
       counts[row.availability, default: 0] += 1
-      counts[row.enabled ? "enabled" : (row.disabledByCheck ? "auto" : "manual"), default: 0] += 1
+      counts[row.enabled ? "enabled" : "disabled", default: 0] += 1
     }
     return ParkAdaptiveToolbar { _ in
       Menu {
@@ -743,7 +742,7 @@ private extension ProgressSession.ManagedSite {
       }
       .buttonStyle(ParkGlassPillButtonStyle())
       if !selecting {
-        let keys = candidates.filter { $0.matchesStatus(status) && ($0.enabled || $0.disabledByCheck) }.map(\.id)
+        let keys = candidates.filter { $0.matchesStatus(status) && $0.enabled }.map(\.id)
         Button(tr("检测可用性") + " (\(keys.count))") {
           startCheck(keys)
         }.buttonStyle(ParkPrimaryPillButtonStyle()).disabled(measuring || keys.isEmpty)
@@ -762,7 +761,7 @@ private extension ProgressSession.ManagedSite {
           }
             .buttonStyle(ParkGlassPillButtonStyle())
           Menu {
-            let keys = chosen.filter { $0.enabled || $0.disabledByCheck }.map(\.id)
+            let keys = chosen.filter { $0.enabled }.map(\.id)
             Button(tr("检测可用性") + " (\(keys.count))") {
               selecting = false
               selected.removeAll()
@@ -988,7 +987,7 @@ private extension ProgressSession.ManagedSite {
 
   @ViewBuilder private func siteRow(_ row: ProgressSession.ManagedSite, index: Int, count: Int) -> some View {
     let latency = displayOrder.elapsed[row.id].map { "\(Int(($0 * 1000).rounded())) ms" }
-    let disabled = row.enabled ? nil : tr(row.disabledByCheck ? "自动停用" : "手动停用")
+    let disabled = row.enabled ? nil : tr("已停用")
     let status = [latency, tr(row.statusTitle), disabled].compactMap { $0 }.joined(separator: " · ")
     let title = HStack(spacing: 10) {
       ParkSiteBadge(name: row.name, size: 28)
@@ -1076,7 +1075,7 @@ private extension ProgressSession.ManagedSite {
           statusControls
           checkSummary
           if !selecting {
-            Text(tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
+            Text(tr("仅检测已启用站点的默认列表。检测不会更改站点的启用状态。"))
               .font(.caption).foregroundStyle(.secondary)
           }
           let results = visible
@@ -1090,7 +1089,7 @@ private extension ProgressSession.ManagedSite {
               })) {
                 VStack(alignment: .leading) {
                   Text(row.name)
-                  Text(tr(row.statusTitle) + (row.enabled ? "" : " · " + tr(row.disabledByCheck ? "自动停用" : "手动停用")))
+                  Text(tr(row.statusTitle) + (row.enabled ? "" : " · " + tr("已停用")))
                     .font(.caption).foregroundStyle(.secondary)
                 }
               }

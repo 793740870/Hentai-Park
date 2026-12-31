@@ -76,24 +76,18 @@ internal class RepositoryBatch : AutoCloseable {
 internal val availabilityLabels = linkedMapOf(
     "" to "全部状态", "available" to "可用", "unavailable" to "不可用", "attention" to "需处理",
     "uncertain" to "网络异常", "unsupported" to "不支持检测", "unchecked" to "未检测",
-    "auto" to "自动停用", "manual" to "手动停用", "enabled" to "已启用",
+    "disabled" to "已停用", "enabled" to "已启用",
 )
 
 internal suspend fun checkSiteAvailability(
     context: Context, prefs: ReaderPreferences, keys: Collection<String>,
-    previouslyDisabled: Set<String> = emptySet(), onProgress: (Int, Int) -> Unit,
+    onProgress: (Int, Int) -> Unit,
 ): String {
     val counts = sourceCall(context, onProgress) { service, request ->
         val applied = service.checkSiteAvailability(keys.toList(), request).toSet()
         JSONObject(service.pluginRegistry(request)).getJSONArray("sources").objects()
             .filter { it.getString("key") in applied }
-            .onEach { row ->
-                val key = row.getString("key")
-                val disabled = !row.optBoolean("enabled", true)
-                if (disabled != (key in previouslyDisabled)) {
-                    HomeSnapshots.invalidate(context, key)
-                }
-            }.groupingBy { it.optString("availability", "unchecked") }.eachCount()
+            .groupingBy { it.optString("availability", "unchecked") }.eachCount()
     }
     return availabilityLabels.mapNotNull { (code, label) ->
         counts[code]?.let { prefs.tr(label) + " ($it)" }

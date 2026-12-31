@@ -2487,10 +2487,8 @@
   "需处理": "Needs attention",
   "不支持检测": "Check unsupported",
   "网络异常": "Network error",
-  "自动停用": "Auto-disabled",
-  "手动停用": "Manually disabled",
   "安装并检测": "Install and check",
   "部分站点未通过检查": "Some sites did not pass the check",
-  "检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。": "Checks the default feed and disables unavailable sites. A successful recheck restores them. Manually disabled sites are skipped.",
+  "仅检测已启用站点的默认列表。检测不会更改站点的启用状态。": "Only the default lists of enabled sites are checked. Checking never enables or disables a site.",
   "外置插件源": "External plugin repositories"
 }

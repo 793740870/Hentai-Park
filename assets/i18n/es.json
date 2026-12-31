@@ -2487,10 +2487,8 @@
   "需处理": "Requiere atención",
   "不支持检测": "Comprobación no compatible",
   "网络异常": "Error de red",
-  "自动停用": "Desactivado automáticamente",
-  "手动停用": "Desactivado manualmente",
   "安装并检测": "Instalar y comprobar",
   "部分站点未通过检查": "Algunos sitios no superaron la comprobación",
-  "检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。": "Comprueba la lista predeterminada y desactiva los sitios no disponibles. Si vuelven a funcionar, se reactivan al comprobarlos de nuevo. Se omiten los desactivados manualmente.",
+  "仅检测已启用站点的默认列表。检测不会更改站点的启用状态。": "Solo se comprueban las listas predeterminadas de los sitios habilitados. La comprobación no activa ni desactiva sitios.",
   "外置插件源": "Repositorios de complementos externos"
 }

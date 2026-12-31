@@ -301,7 +301,7 @@ internal fun PluginReview(prefs: ReaderPreferences, candidate: PluginOffer, busy
         val old=info.optJSONObject("existing")
         val withdraw=info.optBoolean("withdrawn")
         val reset=info.optBoolean("resetPrivateState")
-        val action=when { info.optBoolean("personal")->"卸载";withdraw->"移除";info.optString("origin")=="builtin"->"恢复内置版本";else->"安装" }
+        val action=when { info.optBoolean("personal")->"卸载";withdraw->"移除";info.optString("origin")=="builtin"->"恢复内置版本";checkAfterInstall->"安装并检测";else->"安装" }
         AlertDialog(onDismissRequest={if(!busy)cancel()},title={Text(manifest?.optString("name") ?: old?.optString("key").orEmpty())},
             text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 val key = manifest?.optString("key").orEmpty().ifBlank { old?.optString("key").orEmpty() }
@@ -321,7 +321,7 @@ internal fun PluginReview(prefs: ReaderPreferences, candidate: PluginOffer, busy
                     val domains=manifest?.optJSONArray("domains")?:JSONArray()
                     if(domains.length()>0) ReviewField(prefs.tr("所属站点")+"\n"+List(domains.length()){domains.getString(it)}.joinToString(", "))
                     Text(prefs.tr("站点脚本会以你的身份访问上述站点。只安装你信任的来源。"))
-                    if (checkAfterInstall) Text(prefs.tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。"))
+                    if (checkAfterInstall) Text(prefs.tr("仅检测已启用站点的默认列表。检测不会更改站点的启用状态。"))
                 }
                 if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 message?.let{Text(prefs.tr(it))}
@@ -330,7 +330,7 @@ internal fun PluginReview(prefs: ReaderPreferences, candidate: PluginOffer, busy
                 if(reset) Button(enabled=!busy,onClick=confirm,colors=ButtonDefaults.buttonColors(
                     containerColor=MaterialTheme.colorScheme.error,contentColor=MaterialTheme.colorScheme.onError
                 )){Text(prefs.tr("替换并重置"))}
-                else Button(enabled=!busy,onClick=confirm){Text(prefs.tr(if (checkAfterInstall) "安装并检测" else action))}
+                else Button(enabled=!busy,onClick=confirm){Text(prefs.tr(action))}
             })
 }
 

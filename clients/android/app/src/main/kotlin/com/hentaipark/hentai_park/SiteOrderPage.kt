@@ -50,8 +50,7 @@ private fun SitePhoneTile(
 private fun JSONObject.matchesStatus(status: String) = when (status) {
     "" -> true
     "enabled" -> optBoolean("enabled", true)
-    "manual" -> !optBoolean("enabled", true) && !optBoolean("disabledByCheck")
-    "auto" -> optBoolean("disabledByCheck")
+    "disabled" -> !optBoolean("enabled", true)
     else -> optString("availability", "unchecked") == status
 }
 
@@ -114,7 +113,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
         matchesSite(prefs, info(site) ?: site, site.getString("key"), category, query)
     }
     val visibleSites = if (status.isEmpty()) candidates else candidates.filter { it.matchesStatus(status) }
-    val checkable = visibleSites.filterNot { it.matchesStatus("manual") || (managing && it.getString("key") !in picked) }
+    val checkable = visibleSites.filterNot { it.matchesStatus("disabled") || (managing && it.getString("key") !in picked) }
     val order = prefs.displayOrder
     LaunchedEffect(revision) {
         loading = true
@@ -344,7 +343,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                     val summary=info?.optText("description").orEmpty()
                     val subtitle=listOfNotNull(
                         prefs.tr(availabilityLabels[site.optString("availability", "unchecked")] ?: "未检测"),
-                        if (!enabled) prefs.tr(if (site.optBoolean("disabledByCheck")) "自动停用" else "手动停用") else null,
+                        if (!enabled) prefs.tr("已停用") else null,
                         site.optText("version")?.let { "v$it" },
                         categoryLabel,
                         when(site.optString("origin")) { "builtin" -> prefs.tr("内置"); "official" -> prefs.tr("官方"); else -> null },
@@ -412,7 +411,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
         val keys = rows.map { it.getString("key") }
         AlertDialog(onDismissRequest = { confirmCheck = null },
             title = { Text(prefs.tr("检测可用性") + " (${keys.size})") },
-            text = { Text(prefs.tr("检测默认列表，自动停用不可用站点。复测通过后恢复，手动停用的站点会跳过。")) },
+            text = { Text(prefs.tr("仅检测已启用站点的默认列表。检测不会更改站点的启用状态。")) },
             dismissButton = { TextButton(onClick = { confirmCheck = null }) { Text(prefs.tr("取消")) } },
             confirmButton = { Button(enabled = canEdit && keys.isNotEmpty(), onClick = {
                 confirmCheck = null
@@ -424,8 +423,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 checkProgress = 0 to keys.size
                 probe = scope.launch {
                     try {
-                        val disabled = rows.filter { it.matchesStatus("auto") }.map { it.getString("key") }.toSet()
-                        updateNotice = checkSiteAvailability(context, prefs, keys, disabled) { done, total ->
+                        updateNotice = checkSiteAvailability(context, prefs, keys) { done, total ->
                             checkProgress = done to total
                         }
                     }
