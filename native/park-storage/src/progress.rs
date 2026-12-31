@@ -143,11 +143,11 @@ pub const CHAPTERS: &str =
 
 fn lookup(db: &Connection, layout: &Layout, key: &ChapterKey) -> Result<Option<ChapterProgress>> {
     Ok(db
+        .prepare_cached(&format!(
+            "{} WHERE source=?1 AND work_id=?2 AND chapter_id=?3",
+            layout.chapters
+        ))?
         .query_row(
-            &format!(
-                "{} WHERE source=?1 AND work_id=?2 AND chapter_id=?3",
-                layout.chapters
-            ),
             params![key.source, key.work_id, key.chapter_id],
             row_progress,
         )
@@ -155,9 +155,9 @@ fn lookup(db: &Connection, layout: &Layout, key: &ChapterKey) -> Result<Option<C
 }
 
 fn ensure_work(db: &Connection, layout: &Layout, key: &ChapterKey) -> Result<()> {
-    let exists: bool = db.query_row(layout.work_exists, params![key.source, key.work_id], |r| {
-        r.get(0)
-    })?;
+    let exists: bool = db
+        .prepare_cached(layout.work_exists)?
+        .query_row(params![key.source, key.work_id], |r| r.get(0))?;
     if exists {
         return Ok(());
     }
@@ -304,22 +304,18 @@ impl Ledger {
         }
         ensure_work(&tx, self.layout, key)?;
         let finished = turn.page_index == turn.page_count - 1;
-        tx.execute(
-            self.layout.set_page,
-            params![
-                key.source,
-                key.work_id,
-                key.chapter_id,
-                turn.chapter_title,
-                turn.page_index,
-                turn.page_count,
-                turn.updated_ms,
-                finished
-            ],
-        )?;
-        tx.execute(
-            self.layout.page_history,
-            params![
+        tx.prepare_cached(self.layout.set_page)?.execute(params![
+            key.source,
+            key.work_id,
+            key.chapter_id,
+            turn.chapter_title,
+            turn.page_index,
+            turn.page_count,
+            turn.updated_ms,
+            finished
+        ])?;
+        tx.prepare_cached(self.layout.page_history)?
+            .execute(params![
                 key.source,
                 key.work_id,
                 turn.updated_ms,
@@ -327,8 +323,7 @@ impl Ledger {
                 turn.chapter_title,
                 turn.page_index,
                 turn.page_count
-            ],
-        )?;
+            ])?;
         Ok((
             commit_progress(tx, self.layout, key, cancelled)?,
             finished && !already_read,
@@ -379,9 +374,8 @@ impl Ledger {
         }
         ensure_work(&tx, self.layout, origin.unwrap_or(key))?;
         let finished = duration > 0 && position.seconds >= duration;
-        tx.execute(
-            self.layout.set_position,
-            params![
+        tx.prepare_cached(self.layout.set_position)?
+            .execute(params![
                 key.source,
                 key.work_id,
                 key.chapter_id,
@@ -390,19 +384,16 @@ impl Ledger {
                 duration,
                 position.updated_ms,
                 finished
-            ],
-        )?;
-        tx.execute(
-            self.layout.position_history,
-            params![
+            ])?;
+        tx.prepare_cached(self.layout.position_history)?
+            .execute(params![
                 key.source,
                 key.work_id,
                 position.updated_ms,
                 key.chapter_id,
                 position.chapter_title,
                 position.seconds
-            ],
-        )?;
+            ])?;
         commit_progress(tx, self.layout, key, cancelled)
     }
 }
@@ -425,15 +416,11 @@ pub(crate) fn record_chapter(
 ) -> Result<ChapterProgress> {
     let chapter = lookup(tx, layout, key)?.ok_or(Error::CorruptDatabase)?;
     let payload = serde_json::to_string(&chapter).map_err(|_| Error::InvalidProgress)?;
-    tx.execute(
-        "INSERT INTO park_progress_events(payload) VALUES(?)",
-        [payload],
-    )?;
+    tx.prepare_cached("INSERT INTO park_progress_events(payload) VALUES(?)")?
+        .execute([payload])?;
     let revision = tx.last_insert_rowid();
-    tx.execute(
-        "DELETE FROM park_progress_events WHERE revision<=?",
-        [revision - 256],
-    )?;
+    tx.prepare_cached("DELETE FROM park_progress_events WHERE revision<=?")?
+        .execute([revision - 256])?;
     Ok(chapter)
 }
 
