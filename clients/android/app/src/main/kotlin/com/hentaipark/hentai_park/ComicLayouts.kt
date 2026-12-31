@@ -279,7 +279,7 @@ internal fun ReaderPageImage(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.height(ParkGap.m))
-                    FilledTonalButton(onClick = { retries++ }) {
+                    ParkSecondaryButton(onClick = { retries++ }) {
                         Icon(painterResource(R.drawable.refresh_action), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(ParkGap.s))
                         Text(prefs.tr(if (retries > 0) "再试一次" else "重试"))

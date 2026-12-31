@@ -54,6 +54,18 @@ private fun JSONObject.matchesStatus(status: String) = when (status) {
     else -> optString("availability", "unchecked") == status
 }
 
+internal suspend fun setSiteEnabled(context: android.content.Context, prefs: ReaderPreferences, key: String, enabled: Boolean) {
+    sourceCall(context) { service, request ->
+        service.setPluginEnabled(key, enabled, request)
+        HomeSnapshots.invalidate(context, key)
+    }
+    prefs.displayOrder.clear()
+}
+
+internal fun List<JSONObject>.withSiteEnabled(key: String, enabled: Boolean) = map { row ->
+    if (row.getString("key") == key) JSONObject(row.toString()).put("enabled", enabled) else row
+}
+
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_ffi.PluginChange>) -> Unit, leave: () -> Unit) {
@@ -69,6 +81,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
+    val toggles = rememberPreferenceWrites()
     var probe by remember { mutableStateOf<Job?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
     var categories by rememberSaveable { mutableStateOf(false) }
@@ -165,6 +178,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
         return
     }
     fun closePage() {
+        if (toggles.busy) { toggles.leave { closePage() }; return }
         when {
             settings -> settings = false
             ordering -> ordering = false
@@ -238,7 +252,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
         }
     } else SettingsLayout(prefs, prefs.tr("站点管理"), ::closePage, backEnabled = !batchBusy,
         showHeader = !compactSearchIme(), actions = {
-        IconButton(onClick = { adding = true }, enabled = canEdit && !managing && !ordering) {
+        IconButton(onClick = { toggles.leave { adding = true } }, enabled = canEdit && !managing && !ordering) {
             Icon(painterResource(R.drawable.add_action), prefs.tr("添加站点"))
         }
     }) {
@@ -289,22 +303,23 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 }
                 ParkTool(prefs.tr("取消选择"), R.drawable.close_action, !batchBusy) { managing = false; picked = emptyList(); batchFailures = emptyList() }
             } else if (ordering) {
-                ParkTool(prefs.tr("完成"), enabled = !saving) { ordering = false }
+                ParkTool(prefs.tr("完成")) { if (!saving) ordering = false }
             } else {
                 ParkTool(prefs.tr("排序"), enabled = canEdit && visibleSites.size > 1) {
                     if (!list.canScrollBackward) list.requestScrollToItem(0)
-                    ordering = true
+                    toggles.leave { ordering = true }
                 }
-                ParkTool(prefs.tr("批量操作"), R.drawable.select_action, canEdit && visibleSites.isNotEmpty()) { managing = true }
-                ParkTool(prefs.tr("站点设置"), R.drawable.tune, canEdit) { settings = true }
+                ParkTool(prefs.tr("批量操作"), R.drawable.select_action, canEdit && visibleSites.isNotEmpty()) { toggles.leave { managing = true } }
+                ParkTool(prefs.tr("站点设置"), R.drawable.tune, canEdit) { toggles.leave { settings = true } }
             }
             if (!ordering && probe == null) ParkTool(prefs.tr("检测可用性"), R.drawable.settings_network,
-                canEdit && checkable.isNotEmpty()) { confirmCheck = checkable }
+                canEdit && !toggles.busy && checkable.isNotEmpty()) { confirmCheck = checkable }
             if (probe != null) ParkTool(prefs.tr("取消探测"), R.drawable.close_action) { probe?.cancel() }
         }
         if (batchFailures.isNotEmpty()) Text(prefs.tr("保存失败，请重试") + " · " + batchFailures.joinToString(),
             Modifier.pageGutter(), color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
         updateNotice?.let { Text(prefs.tr(it), Modifier.pageGutter()) }
+        if (toggles.failed) Failure("保存失败，请重试", prefs::tr) { toggles.retry() }
         val progress = checkProgress
         if (progress != null) {
             val (done, total) = progress
@@ -351,14 +366,12 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                     val wideSupporting=listOfNotNull(subtitle.takeIf(String::isNotBlank), summary.takeIf(String::isNotBlank)).joinToString("\n")
                     val tools:@Composable ()->Unit = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!ordering) Switch(enabled, onCheckedChange={ value ->
-                                write {
-                                    sourceCall(context) { service, request ->
-                                        service.setPluginEnabled(id, value, request)
-                                        HomeSnapshots.invalidate(context, id)
-                                    }
+                            if (!ordering) Switch(enabled, onCheckedChange = { value ->
+                                toggles.save {
+                                    setSiteEnabled(context, prefs, id, value)
+                                    sites = sites.withSiteEnabled(id, value)
                                 }
-                            }, enabled=canEdit)
+                            }, enabled = canEdit)
                             else Box(Modifier.size(48.dp), contentAlignment=Alignment.Center) {
                                 OrderHandle(list, id, canEdit, prefs.tr("排序") + " " + name, prefs,
                                     visibleSites.getOrNull(i - 1)?.getString("key"), visibleSites.getOrNull(i + 1)?.getString("key"),
@@ -370,8 +383,8 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                     }
                     val openSite = (if (ordering) Modifier else Modifier.combinedClickable(
                         enabled = canEdit,
-                        onClick = { selected = id },
-                        onLongClick = { managing = true; picked = listOf(id) },
+                        onClick = { toggles.leave { selected = id } },
+                        onLongClick = { toggles.leave { managing = true; picked = listOf(id) } },
                     )).semantics(mergeDescendants = ordering) {
                         customActions = buildList {
                             if (canEdit && i>0) add(CustomAccessibilityAction(prefs.tr("上移")) { move(id,visibleSites[i-1].getString("key")); true })
@@ -486,12 +499,13 @@ private fun DomainOrderPage(prefs: ReaderPreferences, leave: () -> Unit) {
         if (from in domains.indices && to in domains.indices && from != to)
             save(domains.toMutableList().apply { add(to, removeAt(from)) })
     }
-    BackHandler { if (!saving) leave() }
-    SettingsLayout(prefs, prefs.tr("分类顺序"), leave, backEnabled = !saving) {
+    fun close() { if (!saving) leave() }
+    BackHandler(onBack = ::close)
+    SettingsLayout(prefs, prefs.tr("分类顺序"), ::close) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(prefs.tr("拖动排序，或点按手柄上移、下移。发现页、搜索和分类栏都会采用这个顺序。"),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ParkTool(prefs.tr("恢复默认顺序"), R.drawable.restore_order, !saving) { reset = true }
+            ParkTool(prefs.tr("恢复默认顺序"), R.drawable.restore_order) { if (!saving) reset = true }
             if (failed) Text(prefs.tr("保存失败，请重试"), color = MaterialTheme.colorScheme.error)
         }
         LazyColumn(state=list) {

@@ -506,7 +506,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                     ) {
                         for (author in authors) {
                             Surface(
-                                shape = androidx.compose.foundation.shape.CircleShape,
+                                shape = MaterialTheme.shapes.extraSmall,
                                 color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ) {
@@ -520,7 +520,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                     }
                 }
                 if (work.chapters.size > 1) {
-                    OutlinedButton(onClick = { episodeSheetOpen = true }) {
+                    ParkSecondaryButton(onClick = { episodeSheetOpen = true }) {
                         Icon(painterResource(R.drawable.video_episodes), null, Modifier.size(18.dp))
                         Spacer(Modifier.width(ParkGap.xs))
                         Text("${prefs.tr("选集")} · ${chapter.title}", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
@@ -677,7 +677,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
             Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
                 Box(Modifier.weight(1f)) { Failure(error!!, prefs::tr, ::retryPlayback) }
                 if (needsConfirmation) {
-                    Button(onClick = { visiting = true }, enabled = !visiting) { Text(prefs.tr("去确认")) }
+                    ParkButton(onClick = { visiting = true }, enabled = !visiting) { Text(prefs.tr("去确认")) }
                 }
                 queue?.next?.let { TextButton(onClick = it) { Text(prefs.tr("跳过")) } }
             }

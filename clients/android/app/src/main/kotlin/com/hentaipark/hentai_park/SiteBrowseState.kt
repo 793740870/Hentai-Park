@@ -151,7 +151,7 @@ internal fun SiteLoadMore(pages: SiteBrowsePages, list: LazyListState, prefs: Re
         }
     }
     Box(Modifier.fillMaxWidth().padding(vertical = ParkGap.s), contentAlignment = Alignment.Center) {
-        OutlinedButton(onClick = { pages.advance(manual = true) }) {
+        ParkSecondaryButton(onClick = { pages.advance(manual = true) }) {
             Text(prefs.tr(if (paused) "继续加载" else "加载更多"))
         }
     }

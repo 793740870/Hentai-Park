@@ -135,7 +135,7 @@ internal fun TavernSettings(prefs:ReaderPreferences,leave:()->Unit) {
         OutlinedTextField(contextTokens,{contextTokens=it},Modifier.fillMaxWidth(),enabled=!busy,label={Text(prefs.tr("上下文 Token 数"))},singleLine=true)
         if(notice.isNotEmpty() && (notice != "已保存" || !dirty)) Text(prefs.tr(notice))
         if(failed) Text(prefs.tr("保存失败，请重试"))
-        Button(enabled=dirty && !busy && !loadingModels,onClick={
+        ParkButton(enabled=dirty && !busy && !loadingModels,onClick={
             busy=true
             scope.launch {
             try {
@@ -170,7 +170,7 @@ internal fun TavernTextEditor(prefs:ReaderPreferences,initial:String,task:String
         OutlinedTextField(text,{text=it},Modifier.fillMaxWidth(),enabled=job==null,label={Text(prefs.tr("内容"))})
         OutlinedTextField(brief,{brief=it},Modifier.fillMaxWidth(),enabled=job==null,label={Text(prefs.tr("描述你想创作的内容"))})
         if (job!=null) TextButton(onClick={job?.cancel()}) { Text(prefs.tr("停止生成")) }
-        else Button(onClick={job=scope.launch {
+        else ParkButton(onClick={job=scope.launch {
             error=""
             try {
                 val cfg=TavernService.config(context)
@@ -238,7 +238,7 @@ internal fun TavernProposal(prefs:ReaderPreferences,kind:String,base:String,appl
         } else OutlinedTextField(instructions,{instructions=it},Modifier.fillMaxWidth(),enabled=job==null,label={Text(prefs.tr("描述你想创作的内容"))})
         if(kind=="lorebook") TextButton(enabled=job==null,onClick={outlining=true}) {Text(prefs.tr("生成世界书大纲"))}
         if(job!=null) TextButton(onClick={job?.cancel()}) {Text(prefs.tr("取消"))}
-        else Button(enabled=brief.isNotBlank(),onClick={ job=scope.launch {
+        else ParkButton(enabled=brief.isNotBlank(),onClick={ job=scope.launch {
             error="";preview="";reviewed=null;omitted=emptySet()
             try {
                 val messages=JSONArray().put(JSONObject().put("role","system").put("content",
@@ -264,7 +264,7 @@ internal fun TavernProposal(prefs:ReaderPreferences,kind:String,base:String,appl
                         reviewed=review(preview,skip);omitted=skip
                     })})
             }
-            Button(onClick={apply(result.getString("card"))}) {Text(prefs.tr("应用"))}
+            ParkButton(onClick={apply(result.getString("card"))}) {Text(prefs.tr("应用"))}
         }
     }
 }

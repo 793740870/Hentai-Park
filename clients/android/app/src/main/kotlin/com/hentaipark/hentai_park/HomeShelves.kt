@@ -257,7 +257,7 @@ internal fun LazyListScope.homeShelves(home: HomeShelves, store: ProgressStore, 
         LibraryEmptyState(prefs, R.drawable.nav_discovery,
             if (enabled) "暂时没有内容" else if (domain.isEmpty()) "还没有启用的站点" else "这个分类还没有启用的站点",
             if (enabled) "可切换分类，或通过站点入口浏览和搜索" else "在站点管理中启用或安装站点") {
-            Button(onClick = directory) { Text(prefs.tr(if (enabled) "站点" else "查看全部")) }
+            ParkButton(onClick = directory) { Text(prefs.tr(if (enabled) "站点" else "查看全部")) }
         }
     }
 }
@@ -275,7 +275,7 @@ private fun CategoryMenu(
     var menu by remember { mutableStateOf(false) }
     val toggle = prefs.tr(if (expanded) "收起为仅显示首个站点" else "展开域内全部站点")
     Box {
-        IconButton(onClick = { menu = true }, enabled = !saving) {
+        IconButton(onClick = { if (!saving) menu = true }) {
             Icon(painterResource(R.drawable.more_action), "$title · " + prefs.tr("更多"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -306,17 +306,24 @@ private fun CategoryMenu(
                     val id = site.getString("key")
                     val current = site === sites.first()
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(
-                        selected = current, enabled = !saving, role = Role.RadioButton,
+                        selected = current, role = Role.RadioButton,
                     ) {
+                        if (saving) return@selectable
                         if (current) { choosing = false; return@selectable }
                         saving=true
                         scope.launch {
                             try {
-                                val first = home.catalog.orEmpty().first { it.optString("category") == site.optString("category") }
-                                sourceCall(context) { s,r -> s.movePlugin(id,first.getString("key"),false,r) }
+                                val catalog = home.catalog.orEmpty()
+                                val first = catalog.first { it.optString("category") == category }
+                                sourceCall(context) { s, r -> s.movePlugin(id, first.getString("key"), false, r) }
                                 prefs.displayOrder.clear()
-                                home.catalog=null
-                                home.revision++
+                                // Keep other shelves and their loaded previews while changing the first site.
+                                if (home.catalog === catalog && site !== first && site in catalog) {
+                                    home.catalog = catalog.toMutableList().apply {
+                                        remove(site)
+                                        add(indexOf(first), site)
+                                    }
+                                }
                                 choosing=false
                             } catch (e: CancellationException) { throw e }
                             catch (_: Exception) { failed=true }
@@ -329,7 +336,7 @@ private fun CategoryMenu(
                 }
             }
         }
-    },confirmButton={TextButton(enabled=!saving,onClick={choosing=false}) { Text(prefs.tr("取消")) }})
+    },confirmButton={TextButton(onClick={if (!saving) choosing=false}) { Text(prefs.tr("取消")) }})
 }
 
 @Composable
@@ -356,7 +363,7 @@ private fun ShelfToggle(prefs: ReaderPreferences, id: String, selected: Boolean,
     }
     var menu by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { menu = true }, enabled = !saving) {
+        IconButton(onClick = { if (!saving) menu = true }) {
             Icon(
                 painterResource(if (selected) R.drawable.more_action else R.drawable.visibility_off),
                 "$siteName · " + prefs.tr("更多"),
@@ -523,7 +530,7 @@ private fun HomeShelf(home: HomeShelves, store: ProgressStore, prefs: ReaderPref
                         if (session.loading) CircularProgressIndicator(Modifier.size(24.dp))
                         else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             session.error?.let { Text(prefs.tr(it), style = MaterialTheme.typography.bodySmall) }
-                            OutlinedButton(onClick = retry) {
+                            ParkSecondaryButton(onClick = retry) {
                                 Text(prefs.tr(if (session.error == null) "加载更多" else "重试"))
                             }
                         }

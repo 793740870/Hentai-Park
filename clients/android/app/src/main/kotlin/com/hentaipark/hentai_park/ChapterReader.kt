@@ -836,7 +836,7 @@ private fun ComicChapterContent(
                     Box(Modifier.fillMaxSize().background(ReaderPalette.Warm.copy(alpha = warm)))
                 }
 
-                // Floating page pill badge (exact v0.15.6 placement & StadiumBorder)
+                // 悬浮页码
                 if (!overlay && settings.flag("readerShowPageNumber") && count > 0) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         ReaderBadge(

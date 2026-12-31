@@ -19,7 +19,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -792,23 +791,21 @@ private fun NovelChapter(
                             .padding(horizontal = ParkGap.s, vertical = ParkGap.xs),
                         horizontalArrangement = Arrangement.spacedBy(ParkGap.s),
                     ) {
-                        val btnColors = ButtonDefaults.outlinedButtonColors(
+                        val btnColors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = fgColor.copy(alpha = 0.10f),
                             contentColor = fgColor,
                         )
-                        OutlinedButton(
+                        ParkSecondaryButton(
                             onClick = { contents = true },
                             enabled = work.chapters.isNotEmpty(),
                             modifier = Modifier.weight(1f),
-                            border = BorderStroke(0.dp, Color.Transparent),
                             colors = btnColors,
                         ) {
                             Text(prefs.tr("目录"))
                         }
-                        OutlinedButton(
+                        ParkSecondaryButton(
                             onClick = { typography = true },
                             modifier = Modifier.weight(1f),
-                            border = BorderStroke(0.dp, Color.Transparent),
                             colors = btnColors,
                         ) {
                             Text(prefs.tr("阅读设置"))
@@ -1120,11 +1117,10 @@ private fun NovelChapter(
                                                 )
                                                 if (pageIdx == pages.lastIndex && position < body.text.length) {
                                                     Spacer(Modifier.height(ParkGap.l))
-                                                    OutlinedButton(
+                                                    ParkSecondaryButton(
                                                         onClick = { jump(body.text.length, shown.length, moveViewport = false, flush = true) },
                                                         modifier = Modifier.align(Alignment.CenterHorizontally),
-                                                        border = BorderStroke(0.dp, Color.Transparent),
-                                                        colors = ButtonDefaults.outlinedButtonColors(
+                                                        colors = ButtonDefaults.filledTonalButtonColors(
                                                             containerColor = fgColor.copy(alpha = 0.10f),
                                                             contentColor = fgColor,
                                                         ),
@@ -1226,7 +1222,7 @@ private fun NovelChapter(
                     }
                 }
 
-                // Floating Selection Action Pill (Word Translation + Annotate + Copy!)
+                // 选文操作浮栏
                 selectedRange?.let { range ->
                     val snippet = remember(shown, range) {
                         val s = range.first.coerceIn(0, shown.length)
@@ -1239,7 +1235,7 @@ private fun NovelChapter(
                                 .align(Alignment.TopCenter)
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                                 .padding(top = if (controls) 64.dp else 12.dp),
-                            shape = CircleShape,
+                            shape = MaterialTheme.shapes.small,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface,
                             shadowElevation = 6.dp,
@@ -1446,7 +1442,7 @@ private fun NovelChapter(
                 }
             },
             confirmButton = {
-                Button(
+                ParkButton(
                     enabled = !writingNote,
                     onClick = {
                         writeNote(entry.copy(note = value, time = maxOf(System.currentTimeMillis(), entry.time + 1)), originalTime, false)
@@ -1540,7 +1536,7 @@ private fun NovelContentsSheet(
                 modifier = Modifier.weight(1f),
             )
             PageTranslationAction(prefs, pageTranslation, icon = true) { pageTranslation = it }
-            OutlinedButton(
+            ParkSecondaryButton(
                 onClick = { descending = !descending },
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             ) {

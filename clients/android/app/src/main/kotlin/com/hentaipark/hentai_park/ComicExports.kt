@@ -211,7 +211,7 @@ internal fun ComicExports(work: LibraryWork, prefs: ReaderPreferences, menuDone:
             Text(prefs.tr("每个文件最多页数"))
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 choices.forEach { pages ->
-                    ParkFilterChip(selected=limit==pages, onClick={limit=pages;editError=false}, label={
+                    ParkFilterChip(selected=limit==pages, multi=false, onClick={limit=pages;editError=false}, label={
                         Text(if(pages==0)prefs.tr("不限") else prefs.tr("{value0} 页",mapOf("value0" to pages.toString())))
                     })
                 }

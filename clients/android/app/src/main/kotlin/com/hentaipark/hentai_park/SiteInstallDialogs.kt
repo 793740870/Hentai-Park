@@ -284,7 +284,7 @@ internal fun SiteInstallFlow(
                 }
                 if (linked.isNotEmpty() && category == null && query.isBlank()) item {
                     Text(linked.joinToString(" · "), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Button(enabled = !busy, onClick = {
+                    ParkButton(enabled = !busy, onClick = {
                         work {
                             sourceCall(context) { service, request ->
                                 service.linkPluginRepository(entries.first().getString("repositoryUrl"), linked, request)
@@ -324,7 +324,7 @@ internal fun SiteInstallFlow(
         }, dismissButton = {
             TextButton(enabled = !busy, onClick = ::close) { Text(prefs.tr(if (changed) "完成" else "取消")) }
         }, confirmButton = {
-            Button(enabled = !busy && selected.isNotEmpty(), onClick = {
+            ParkButton(enabled = !busy && selected.isNotEmpty(), onClick = {
                 work { installSelection(entries) }
             }) { Text(prefs.tr("安装并检测")) }
         })
@@ -383,7 +383,7 @@ private fun RepositoryReviewDialog(prefs: ReaderPreferences, entries: List<JSONO
     }, dismissButton = {
         TextButton(onClick = ::cancel) { Text(prefs.tr("取消")) }
     }, confirmButton = {
-        Button(onClick = { review.confirmed.complete(true) }) { Text(prefs.tr("信任并安装")) }
+        ParkButton(onClick = { review.confirmed.complete(true) }) { Text(prefs.tr("信任并安装")) }
     })
 }
 

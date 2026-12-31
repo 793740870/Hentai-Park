@@ -286,7 +286,7 @@ internal fun PostVideoSequence(
                     Text(prefs.tr("包含已屏蔽的内容：{tags}", mapOf("tags" to blocked(initialItem).orEmpty())))
                 },
                 confirmButton = {
-                    Button(onClick = { accepted = true; checkInitial = false }) { Text(prefs.tr("继续")) }
+                    ParkButton(onClick = { accepted = true; checkInitial = false }) { Text(prefs.tr("继续")) }
                 },
                 dismissButton = {
                     TextButton(onClick = cancelBlocked) { Text(prefs.tr("取消")) }
@@ -422,7 +422,7 @@ private fun ShortVideoTailContent(
                         textAlign = TextAlign.Center,
                     )
                     Spacer(Modifier.height(ParkGap.l))
-                    Button(onClick = onLoadMore) { Text(prefs.tr("重试")) }
+                    ParkButton(onClick = onLoadMore) { Text(prefs.tr("重试")) }
                 }
                 loading -> {
                     CircularProgressIndicator(color = Color.White)
@@ -446,7 +446,7 @@ private fun ShortVideoTailContent(
                     }
                     if (onRefresh != null) {
                         Spacer(Modifier.height(ParkGap.l))
-                        Button(onClick = onRefresh) {
+                        ParkButton(onClick = onRefresh) {
                             Icon(painterResource(R.drawable.refresh_action), null, Modifier.size(18.dp))
                             Spacer(Modifier.width(ParkGap.s))
                             Text(prefs.tr("刷新"))
@@ -612,20 +612,8 @@ private fun ShortVideoTopBar(
 
 @Composable
 private fun ShortVideoSettingsSheet(prefs: ReaderPreferences, dismiss: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var saving by remember { mutableStateOf(false) }
-    fun save(block: suspend () -> Unit) {
-        if (saving) return
-        saving = true
-        scope.launch {
-            try {
-                block()
-            } finally {
-                saving = false
-            }
-        }
-    }
-    AdaptiveSheet(onDismiss = dismiss, prefs = prefs, darkTheme = true, maxHeightFraction = 0.6f) {
+    val writes = rememberPreferenceWrites()
+    AdaptiveSheet(onDismiss = { writes.leave(dismiss) }, prefs = prefs, darkTheme = true, maxHeightFraction = 0.6f) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -640,14 +628,13 @@ private fun ShortVideoSettingsSheet(prefs: ReaderPreferences, dismiss: () -> Uni
                 prefs.tr("预加载视频数"),
                 prefs.shortPreload,
                 (0..20).associateWith(Int::toString),
-                !saving,
-            ) { save { prefs.shortVideoCount(true, it) } }
+            ) { writes.save { prefs.shortVideoCount(true, it) } }
             SettingChoice(
                 prefs.tr("保留已看视频数"),
                 prefs.shortRetain,
                 (0..5).associateWith(Int::toString),
-                !saving,
-            ) { save { prefs.shortVideoCount(false, it) } }
+            ) { writes.save { prefs.shortVideoCount(false, it) } }
+            if (writes.failed) Text(prefs.tr("保存失败，请重试"), color = MaterialTheme.colorScheme.error)
         }
     }
 }
@@ -1477,7 +1464,7 @@ internal fun VerticalMovies(
                                 }
                             }
 
-                            // Always-visible bottom progress bar + 仅视频/带信息 pill
+                            // 常驻底部进度条和信息切换按钮
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
