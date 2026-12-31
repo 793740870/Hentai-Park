@@ -795,10 +795,23 @@ private enum AppleSettingsSection: String, Hashable, CaseIterable, Identifiable 
         switch self {
         case .appearance: return ["主题", "强调色", "界面语言", "首页兴趣", "屏幕刷新率", "每行预览数", "优先最新",
                                   "每行封面数", "相册列数", "收起同一作品的媒体"]
-        case .reading: return ["默认阅读模式", "字号", "朗读速度", "自动滚动速度", "预加载页数"]
+        case .reading:
+            let reading = [
+                "默认阅读模式", "预加载页数", "双页显示", "首页单独显示", "拆分宽页", "页间距", "翻页动画", "裁剪白边",
+                "点击翻页", "点击区域", "左右反转点击区域", "上下反转点击区域", "背景颜色", "显示页码", "保持屏幕常亮",
+                "调暗", "护眼（暖色）", "灰度", "反色", "重置滤镜", "字号", "阅读模式", "朗读速度", "自动滚动速度",
+                "显示阅读状态", "亮度遮罩", "字体", "粗体", "两端对齐", "字距", "行距", "段间距", "首行缩进", "阅读主题", "页边距"
+            ]
+            #if os(iOS)
+            return reading + ["屏幕方向", "亮度跟随系统", "亮度"]
+            #else
+            return reading
+            #endif
         case .playback: return ["音声", "后台播放", "直播弹幕", "弹幕显示区域"]
-        case .shortVideo: return ["短视频设置", "预加载视频数", "保留已看视频数"]
-        case .shelf: return ["下载并发设置", "收藏", "浏览历史", "站点图标", "未读数徽标", "已下载徽标",
+        case .shortVideo: return ["短视频设置", "预加载视频数", "保留已看视频数",
+            "提前加载后续视频，保留最近看过的视频及缓冲。仅在当前页面有效；设为 0 可关闭，数量越多占用的内存和流量越多。"]
+        case .shelf: return ["下载并发设置", "同时下载站点数", "每站同时下载作品数", "每个下载任务的并发页数",
+                            "仅在 Wi-Fi 下下载", "收藏", "浏览历史", "站点图标", "未读数徽标", "已下载徽标",
                             "导出 PDF", "每个文件最多页数", "读完后删除", "章节被标记为已读后删除它的下载（本地导入的作品除外）"]
         case .searchTranslation: return ["参与搜索的站点", "在线搜索联想", "开启后，输入中的关键词可能发送给多个站点。无痕模式下暂停。",
             "目标语言", "自动翻译搜索关键词", "按站点语言补充译词，无痕模式下暂停", "自动翻译可见内容", "官方标签翻译包", "翻译包管理",
@@ -811,6 +824,7 @@ private enum AppleSettingsSection: String, Hashable, CaseIterable, Identifiable 
         case .filter: return ["屏蔽词", "预设屏蔽", "普通规则", "扩大范围规则", "恢复默认标签"]
         case .storage: return ["存储空间", "主页数据缓存", "媒体缓存", "删除已读章节的下载", "清除某个站点的 Cookie"]
         case .backup: return ["备份与恢复", "创建备份", "从文件恢复", "自动备份", "保留份数", "本机备份", "备份密码",
+                             "备份内容", "书库", "应用设置", "站点列表与站点设置", "站点登录与确认状态", "密码加密",
                              "新自动备份使用本机密钥加密，仅可在本机恢复。"]
         case .about: return ["运行日志", "HentaiPark"]
         }
@@ -1536,7 +1550,8 @@ extension View {
         add("", "clock.arrow.circlepath", "浏览历史", "查看最近看过的作品并继续播放") { presentedHistory = .all }
         for section in AppleSettingsSection.allCases {
             if section == .storage {
-                add("数据", "slider.horizontal.3", "站点", "启用、排序、测速与添加站点") { destination = .manageSites }
+                add("数据", "slider.horizontal.3", "站点", "启用、排序、测速与添加站点",
+                    labels: ["站点管理", "检测可用性", "测速并自动排序", "添加站点"]) { destination = .manageSites }
             }
             if let subtitle = section.match(settingsQuery, access: access) {
                 items.append(ProfileItem(category: section.category, icon: section.symbol, title: section.title,

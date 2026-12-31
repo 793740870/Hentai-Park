@@ -2174,9 +2174,13 @@ public static partial class LibraryAndSettingsViews
             finally { followingScroll = false; }
         }
         scroll.ViewChanged += (_, args) => { if (!args.IsIntermediate) FollowSection(); };
-        search.TextChanged += (_, _) =>
+        var composing = false;
+        var appliedQuery = "";
+        void FilterSettings()
         {
             var query = search.Text.Trim();
+            if (query == appliedQuery) return;
+            appliedQuery = query;
             followingScroll = true;
             try
             {
@@ -2205,7 +2209,11 @@ public static partial class LibraryAndSettingsViews
                 scroll.ChangeView(null, 0, null, disableAnimation: true);
             }
             finally { followingScroll = false; }
-        };
+        }
+        // 组词时保留当前结果，候选词确认后再更新目录和滚动位置。
+        search.TextCompositionStarted += (_, _) => composing = true;
+        search.TextCompositionEnded += (_, _) => { composing = false; FilterSettings(); };
+        search.TextChanged += (_, _) => { if (!composing) FilterSettings(); };
         var split = new Grid();
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
