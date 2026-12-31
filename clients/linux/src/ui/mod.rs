@@ -27,7 +27,7 @@ use std::{
 };
 
 pub(crate) use collections::searchable;
-pub use reader::{offline_novel, offline_reader};
+pub use reader::{open_book, offline_reader};
 
 type UiResult<T> = Result<T, &'static str>;
 

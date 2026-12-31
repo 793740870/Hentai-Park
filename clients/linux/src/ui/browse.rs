@@ -2157,6 +2157,7 @@ fn render_detail(
         if chapters.is_empty() && (item["chapters"].is_null() || kind == "video") {
             chapters.push(json!({"id":item["singleChapterId"].as_str().filter(|s|!s.is_empty()).unwrap_or("_"),"title":item["title"]}));
         }
+        let directory = Rc::new(chapters.iter().map(|ch| (string(ch,"id"), string(ch,"title"))).collect::<Vec<_>>());
         if let Some(target_ch) = last
             .as_ref()
             .and_then(|lid| chapters.iter().find(|c| string(c, "id") == *lid))
@@ -2179,11 +2180,12 @@ fn render_detail(
                     chapter_id: target_id,
                 };
                 let (s, k, t, media) = (shell.clone(), key, target_title, kind.clone());
+                let siblings = directory.clone();
                 let cta = button(&cta_label, move || match media.as_str() {
                     "comic" => {
-                        reader::open_reader(&s.window, s.app.clone(), k.clone(), t.clone(), false)
+                        reader::open_book(&s.window, s.app.clone(), k.clone(), t.clone(), false, false, siblings.clone())
                     }
-                    "novel" => reader::novel(&s.window, s.app.clone(), k.clone(), t.clone(), false),
+                    "novel" => reader::open_book(&s.window, s.app.clone(), k.clone(), t.clone(), false, true, siblings.clone()),
                     "video" => {
                         crate::media::open_video(&s.window, s.app.clone(), k.clone(), t.clone())
                     }
@@ -2230,11 +2232,12 @@ fn render_detail(
                 title.clone()
             };
             let (s, k, t, media) = (shell.clone(), key.clone(), title.clone(), kind.clone());
+                let siblings = directory.clone();
             let start = button(&caption, move || match media.as_str() {
                 "comic" => {
-                    reader::open_reader(&s.window, s.app.clone(), k.clone(), t.clone(), false)
+                    reader::open_book(&s.window, s.app.clone(), k.clone(), t.clone(), false, false, siblings.clone())
                 }
-                "novel" => reader::novel(&s.window, s.app.clone(), k.clone(), t.clone(), false),
+                "novel" => reader::open_book(&s.window, s.app.clone(), k.clone(), t.clone(), false, true, siblings.clone()),
                 "video" => crate::media::open_video(&s.window, s.app.clone(), k.clone(), t.clone()),
                 _ => {}
             });

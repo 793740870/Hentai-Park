@@ -360,6 +360,7 @@ fn chapter_action(
     key: ChapterKey,
     title: String,
     resume: bool,
+    directory: Rc<Vec<(String,String)>>,
 ) -> gtk::Box {
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let caption = format!("{} · {title}", app.tr(if resume { "继续阅读" } else { "打开" }));
@@ -392,8 +393,7 @@ fn chapter_action(
         match media.as_str() {
             "bundle" => crate::media::voice::open_bundle(&w, app.clone(), key.clone(), title.clone()),
             "video" => player::open_offline(&w, app.clone(), key.clone(), title.clone()),
-            "novel" => crate::ui::offline_novel(&w, app.clone(), key.clone(), title.clone()),
-            _ => crate::ui::offline_reader(&w, app.clone(), key.clone(), title.clone()),
+            _ => crate::ui::open_book(&w, app.clone(), key.clone(), title.clone(), true, media == "novel", directory.clone()),
         }
     });
     actions
@@ -409,6 +409,7 @@ fn chapter_list(
     chapters: Vec<OfflineChapter>,
     history: Option<&str>,
 ) {
+    let directory = Rc::new(chapters.iter().map(|c| (c.id.clone(), c.title.clone())).collect::<Vec<_>>());
     const BATCH: usize = 30;
     let resume = history.filter(|_| !app.incognito() && matches!(media.as_str(), "comic" | "novel"))
         .and_then(|id| chapters.iter().position(|c| c.id == id));
@@ -418,7 +419,7 @@ fn chapter_list(
     };
     if let Some(i) = resume {
         let current = &chapters[i];
-        group.append(&chapter_action(window, app, &media, key(current), current.title.clone(), true));
+        group.append(&chapter_action(window, app, &media, key(current), current.title.clone(), true, directory.clone()));
         if count == 1 { return; }
     }
     // Keep quick resume outside the list. Large libraries allocate rows only for expanded works.
@@ -458,7 +459,7 @@ fn chapter_list(
         let mut focus = more.has_focus() && !first;
         for index in matches.by_ref().take(BATCH) {
             let chapter = &chapters[index];
-            let row = chapter_action(&window, &owner, &media, key(chapter), chapter.title.clone(), false);
+            let row = chapter_action(&window, &owner, &media, key(chapter), chapter.title.clone(), false, directory.clone());
             list.append(&row);
             if focus {
                 if let Some(open) = row.first_child() { open.grab_focus(); }
