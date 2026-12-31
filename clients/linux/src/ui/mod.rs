@@ -277,6 +277,53 @@ impl Scope {
             .as_ref()
             .is_some_and(|r| Arc::ptr_eq(r, request))
     }
+    // Keep focus while a preference is written. Rapid changes to the same control
+    // need only the latest value, and a rollback must not start another write.
+    fn choice<T: Copy + Eq + Send + 'static>(
+        &self,
+        initial: T,
+        write: impl Fn(T, Arc<Request>) -> UiResult<()> + Send + Sync + 'static,
+        settled: impl Fn(T, UiResult<()>) + 'static,
+    ) -> impl Fn(T) + 'static {
+        let scope = self.clone();
+        let saved = Rc::new(Cell::new(initial));
+        let pending = Rc::new(Cell::new(None));
+        let (write, settled) = (Arc::new(write), Rc::new(settled));
+        move |value| {
+            if pending.get().is_none() && value == saved.get() {
+                return;
+            }
+            if pending.replace(Some(value)).is_some() {
+                return;
+            }
+            let (scope, saved, pending) = (scope.clone(), saved.clone(), pending.clone());
+            let (write, settled) = (write.clone(), settled.clone());
+            let token = scope.token();
+            glib::spawn_future_local(async move {
+                while let Some(next) = pending.get() {
+                    if next == saved.get() {
+                        pending.set(None);
+                        return;
+                    }
+                    let (store, request) = (write.clone(), token.clone());
+                    let result = gio::spawn_blocking(move || store(next, request))
+                        .await
+                        .unwrap_or(Err("保存失败，请重试"));
+                    if !scope.current(&token) {
+                        pending.set(None);
+                        return;
+                    }
+                    if result.is_ok() {
+                        saved.set(next);
+                    }
+                    if pending.get() == Some(next) || pending.get() == Some(saved.get()) {
+                        settled(saved.get(), result);
+                        pending.set(None);
+                    }
+                }
+            });
+        }
+    }
     fn run<T: Send + 'static>(
         &self,
         worker: impl FnOnce(Arc<Request>) -> UiResult<T> + Send + 'static,

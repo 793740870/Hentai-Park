@@ -247,6 +247,51 @@ fn guard_edits(
     saved
 }
 
+// Only inspect the static captions of settings rows. In particular, don't
+// descend into expandable site lists, history, diagnostics or editable fields.
+fn setting_caption(widget: &gtk::Widget) -> String {
+    if let Some(field) = widget.downcast_ref::<gtk::CheckButton>() {
+        return format!("{} {}", field.label().unwrap_or_default(), field.tooltip_text().unwrap_or_default());
+    }
+    if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+        return button.label().unwrap_or_default().into();
+    }
+    if let Some(panel) = widget.downcast_ref::<gtk::Expander>() {
+        return format!("{} {}", panel.label().unwrap_or_default(), panel.tooltip_text().unwrap_or_default());
+    }
+    if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+        return label.text().into();
+    }
+    if widget.is::<gtk::Box>() {
+        return std::iter::successors(widget.first_child(), |child| child.next_sibling())
+            .map(|child| setting_caption(&child)).collect::<Vec<_>>().join("\n");
+    }
+    String::new()
+}
+
+struct SearchRow {
+    caption: String,
+    widgets: Vec<gtk::Widget>,
+}
+
+fn settings_rows(card: &gtk::Box) -> Vec<SearchRow> {
+    let mut rows: Vec<SearchRow> = Vec::new();
+    for widget in std::iter::successors(card.first_child(), |child| child.next_sibling()).skip(1) {
+        let caption = setting_caption(&widget).to_lowercase();
+        // Standalone notes and validation feedback belong to the preceding editor.
+        if widget.is::<gtk::Label>() {
+            if let Some(row) = rows.last_mut() {
+                row.caption.push('\n');
+                row.caption.push_str(&caption);
+                row.widgets.push(widget);
+                continue;
+            }
+        }
+        rows.push(SearchRow { caption, widgets: vec![widget] });
+    }
+    rows
+}
+
 pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     let win = gtk::Window::builder()
         .transient_for(parent)
@@ -275,6 +320,13 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     win.set_titlebar(Some(&header));
 
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let lookup = gtk::SearchEntry::new();
+    lookup.set_placeholder_text(Some(&app.tr("搜索设置")));
+    lookup.update_property(&[gtk::accessible::Property::Label(&app.tr("搜索设置"))]);
+    lookup.set_margin_top(12);
+    lookup.set_margin_start(16);
+    lookup.set_margin_end(16);
+    outer.append(&lookup);
     let split = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     split.set_vexpand(true);
 
@@ -291,8 +343,8 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     split.append(&divider);
 
     // Keep the whole width for the current pane in a narrow window.
-    let sections = gtk::StringList::new(&[]);
-    let picker = gtk::DropDown::builder().model(&sections).build();
+    let menu_titles = gtk::StringList::new(&[]);
+    let picker = gtk::DropDown::builder().model(&menu_titles).build();
     picker.set_margin_start(16);
     picker.set_margin_end(16);
     picker.set_margin_top(12);
@@ -337,7 +389,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     win.set_child(Some(&outer));
 
     let nav_buttons: Rc<std::cell::RefCell<Vec<gtk::Button>>> = Rc::default();
-    let group = |key: &str| {
+    let mut cards = Vec::new();
+    let menu_indices = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let mut group = |key: &str| {
         let title = app.tr(key);
         let page_body = gtk::Box::new(gtk::Orientation::Vertical, 14);
         page_body.set_margin_start(22);
@@ -360,7 +414,10 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
         jump.add_css_class("flat");
         jump.add_css_class("park-sidebar-row");
         let index = nav_buttons.borrow().len() as u32;
-        sections.append(&title);
+        menu_titles.append(&title);
+        cards.push((title, card.clone()));
+        menu_indices.borrow_mut().push(index);
+        let indices = menu_indices.clone();
         let menu = picker.downgrade();
         let is_first = index == 0;
         if is_first {
@@ -379,8 +436,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
             }
             clicked.add_css_class("park-sidebar-active");
             if let Some(menu) = menu.upgrade() {
-                if menu.selected() != index {
-                    menu.set_selected(index);
+                let pos = indices.borrow().iter().position(|&i| i == index);
+                if let Some(pos) = pos {
+                    if menu.selected() != pos as u32 { menu.set_selected(pos as u32); }
                 }
             }
             if let (Some(page), Some(stack)) = (target_page.upgrade(), target_stack.upgrade()) {
@@ -394,8 +452,13 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
     // Close on Escape
     let keys = gtk::EventControllerKey::new();
     let weak_esc = win.downgrade();
+    let search_esc = lookup.downgrade();
     keys.connect_key_pressed(move |_, key, _, _| {
         if key == gtk::gdk::Key::Escape {
+            if let Some(input) = search_esc.upgrade().filter(|entry| !entry.text().is_empty()) {
+                input.set_text("");
+                return glib::Propagation::Stop;
+            }
             if let Some(w) = weak_esc.upgrade() {
                 w.close();
                 return glib::Propagation::Stop;
@@ -814,7 +877,9 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
         let old_lang = current_lang;
         let automatic = automatic.clone();
         let pages = nav_buttons.clone();
+        let lookup = lookup.downgrade();
         let reveal = Rc::new(move |field: &gtk::Widget| {
+            if let Some(input) = lookup.upgrade() { input.set_text(""); }
             if let Some(page) = field.ancestor(gtk::ScrolledWindow::static_type()) {
                 let mut widget = page;
                 while let Some(parent) = widget.parent() {
@@ -1290,15 +1355,60 @@ pub fn open(parent: &gtk::ApplicationWindow, app: Rc<App>) {
         });
     }
 
+    let empty = gtk::Label::new(Some(&app.tr("没有结果")));
+    empty.set_visible(false);
+    empty.set_margin_top(16);
+    pane.prepend(&empty);
+    let indexed: Vec<_> = cards.into_iter()
+        .map(|(title, card)| (title, settings_rows(&card))).collect();
     picker.set_selected(0);
-    picker.connect_selected_notify(move |menu| {
-        if let Some(jump) = nav_buttons.borrow().get(menu.selected() as usize) {
-            if !jump.has_css_class("park-sidebar-active") {
-                jump.emit_clicked();
-            }
+    let indices = menu_indices.clone();
+    let buttons = nav_buttons.clone();
+    let changed = picker.connect_selected_notify(move |menu| {
+        let index = indices.borrow().get(menu.selected() as usize).copied();
+        if let Some(index) = index {
+            let jump = &buttons.borrow()[index as usize];
+            if !jump.has_css_class("park-sidebar-active") { jump.emit_clicked(); }
         }
     });
+    lookup.connect_changed(move |entry| {
+        let term = entry.text().trim().to_lowercase();
+        let buttons = nav_buttons.borrow();
+        let mut titles = Vec::new();
+        let mut indices = Vec::new();
+        for (index, (title, rows)) in indexed.iter().enumerate() {
+            let all = title.to_lowercase().contains(&term);
+            let mut any = all;
+            for row in rows {
+                let show = all || row.caption.contains(&term);
+                any |= show;
+                for widget in &row.widgets {
+                    // Notes may have their own visibility condition (e.g. a validation error).
+                    if widget.is::<gtk::Label>() { widget.set_child_visible(show); }
+                    else { widget.set_visible(show); }
+                }
+            }
+            buttons[index].set_visible(any);
+            if any {
+                titles.push(title.as_str());
+                indices.push(index as u32);
+            }
+        }
+        let selected = indices.iter().position(|&i| buttons[i as usize].has_css_class("park-sidebar-active"))
+            .unwrap_or(0);
+        let target = indices.get(selected).copied();
+        empty.set_visible(target.is_none());
+        stack.set_visible(target.is_some());
+        picker.set_sensitive(target.is_some());
+        picker.block_signal(&changed);
+        menu_titles.splice(0, menu_titles.n_items(), &titles);
+        *menu_indices.borrow_mut() = indices;
+        picker.set_selected(selected as u32);
+        picker.unblock_signal(&changed);
+        if let Some(index) = target { buttons[index as usize].emit_clicked(); }
+    });
     win.present();
+    lookup.grab_focus();
 }
 
 // Keep changes in the settings draft until Save. Only remove matching records,
@@ -1396,6 +1506,9 @@ fn search_choices(body: &gtk::Box, app: &Rc<App>) -> SiteToggles {
 
 fn storage(body: &gtk::Box, win: &gtk::Window, app: &Rc<App>) {
     let panel = gtk::Expander::new(Some(&app.tr("存储空间")));
+    let categories = ["书库数据库", "自动备份", "主页数据缓存", "媒体缓存", "下载"]
+        .map(|key| app.tr(key));
+    panel.set_tooltip_text(Some(&categories.join(" · ")));
     let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
     panel.set_child(Some(&content));
     body.append(&panel);
@@ -1417,16 +1530,21 @@ fn storage(body: &gtk::Box, win: &gtk::Window, app: &Rc<App>) {
     });
     let state = app.clone();
     let group = content.downgrade();
+    let refreshing = Rc::new(std::cell::Cell::new(false));
+    let pending = refreshing.clone();
     refresh.connect_clicked(move |_| {
         let Some(group) = group.upgrade() else {
             return;
         };
-        if !group.is_sensitive() {
+        if !group.is_sensitive() || refreshing.replace(true) {
             return;
         }
-        group.set_sensitive(false);
-        let (app, info) = (state.clone(), info.clone());
-        info.set_label(&app.tr("加载中…"));
+        let (app, info, refreshing) = (state.clone(), info.clone(), refreshing.clone());
+        let initial = info.text().is_empty();
+        if initial {
+            group.set_sensitive(false);
+            info.set_label(&app.tr("加载中…"));
+        }
         glib::spawn_future_local(async move {
             let (store, cache, backups) = (
                 app.store.clone(),
@@ -1440,7 +1558,10 @@ fn storage(body: &gtk::Box, win: &gtk::Window, app: &Rc<App>) {
                 )
             })
             .await;
-            group.set_sensitive(true);
+            refreshing.set(false);
+            if initial {
+                group.set_sensitive(true);
+            }
             let Ok(Ok(record)) = usage else {
                 info.set_label(&app.tr("加载失败"));
                 return;
@@ -1466,6 +1587,7 @@ fn storage(body: &gtk::Box, win: &gtk::Window, app: &Rc<App>) {
     for (name, home) in [("主页数据缓存", true), ("媒体缓存", false)] {
         let caption = format!("{} · {}", app.tr("清除"), app.tr(name));
         let btn = gtk::Button::with_label(&caption);
+        let pending = pending.clone();
         let (parent, app, msg, group, reload) = (
             win.downgrade(),
             app.clone(),
@@ -1479,6 +1601,9 @@ fn storage(body: &gtk::Box, win: &gtk::Window, app: &Rc<App>) {
             else {
                 return;
             };
+            if pending.get() {
+                return;
+            }
             let (app, msg, caption) = (app.clone(), msg.clone(), caption.clone());
             glib::spawn_future_local(async move {
                 let confirm = gtk::AlertDialog::builder()

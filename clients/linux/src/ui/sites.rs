@@ -208,6 +208,47 @@ fn site_filters(
     picker.connect_selected_notify(move |_| apply());
 }
 
+// The filter and row callbacks keep stable indices into the original registry.
+struct ManagedSites {
+    entries: Vec<Value>,
+    lines: Vec<(gtk::Box, Vec<gtk::Button>)>,
+    visible: Vec<usize>,
+    moving: bool,
+}
+
+impl ManagedSites {
+    fn update_moves(&mut self) {
+        self.visible
+            .sort_by_key(|&i| self.entries[i]["order"].as_i64().unwrap_or(i64::MAX));
+        for (pos, &i) in self.visible.iter().enumerate() {
+            let moves = &self.lines[i].1;
+            moves[0].set_sensitive(pos > 0);
+            moves[1].set_sensitive(pos + 1 < self.visible.len());
+        }
+    }
+
+    fn order(&self) -> Vec<usize> {
+        let mut order: Vec<_> = (0..self.entries.len()).collect();
+        order.sort_by_key(|&i| self.entries[i]["order"].as_i64().unwrap_or(i64::MAX));
+        order
+    }
+
+    fn moved(&mut self, list: &gtk::Box, index: usize, anchor: usize, up: bool) {
+        // Hidden rows keep their relative order when moving across a filtered gap.
+        let mut order = self.order();
+        order.retain(|&i| i != index);
+        let Some(pos) = order.iter().position(|&i| i == anchor) else { return };
+        let dest = pos + usize::from(!up);
+        order.insert(dest, index);
+        let prev = dest.checked_sub(1).map(|i| &self.lines[order[i]].0);
+        list.reorder_child_after(&self.lines[index].0, prev);
+        for (pos, i) in order.into_iter().enumerate() {
+            self.entries[i]["order"] = pos.into();
+        }
+        self.update_moves();
+    }
+}
+
 pub(super) fn manage(shell: Rc<Shell>) {
     let page = shell.page(&shell.tr("站点管理"), true);
     loading(&page.body, &shell.app);
@@ -280,21 +321,26 @@ pub(super) fn manage(shell: Rc<Shell>) {
             actions.append(&button(&shell.tr("添加站点"), move || {
                 maintenance::add(s.clone())
             }));
-            let plugins = Rc::new(plugins);
-            let visible = Rc::new(RefCell::new(Vec::<usize>::new()));
-            let (s, items, found, labels) = (
-                shell.clone(),
-                plugins.clone(),
-                visible.clone(),
-                descriptions.clone(),
-            );
+            let sites = Rc::new(RefCell::new(ManagedSites {
+                entries: plugins,
+                lines: Vec::new(),
+                visible: Vec::new(),
+                moving: false,
+            }));
+            let (s, items, labels) = (shell.clone(), sites.clone(), descriptions.clone());
             let batch = button(&shell.tr("批量操作"), move || {
-                let entries: Vec<_> = found
-                    .borrow()
+                let items = items.borrow();
+                let entries: Vec<_> = items
+                    .visible
                     .iter()
-                    .map(|&i| (items[i].clone(), string(&labels[i], "name")))
+                    .map(|&i| (items.entries[i].clone(), string(&labels[i], "name")))
                     .collect();
-                maintenance::batch(s.clone(), &entries, &items)
+                let all: Vec<_> = items
+                    .order()
+                    .iter()
+                    .map(|&i| items.entries[i].clone())
+                    .collect();
+                maintenance::batch(s.clone(), &entries, &all)
             });
             actions.append(&batch);
             page.body.append(&actions);
@@ -309,19 +355,29 @@ pub(super) fn manage(shell: Rc<Shell>) {
             }));
             actions.append(&more_menu(&bar, &shell.tr("更多")));
             let list = column(6);
-            let mut lines = Vec::new();
-            for (index, plugin) in plugins.iter().enumerate() {
-                let key = string(plugin, "key");
-                let title = string(&descriptions[index], "name");
+            for (index, description) in descriptions.iter().enumerate() {
+                let plugin = sites.borrow().entries[index].clone();
+                let key = string(&plugin, "key");
+                let title = string(description, "name");
                 let line = row(8);
                 line.add_css_class("park-site-row");
-                let (s, entry, name) = (shell.clone(), plugin.clone(), title.clone());
+                let (s, items, name) = (shell.clone(), Rc::downgrade(&sites), title.clone());
                 let caption = button(if title.is_empty() { &key } else { &title }, move || {
-                    maintenance::installed(s.clone(), entry.clone(), &name)
+                    if let Some(items) = items.upgrade() {
+                        maintenance::installed(
+                            s.clone(),
+                            items.borrow().entries[index].clone(),
+                            &name,
+                        )
+                    }
                 });
-                caption.set_tooltip_text(Some(&format!("{} · {}", key, string(plugin, "version"))));
+                caption.set_tooltip_text(Some(&format!(
+                    "{} · {}",
+                    key,
+                    string(&plugin, "version")
+                )));
                 caption.add_css_class("flat");
-                let version = string(plugin, "version");
+                let version = string(&plugin, "version");
                 let text = column(2);
                 let heading = label(if title.is_empty() { &key } else { &title });
                 heading.add_css_class("heading");
@@ -334,25 +390,31 @@ pub(super) fn manage(shell: Rc<Shell>) {
                 line.append(&caption);
                 let mut moves = Vec::new();
                 for up in [true, false] {
-                    let (items, found) = (plugins.clone(), visible.clone());
-                    let (s, p, k) = (shell.clone(), page.clone(), key.clone());
-                    let action =
-                        button(&shell.tr(if up { "上移" } else { "下移" }), move || {
-                            let service = s.app.service.clone();
-                            let found = found.borrow();
-                            let Some(pos) = found.iter().position(|&i| i == index) else {
-                                return;
-                            };
-                            let Some(&adjacent) =
-                                found.get(if up { pos.wrapping_sub(1) } else { pos + 1 })
-                            else {
-                                return;
-                            };
-                            let (k, anchor) = (k.clone(), string(&items[adjacent], "key"));
-                            act(s.clone(), p.clone(), move |r| {
-                                service.move_plugin(k, anchor, !up, r)
-                            });
-                        });
+                    let (items, parent) = (Rc::downgrade(&sites), list.downgrade());
+                    let (s, scope, k) = (shell.clone(), page.scope.clone(), key.clone());
+                    let action = button(&shell.tr(if up { "上移" } else { "下移" }), move || {
+                        let (Some(items), Some(list)) = (items.upgrade(), parent.upgrade()) else { return };
+                        let mut data = items.borrow_mut();
+                        if data.moving { return; }
+                        let Some(pos) = data.visible.iter().position(|&i| i == index) else { return };
+                        let next = if up { pos.wrapping_sub(1) } else { pos + 1 };
+                        let Some(&adjacent) = data.visible.get(next) else { return };
+                        let anchor = string(&data.entries[adjacent], "key");
+                        data.moving = true;
+                        drop(data);
+                        let (s, service, k) = (s.clone(), s.app.service.clone(), k.clone());
+                        scope.run(
+                            move |r| service.move_plugin(k, anchor, !up, r).map_err(source_error),
+                            move |result| {
+                                let mut data = items.borrow_mut();
+                                data.moving = false;
+                                match result {
+                                    Ok(()) => data.moved(&list, index, adjacent, up),
+                                    Err(e) => s.toast(&s.tr(e)),
+                                }
+                            },
+                        );
+                    });
                     action.set_tooltip_text(Some(&shell.tr(if up { "上移" } else { "下移" })));
                     action.set_icon_name(if up {
                         "go-up-symbolic"
@@ -370,26 +432,37 @@ pub(super) fn manage(shell: Rc<Shell>) {
                 toggle.set_tooltip_text(Some(&hint));
                 toggle.update_property(&[gtk::accessible::Property::Label(&hint)]);
                 toggle.set_active(enabled);
-                let (s, p) = (shell.clone(), page.clone());
-                toggle.connect_active_notify(move |t| {
-                    let (service, key, v) = (s.app.service.clone(), key.clone(), t.is_active());
-                    act(s.clone(), p.clone(), move |r| {
-                        service.set_plugin_enabled(key, v, r)
-                    });
-                });
+                let (s, service) = (shell.clone(), shell.app.service.clone());
+                let (items, button) = (Rc::downgrade(&sites), toggle.downgrade());
+                let save = page.scope.choice(
+                    enabled,
+                    move |on, r| service.set_plugin_enabled(key.clone(), on, r).map_err(source_error),
+                    move |saved, result| {
+                        if let Some(items) = items.upgrade() {
+                            items.borrow_mut().entries[index]["enabled"] = saved.into();
+                        }
+                        if let Err(e) = result {
+                            if let Some(b) = button.upgrade() {
+                                b.set_active(saved);
+                            }
+                            s.toast(&s.tr(e));
+                        }
+                    },
+                );
+                toggle.connect_active_notify(move |t| save(t.is_active()));
                 line.append(&toggle);
                 list.append(&line);
-                lines.push((line, moves));
+                sites.borrow_mut().lines.push((line, moves));
             }
             site_filters(&page, &shell, &page.body, &descriptions, move |found, _| {
                 batch.set_sensitive(!found.is_empty());
                 let indices: HashSet<_> = found.iter().copied().collect();
-                for (i, (line, moves)) in lines.iter().enumerate() {
+                let mut data = sites.borrow_mut();
+                for (i, (line, _)) in data.lines.iter().enumerate() {
                     line.set_visible(indices.contains(&i));
-                    moves[0].set_sensitive(found.first() != Some(&i));
-                    moves[1].set_sensitive(found.last() != Some(&i));
                 }
-                *visible.borrow_mut() = found;
+                data.visible = found;
+                data.update_moves();
             });
             page.body.append(&list);
         },

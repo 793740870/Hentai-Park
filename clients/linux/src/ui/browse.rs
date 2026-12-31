@@ -1897,7 +1897,10 @@ fn render_detail(
                 });
                 management.append(&toggle);
             }
-            actions.append(&more_menu(&management, &shell.tr("更多")));
+            let more_label = shell.tr("更多");
+            let more = more_menu(&management, &more_label);
+            more.set_label(&more_label);
+            actions.append(&more);
         }
     }
     if m["capabilities"]["comments"] == true && item["commentsAvailable"] != false {
@@ -2712,36 +2715,34 @@ fn thumbnails(shell: Rc<Shell>, page: Page, manifest: Rc<Value>, work: Rc<Value>
             controls.append(&label(&text));
             controls.append(&picker);
             page.body.append(&controls);
-            let (tiles, owner) = (grid.clone(), Rc::downgrade(&shell));
+            let root = shell.app.data.join("park");
+            let (owner, selector) = (Rc::downgrade(&shell), picker.downgrade());
+            let save = Scope::default().choice(
+                columns,
+                move |count, _| {
+                    park_storage::backup::set_preferences(
+                        &root,
+                        [("previewColumns".into(), json!(count))].into_iter(),
+                    )
+                    .map_err(|_| "保存失败，请重试")
+                },
+                move |count, result| {
+                    let Some(s) = owner.upgrade() else { return };
+                    s.app.set_pref_in_memory("previewColumns", json!(count));
+                    if let Err(e) = result {
+                        if let Some(picker) = selector.upgrade() {
+                            picker.set_selected(count - 2);
+                        }
+                        s.toast(&s.tr(e));
+                    }
+                },
+            );
+            let tiles = grid.clone();
             picker.connect_selected_notify(move |picker| {
-                let Some(owner) = owner.upgrade() else {
-                    return;
-                };
                 let count = picker.selected() + 2;
                 tiles.set_min_children_per_line(count);
                 tiles.set_max_children_per_line(count);
-                let root = owner.app.data.join("park");
-                let (s, selector) = (owner.clone(), picker.downgrade());
-                picker.set_sensitive(false);
-                Scope::default().run(
-                    move |_| {
-                        park_storage::backup::set_preferences(
-                            &root,
-                            [("previewColumns".into(), json!(count))].into_iter(),
-                        )
-                        .map_err(|_| "保存失败，请重试")
-                    },
-                    move |result| {
-                        if let Some(picker) = selector.upgrade() {
-                            picker.set_sensitive(true);
-                        }
-                        if result.is_ok() {
-                            s.app.set_pref_in_memory("previewColumns", json!(count));
-                        } else {
-                            s.toast(&s.tr("保存失败，请重试"));
-                        }
-                    },
-                );
+                save(count);
             });
             let requests = Covers::default();
             for item in items {
