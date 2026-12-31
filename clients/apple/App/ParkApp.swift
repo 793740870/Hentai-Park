@@ -494,6 +494,7 @@ private struct LibraryWindowActions {
     // A sheet and its presenting window can both contribute focused values.
     // Only the visible surface may handle commands.
     static func resolve(window: Self?, page: LibraryPageActions?) -> Self? {
+        guard page?.obscured != true else { return nil }
         guard let window else {
             guard let page, page.searchPanel else { return nil }
             return Self(navigate: nil, search: page.search, refresh: nil, goBack: page.goBack,
@@ -513,6 +514,7 @@ private struct LibraryWindowActions {
 
 private struct LibraryPageActions {
     let searchPanel: Bool
+    let obscured: Bool
     let search: (() -> Void)?
     let goBack: () -> Void
 }
@@ -533,8 +535,9 @@ private struct LibraryPageCommands: ViewModifier {
     let back: () -> Void
 
     func body(content: Content) -> some View {
-        content.focusedSceneValue(\.libraryPageActions, obscured ? nil :
-            LibraryPageActions(searchPanel: inPanel, search: search, goBack: back))
+        // macOS 12 requires a nonoptional scene value. Resolve visibility before routing commands.
+        content.focusedSceneValue(\.libraryPageActions,
+            LibraryPageActions(searchPanel: inPanel, obscured: obscured, search: search, goBack: back))
     }
 }
 
@@ -1195,7 +1198,7 @@ extension View {
             await session.close()
         }
         #if os(macOS)
-        .focusedSceneValue(\.libraryActions, obscured ? nil : windowActions)
+        .focusedSceneValue(\.libraryActions, windowActions)
         #endif
     }
 
