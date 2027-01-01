@@ -84,7 +84,7 @@ public sealed class HttpProxy : Park.Native.Bindings.SystemProxyResolver
         catch (Exception) { return null; }
     }
 
-    internal static async Task<Stream> TunnelAsync(Uri address, IPEndPoint target, CancellationToken ct)
+    internal static async Task<Stream> TunnelAsync(Uri address, string target, CancellationToken ct)
     {
         var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
         Stream? stream = null;

@@ -28,7 +28,14 @@ internal static class SiteConnection
         try
         {
             addresses = await PublicAddressValidator.ResolveValidatedAddressesAsync(
-                host, https && proxy == null, ct).ConfigureAwait(false);
+                host, https, ct).ConfigureAwait(false);
+            if (proxy != null)
+            {
+                // With TUN and a system proxy both on, DNS only returns Fake-IPs. The proxy must get the checked name instead.
+                var real = Array.FindAll(addresses, ip => PublicAddressValidator.IsAllowedRemoteAddress(ip));
+                if (real.Length == 0) return await HttpProxy.TunnelAsync(proxy, $"{host}:{port}", ct).ConfigureAwait(false);
+                addresses = real;
+            }
         }
         catch (SourceError ex) when (fallback && https && port == 443 &&
             ex.Diagnostics.GetValueOrDefault("reason") == "DNS" && PublicAddressValidator.IsRemoteDomain(host))
@@ -56,13 +63,13 @@ internal static class SiteConnection
             }
         }
 
-        // CONNECT carries only the validated IP. The outer handler negotiates
+        // CONNECT carries only the validated IP here. The outer handler negotiates
         // origin TLS using the original URI, independently of the proxy TLS.
         for (var i = 0; i < addresses.Length; i++)
         {
             try
             {
-                return await HttpProxy.TunnelAsync(proxy, new IPEndPoint(addresses[i], port), ct).ConfigureAwait(false);
+                return await HttpProxy.TunnelAsync(proxy, new IPEndPoint(addresses[i], port).ToString(), ct).ConfigureAwait(false);
             }
             catch (IOException) when (i + 1 < addresses.Length && !ct.IsCancellationRequested) { }
         }
