@@ -281,35 +281,39 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
                         IconButton(enabled=active==null && !deleting,onClick={menu=true}) {
                             Icon(painterResource(R.drawable.more_action), prefs.tr("更多") + " · " + file.name)
                         }
-                        DropdownMenu(expanded=menu,onDismissRequest={menu=false}) {
-                            DropdownMenuItem(text={Text(prefs.tr("复制"))},onClick={
-                                menu=false
+                        ParkDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            ParkMenuItem(prefs.tr("复制"), R.drawable.copy_action) {
+                                menu = false
                                 context.getSystemService(ClipboardManager::class.java)
                                     .setPrimaryClip(ClipData.newPlainText("", file.name))
-                            })
-                            DropdownMenuItem(text={Text(prefs.tr("保存"))},onClick={
-                                menu=false
+                                android.widget.Toast.makeText(context, prefs.tr("已复制"), android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            ParkMenuItem(prefs.tr("保存"), R.drawable.save_action) {
+                                menu = false
                                 scope.launch {
                                     try {
-                                        val uri=withContext(Dispatchers.IO) { ExportFileProvider.grant(context,file) }
-                                        saver(uri,file.name,"application/octet-stream")
-                                    } catch(e:CancellationException) { throw e }
-                                    catch (_:Exception) { error="操作失败，请重试" }
+                                        val uri = withContext(Dispatchers.IO) { ExportFileProvider.grant(context, file) }
+                                        saver(uri, file.name, "application/octet-stream")
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (_: Exception) { error = "操作失败，请重试" }
                                 }
-                            })
-                            DropdownMenuItem(text={Text(prefs.tr("分享"))},onClick={
-                                menu=false
+                            }
+                            ParkMenuItem(prefs.tr("分享"), R.drawable.share_action) {
+                                menu = false
                                 scope.launch {
                                     try {
-                                        val uri=withContext(Dispatchers.IO) { ExportFileProvider.grant(context,file) }
-                                        val send=Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri)
+                                        val uri = withContext(Dispatchers.IO) { ExportFileProvider.grant(context, file) }
+                                        val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, uri)
                                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                        context.startActivity(Intent.createChooser(send,prefs.tr("分享")))
-                                    } catch(e:CancellationException) { throw e }
-                                    catch (_:Exception) { error="操作失败，请重试" }
+                                        context.startActivity(Intent.createChooser(send, prefs.tr("分享")))
+                                    } catch (e: CancellationException) { throw e }
+                                    catch (_: Exception) { error = "操作失败，请重试" }
                                 }
-                            })
-                            DropdownMenuItem(text={Text(prefs.tr("删除"))},onClick={menu=false;deleteFile=file.name})
+                            }
+                            ParkMenuSection(showDivider = true)
+                            ParkMenuItem(prefs.tr("删除"), R.drawable.delete_action, destructive = true) {
+                                menu = false; deleteFile = file.name
+                            }
                         }
                     }
                 })

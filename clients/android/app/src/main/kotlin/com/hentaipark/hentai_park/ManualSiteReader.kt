@@ -22,7 +22,7 @@ import java.io.ByteArrayInputStream
 import java.net.URI
 import kotlin.coroutines.resume
 
-internal class ManualSiteReader {
+internal class ManualSiteReader(private val retainHomeConfirmation: Boolean = false) {
     internal enum class Decision { DISMISS, REVIEWED, READ_AGAIN }
     internal class Prompt(val page: ManualRead, val answer: CompletableDeferred<Decision>)
     private val queue = Mutex()
@@ -30,6 +30,16 @@ internal class ManualSiteReader {
     private val dismissedAtByOrigin = mutableMapOf<String, Long>()
     var prompt by mutableStateOf<Prompt?>(null)
         private set
+
+    // 仅当前可见书架保留首个只读请求的确认句柄。用户主动确认时不再跑一轮后台验证。
+    private class PendingHome(val source: String, val arguments: String, val result: BrowseResult)
+    private var pendingHome by mutableStateOf<PendingHome?>(null)
+    val hasHomeConfirmation get() = pendingHome != null
+
+    fun clearHomeConfirmation() {
+        pendingHome?.result?.confirmation?.close()
+        pendingHome = null
+    }
 
     private fun originKey(url: String): String? = runCatching {
         verificationHost(url)?.let { "https://$it" }
@@ -46,7 +56,17 @@ internal class ManualSiteReader {
 
     suspend fun homePage(
         context: Context, source: String, arguments: String, interactive: Boolean,
-    ): String = resolve(context, interactive) { deliver ->
+    ): String = resolve(context, interactive, deferHome = { result ->
+        pendingHome = PendingHome(source, arguments, result)
+    }) { deliver ->
+        val saved = pendingHome
+        if (interactive && saved != null && saved.source == source && saved.arguments == arguments &&
+            saved.result.confirmation?.canReadAgain() == true) {
+            pendingHome = null
+            deliver(saved.result)
+            return@resolve
+        }
+        clearHomeConfirmation()
         var page: HomeFeedPage? = null
         try {
             HomeFeedQueue.run({ page?.canRetry() == true }) {
@@ -62,6 +82,7 @@ internal class ManualSiteReader {
 
     private suspend fun resolve(
         context: Context, interactive: Boolean,
+        deferHome: ((BrowseResult) -> Unit)? = null,
         load: suspend ((BrowseResult) -> Unit) -> Unit,
     ): String {
         val startedAt = android.os.SystemClock.elapsedRealtime()
@@ -71,7 +92,13 @@ internal class ManualSiteReader {
             load { result = it }
             result?.content?.let { return it }
             val page = checkNotNull(result?.confirmation)
-            if (!interactive) throw SourceFailure.ConfirmationRequired()
+            if (!interactive) {
+                if (retainHomeConfirmation && deferHome != null && page.canReadAgain()) {
+                    deferHome(checkNotNull(result))
+                    result = null // 由书架接管，重读或离开书架时释放。
+                }
+                throw SourceFailure.ConfirmationRequired()
+            }
             val origin = originKey(page.url())?.let { "${page.confirmationPartition()}:$it" }
             val decision = queue.withLock {
                 if (origin != null) {
@@ -134,8 +161,9 @@ internal fun isLoginCaptchaResource(raw: String): Boolean = runCatching {
 }.getOrDefault(false)
 
 @Composable
-internal fun rememberSiteReader(prefs: ReaderPreferences): ManualSiteReader {
-    val reader = remember { ManualSiteReader() }
+internal fun rememberSiteReader(prefs: ReaderPreferences, retainHomeConfirmation: Boolean = false): ManualSiteReader {
+    val reader = remember(retainHomeConfirmation) { ManualSiteReader(retainHomeConfirmation) }
+    if (retainHomeConfirmation) DisposableEffect(reader) { onDispose { reader.clearHomeConfirmation() } }
     reader.prompt?.let { ask ->
         key(ask) {
             var visiting by remember { mutableStateOf(false) }
