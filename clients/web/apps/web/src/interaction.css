@@ -412,6 +412,8 @@
   background: var(--browse-surface); color: var(--browse-text); box-shadow: 0 1px 4px #0002; font-weight: 650;
 }
 .app-shell .settings-panel .accent-options .action-row {
+  /* Move below the floated legend if the six swatches only fit on a full row. */
+  min-width: min(100%, 264px);
   display: grid; grid-template-columns: repeat(auto-fit, 44px);
   gap: 0; justify-content: start; justify-items: center; align-items: center;
 }
@@ -1139,7 +1141,10 @@ html .app-shell .tavern-conversation .tavern-tools:not([hidden]) {
 
 .app-shell .accent-options label.accent-custom {
   grid-column: 1 / -1; display: flex; flex-direction: row; align-items: center;
-  min-height: 44px; gap: 8px; justify-self: start; cursor: pointer;
+  flex-wrap: wrap; min-height: 44px; gap: 8px; justify-self: start; cursor: pointer;
+}
+.app-shell .accent-options .accent-custom input[type=text] {
+  flex: none; width: calc(7ch + 28px); padding-inline: 10px; font-family: monospace;
 }
 .accent-options .accent-swatch .accent-name { display: none; }
 .app-shell .settings-panel :is(.theme-options button, input, select)[aria-disabled=true] { cursor: not-allowed; }

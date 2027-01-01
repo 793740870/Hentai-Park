@@ -24,6 +24,8 @@ import { ActiveRoot, settingsSectionTitles } from './app/app-context.js';
 export { settingsSectionTitles };
 
 const SEED_PRESETS = ['#c96442', '#b8862f', '#5f8a62', '#4f6fb8', '#8a5c9e', '#c25878'];
+const supportsColorInput = typeof document !== 'undefined'
+  && Object.assign(document.createElement('input'), { type: 'color' }).type === 'color';
 
 const settingsKeyGroups: Record<string, string[]> = {
   appearance: ['theme', 'seedColor', 'language', 'gridColumns', 'previewColumns', 'homePreferLatest', 'albumColumns', 'albumCollapsed', 'homeSourceOrder', 'homeHiddenSources'],
@@ -352,9 +354,9 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     // Native pickers can emit many input events during one drag. Only the
     // committed change should write settings, and a cancellation writes nothing.
     const commit = () => {
-      const value = input.value;
+      const value = seedColorToHex(input.value.trim());
       input.value = accentHex;
-      if (value !== accentHex) void immediateSetting('seedColor', hexToSeedColor(value));
+      if (value && value !== accentHex) void immediateSetting('seedColor', hexToSeedColor(value));
     };
     input.addEventListener('change', commit);
     return () => input.removeEventListener('change', commit);
@@ -417,14 +419,15 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
                   <path d="m14 6 3-3a3 3 0 0 1 4 4l-3 3M10 6l8 8M12 8 3 17v4h4l9-9" />
                 </svg>
                 <input
-                  type="color"
+                  type={supportsColorInput ? 'color' : 'text'}
+                  dir="ltr"
                   aria-label={t('自定义强调色')}
                   title={t('自定义强调色')}
                   ref={customColor}
                   defaultValue={accentHex}
                   {...immediateControl()}
                 />
-                <span className="accent-name">{t('自定义强调色')} <bdi dir="ltr">{accentHex}</bdi></span>
+                <span className="accent-name">{t('自定义强调色')} {supportsColorInput && <bdi dir="ltr">{accentHex}</bdi>}</span>
               </label>
             </div>
           </fieldset>
