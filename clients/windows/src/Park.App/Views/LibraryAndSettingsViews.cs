@@ -1493,7 +1493,6 @@ public static partial class LibraryAndSettingsViews
         };
 
         var accentDots = new FlowWrapPanel { HorizontalSpacing = 10, VerticalSpacing = 8 };
-        var swatches = new List<(Button Button, Microsoft.UI.Xaml.Shapes.Ellipse Ring)>();
         foreach (var (argb, labelKey) in AppSettings.PresetAccents)
         {
             var capturedArgb = argb;
@@ -1503,10 +1502,6 @@ public static partial class LibraryAndSettingsViews
             {
                 Width = 28, Height = 28, Fill = ParkTheme.Brush(swatchColor),
             };
-            var ring = new Microsoft.UI.Xaml.Shapes.Ellipse
-            {
-                Stroke = c.OnSurface, StrokeThickness = 2, Visibility = Visibility.Collapsed,
-            };
             var dotBtn = new Button
             {
                 Width = 36,
@@ -1515,10 +1510,9 @@ public static partial class LibraryAndSettingsViews
                 CornerRadius = new CornerRadius(18),
                 Background = c.Transparent,
                 BorderThickness = new Thickness(0),
-                Content = new Grid { Width = 36, Height = 36, Children = { disk, ring } },
+                Content = new Grid { Width = 36, Height = 36, Children = { disk } },
                 Tag = argb,
             };
-            swatches.Add((dotBtn, ring));
             AutomationProperties.SetName(dotBtn, L.Tr(labelKey));
             ToolTipService.SetToolTip(dotBtn, L.Tr(labelKey));
             dotBtn.Click += (_, _) =>
@@ -1553,10 +1547,10 @@ public static partial class LibraryAndSettingsViews
             themeCombo.SelectedIndex = Math.Max(0, Array.FindIndex(themeOpts, option => option.Key == settings.ThemeMode));
             scaleCombo.SelectedItem = $"{settings.DesktopScale}%";
             sysAccentSwitch.IsOn = settings.UseSystemAccent;
-            foreach (var (button, ring) in swatches)
+            foreach (var button in accentDots.Children.OfType<Button>())
             {
                 var selected = !settings.UseSystemAccent && Equals(button.Tag, settings.SeedColor);
-                ring.Visibility = selected ? Visibility.Visible : Visibility.Collapsed;
+                ((Grid)button.Content).Background = selected ? c.SwatchRing : null;
                 AutomationProperties.SetItemStatus(button, selected ? L.Tr("当前") : string.Empty);
             }
         }

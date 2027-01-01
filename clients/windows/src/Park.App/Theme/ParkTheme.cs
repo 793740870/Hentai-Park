@@ -72,6 +72,18 @@ public sealed class ParkBrushScheme
     public SolidColorBrush Error { get; } = Adopt("ParkErrorBrush");
     public SolidColorBrush OnError { get; } = new();
 
+    // The 36-DIP swatch needs a smooth 2-DIP ring. Fade just its edges, leaving the gap transparent.
+    internal RadialGradientBrush SwatchRing { get; } = new()
+    {
+        GradientStops =
+        {
+            new GradientStop { Offset = 15d / 18 },
+            new GradientStop { Offset = 16d / 18 },
+            new GradientStop { Offset = 17d / 18 },
+            new GradientStop { Offset = 1 },
+        },
+    };
+
     internal void Apply(ParkColorScheme colors)
     {
         IsDark = colors.IsDark;
@@ -82,6 +94,11 @@ public sealed class ParkBrushScheme
         ContainerHigh.Color = colors.ContainerHigh;
         ContainerHighest.Color = colors.ContainerHighest;
         OnSurface.Color = colors.OnSurface;
+        var clear = colors.OnSurface;
+        clear.A = 0;
+        var ring = SwatchRing.GradientStops;
+        ring[0].Color = ring[3].Color = clear;
+        ring[1].Color = ring[2].Color = colors.OnSurface;
         OnSurfaceVariant.Color = colors.OnSurfaceVariant;
         Outline.Color = colors.Outline;
         OutlineVariant.Color = colors.OutlineVariant;
