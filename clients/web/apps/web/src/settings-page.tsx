@@ -11,7 +11,7 @@ import { languageNames, t } from './i18n.js';
 import { LanguageTools } from './language-tools.js';
 import { SoftwareUpdates } from './software-updates.js';
 import { MaintenanceStatus } from './maintenance-status.js';
-import { resolveThemePreference, setThemeMode } from './native.js';
+import { setThemePreference } from './native.js';
 import { PageHeader, StateView, errorMessage, useAsync } from './page-ui.js';
 import { PreferenceFields, comicKeys, novelKeys } from './preference-fields.js';
 import { TavernConnectionEditor } from './tavern-connections.js';
@@ -29,7 +29,7 @@ const settingsKeyGroups: Record<string, string[]> = {
   appearance: ['theme', 'seedColor', 'language', 'gridColumns', 'previewColumns', 'homePreferLatest', 'albumColumns', 'albumCollapsed', 'homeSourceOrder', 'homeHiddenSources'],
   reading: [...comicKeys, ...novelKeys, 'novelSpeechRate'],
   playback: ['playbackRate', 'danmakuArea', 'voiceBackgroundPlayback'],
-  shortVideo: ['shortVideoPreloadCount', 'shortVideoRetainedCount'],
+  shortVideo: ['verticalPlaybackMode','shortVideoPreloadCount', 'shortVideoRetainedCount'],
   shelf: ['pdfPagesPerFile', 'askCategoryOnFavorite', 'librarySort', 'librarySortAsc', 'libraryDisplay', 'historyDisplay', 'downloadDisplay', 'libraryFilterKind', 'libraryFilterDownloaded', 'libraryFilterUnread', 'badgeUnread', 'badgeDownloaded', 'badgeSource', 'libraryUpdateHours', 'updateOnlyMultiChapter', 'updateSkipUnread', 'updateSkipNotStarted', 'autoDownloadNew', 'deleteAfterRead', 'siteConcurrency', 'taskConcurrency', 'pageConcurrency'],
   search: ['autoTranslateContent', 'autoTranslateSearch', 'tagDownloadReminders', 'contentTranslationEnabled', 'translateTargets', 'aggregateExcluded', 'tagDownloadIgnoredSources'],
   network: ['dataSavingMode', 'imageConcurrency', 'autoSourceUpdates'],
@@ -283,8 +283,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
   const immediateSetting = async (key: string, value: unknown, label = immediateLabels[key] ?? key) => {
     if (writing || external || version === undefined) return;
     if (key === 'appLockEnabled' && value === true && savePinFirst) return;
-    const previousTheme = resolveThemePreference(settings.theme);
-    if (key === 'theme') setThemeMode(resolveThemePreference(value));
+    if (key === 'theme') setThemePreference(value);
     // The shared preferences provider applies the committed palette, including
     // browser chrome. A rejected PATCH must leave the previous palette intact.
     setSavingPreference(true);
@@ -293,12 +292,12 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
       currentVersion.current = result.version;
       setVersion(result.version);
       mergeSaved(result.settings, { [key]: value });
-      if (key === 'theme') setThemeMode(resolveThemePreference(result.settings.theme));
+      if (key === 'theme') setThemePreference(result.settings.theme);
       setExternal(false);
       setSaveMessage('');
       showToast(t('已保存 {section}', { section: t(label) }), 'success');
     } catch (error) {
-      if (key === 'theme') setThemeMode(previousTheme);
+      if (key === 'theme') setThemePreference(settings.theme);
       setSaveMessage(errorMessage(error));
     } finally {
       setSavingPreference(false);
@@ -382,7 +381,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
                 <button
                   key={value}
                   className="chip"
-                  aria-pressed={(settings.theme ?? 'dark') === value}
+                  aria-pressed={(settings.theme ?? 'system') === value}
                   aria-disabled={writing || external}
                   onClick={() => void immediateSetting('theme', value)}
                 >
@@ -522,7 +521,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
         <section className="settings-panel">
           <PreferenceFields
             keys={active === 'shortVideo'
-              ? ['shortVideoPreloadCount', 'shortVideoRetainedCount']
+              ? ['verticalPlaybackMode','shortVideoPreloadCount', 'shortVideoRetainedCount']
               : ['playbackRate', 'danmakuArea', 'voiceBackgroundPlayback']}
             settings={settings}
             onChange={(patch) => setSettings({ ...settings, ...patch })}
