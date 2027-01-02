@@ -271,6 +271,19 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         private set
     var downloadsGrid by mutableStateOf(data.optString("downloadDisplay", "list") == "grid")
         private set
+    var showContinueShelf by mutableStateOf(data.optBoolean("showContinueShelf", true))
+        private set
+    var showHistoryTab by mutableStateOf(data.optBoolean("showHistoryTab", false))
+        private set
+    suspend fun changeContinueShelf(value: Boolean) {
+        save("showContinueShelf", value)
+        showContinueShelf = value
+    }
+    suspend fun changeHistoryTab(value: Boolean) {
+        save("showHistoryTab", value)
+        showHistoryTab = value
+    }
+
     var historyGrid by mutableStateOf(data.optString("historyDisplay", "list") == "grid")
         private set
     suspend fun setHistoryGridDisplay(value: Boolean) {
@@ -280,6 +293,12 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
     suspend fun setLibraryGrid(downloads: Boolean, value: Boolean) {
         save(if (downloads) "downloadDisplay" else "libraryDisplay", JSONObject.quote(if (value) "grid" else "list"))
         if (downloads) downloadsGrid = value else favoritesGrid = value
+    }
+    var hiddenDomains by mutableStateOf(data.optJSONArray("hiddenDomains").strings().toSet())
+        private set
+    suspend fun saveHiddenDomains(domains: Set<String>) {
+        save("hiddenDomains", org.json.JSONArray(domains.toList()))
+        hiddenDomains = domains
     }
     var domainOrder by mutableStateOf(data.optJSONArray("domainOrder").strings())
         private set
@@ -344,7 +363,7 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         save("homePreferLatest", value.toString())
         homePreferLatest = value
     }
-    val homeDomains by derivedStateOf { uniffi.park_ffi.discoveryDomains(domainOrder, homeDimension, homeMedia) }
+    val homeDomains by derivedStateOf { uniffi.park_ffi.discoveryDomains(domainOrder, homeDimension, homeMedia).filterNot { it in hiddenDomains } }
     suspend fun setHomeScope(dimension: String, media: String) {
         withContext(Dispatchers.IO) { store.saveDiscoveryScope(dimension, media) }
         homeDimension = dimension
@@ -920,7 +939,7 @@ class MainActivity : ComponentActivity() {
                 val notify = try { RuntimeJournal.takeStartupNotice() }
                     catch (e: CancellationException) { throw e }
                     catch (_: Exception) { false }
-                if (notify) android.widget.Toast.makeText(this@MainActivity, prefs.tr("已开启 debug 模式"), android.widget.Toast.LENGTH_SHORT).show()
+                if (notify) android.widget.Toast.makeText(this@MainActivity, prefs.tr("已开启详细调试日志"), android.widget.Toast.LENGTH_SHORT).show()
             }
             LaunchedEffect(prefs.refreshRate) { applyRefreshRate(prefs.refreshRate) }
             LaunchedEffect(prefs.protectWindow) {

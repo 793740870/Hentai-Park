@@ -333,8 +333,8 @@ internal fun ReaderChrome(
                     val panelColor = foreground.copy(alpha = 0.06f).compositeOver(barColor)
                     Surface(
                         modifier = Modifier
-                            .fillMaxWidth()
                             .widthIn(max = 720.dp)
+                            .fillMaxWidth()
                             .onSizeChanged { onBottomMeasured?.invoke(it.height) },
                         shape = RoundedCornerShape(ParkRadii.large),
                         color = panelColor,

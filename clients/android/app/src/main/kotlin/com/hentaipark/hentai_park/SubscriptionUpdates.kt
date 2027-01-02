@@ -122,7 +122,7 @@ internal fun SubscriptionUpdates(store:ProgressStore,prefs:ReaderPreferences,eve
             if(options) item {
                 UpdateInterval(prefs,"自动检查订阅",prefs.subscriptionHours,listOf(0,1,3,6,12,24)){act{prefs.updateInterval(true,it)}}
                 Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
-                    Text(prefs.tr("订阅系统通知"),Modifier.weight(1f))
+                    Text(prefs.tr("接收订阅更新通知"),Modifier.weight(1f))
                     Switch(prefs.subscriptionNotifications,{enabled->
                         if(enabled && Build.VERSION.SDK_INT>=33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
                             permission.launch(Manifest.permission.POST_NOTIFICATIONS)

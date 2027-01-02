@@ -129,9 +129,9 @@ internal fun TavernSettings(prefs:ReaderPreferences,leave:()->Unit) {
         OutlinedTextField(key,{key=it;if(it.isNotEmpty())clear=false},Modifier.fillMaxWidth(),enabled=!loadingModels && !busy,label={Text(prefs.tr("API 密钥"))},supportingText={Text(prefs.tr("留空保留已保存的密钥；更换服务地址时需重新填写。"))},
             visualTransformation=PasswordVisualTransformation(),singleLine=true)
         if(storedKey) Row {Checkbox(clear,{clear=it;if(it)key=""},enabled=!loadingModels && !busy);Text(prefs.tr("清除已保存的密钥"))}
-        OutlinedTextField(prompt,{prompt=it},Modifier.fillMaxWidth(),enabled=!busy,label={Text(prefs.tr("系统 Prompt"))},minLines=2,
+        OutlinedTextField(prompt,{prompt=it},Modifier.fillMaxWidth(),enabled=!busy,label={Text(prefs.tr("系统提示词"))},minLines=2,
             placeholder={Text(prefs.tr("生成的所有内容请使用简体中文回复。"))})
-        OutlinedTextField(temperature,{temperature=it},Modifier.fillMaxWidth(),enabled=!busy,label={Text(prefs.tr("温度"))},singleLine=true)
+        OutlinedTextField(temperature,{temperature=it},Modifier.fillMaxWidth(),enabled=!busy,label={Text(prefs.tr("回答随机性（温度）"))},singleLine=true)
         OutlinedTextField(maxTokens,{maxTokens=it},Modifier.fillMaxWidth(),enabled=!busy,label={Text(prefs.tr("最大输出 Token 数"))},singleLine=true)
         OutlinedTextField(contextTokens,{contextTokens=it},Modifier.fillMaxWidth(),enabled=!busy,label={Text(prefs.tr("上下文 Token 数"))},singleLine=true)
         if(notice.isNotEmpty() && (notice != "已保存" || !dirty)) Text(prefs.tr(notice))

@@ -27,7 +27,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -208,12 +207,9 @@ internal fun FeedArticle(
                     DetailPreviewNotice(detail, preview, prefs)
                     SelectionContainer {
                         Column {
-                            RemoteText(
-                                title,
-                                translating,
-                                prefs,
-                                MaterialTheme.typography.headlineSmall.copy(fontFamily = FontFamily.Serif),
-                            )
+                            DisableSelection {
+                                DetailTitles(title, null, prefs, translating, silentFailure = false)
+                            }
                             detail.optString("uploaded").takeIf(String::isNotBlank)?.let {
                                 Spacer(Modifier.height(ParkGap.s))
                                 Text(

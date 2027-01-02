@@ -961,7 +961,7 @@ internal class AndroidSourceBrowser(private val context: Context, private val si
             if (payload == "GATE") {
                 val allowConfirmation = input.optBoolean("allowConfirmation", true)
                 val remaining = requestDeadline - visibleTime() - 2_000L
-                if (allowConfirmation && conf != null && remaining >= 4_000L) {
+                if (allowConfirmation && status == 200 && conf != null && remaining >= 4_000L) {
                     progress(entry.source, result, AndroidSources.Event.CONFIRM)
                     val isMultiStage = conf.optJSONObject("auto")?.optJSONObject("questionnaire") != null
                     val budget = remaining.coerceAtMost(if (isMultiStage) 24_000L else 18_000L)
@@ -973,7 +973,7 @@ internal class AndroidSourceBrowser(private val context: Context, private val si
                         { closed || result.isDone || entries[entry.key] !== entry },
                         timeoutMs = budget,
                         documentGeneration = {
-                            entry.generation.takeIf { entry.ready && !entry.refreshing && entry.documentStatus in 200..299 }
+                            entry.generation.takeIf { entry.ready && !entry.refreshing && entry.documentStatus == 200 }
                         },
                         clock = ::visibleTime,
                     ) { confirmed ->
@@ -1056,9 +1056,9 @@ internal class AndroidSourceBrowser(private val context: Context, private val si
         } else null
 
         pending[token] = result
-        val recovered = initialRecovery ||
-            (!allowChallenge && input.optBoolean("allowChallenge", true)) ||
-            (!allowConfirmation && input.optBoolean("allowConfirmation", true))
+        val afterConfirmation = !allowConfirmation && input.optBoolean("allowConfirmation", true)
+        val recovered = initialRecovery || afterConfirmation ||
+            (!allowChallenge && input.optBoolean("allowChallenge", true))
         if (entry.mediaSession == null && recovered) {
             progress(entry.source, result, AndroidSources.Event.RETRY)
         }
@@ -1140,7 +1140,10 @@ internal class AndroidSourceBrowser(private val context: Context, private val si
                         }, { err -> result.complete("{\"error\":\"$err\"}") })
                         navigateForTask(entry, target, task)
                     } else result.complete("{\"error\":\"BLOCKED\"}")
-                } else if (obj != null && obj.optBoolean("_needsConfirmation") && confirmation != null && !allowConfirmation) {
+                } else if (obj != null && obj.optBoolean("_needsConfirmation") && confirmation != null &&
+                    (!allowConfirmation || obj.optInt("status") != 200 || !input.isNull("body") ||
+                        credentials == "omit" || !input.optBoolean("allowDocument", true) ||
+                        input.optString("responseType") == "base64" || redirect != "follow")) {
                     result.complete(JSONObject().put("status", obj.optInt("status", 200))
                         .put("url", obj.optString("url"))
                         .put("headers", JSONObject().put("content-type", "text/html"))
@@ -1183,7 +1186,7 @@ internal class AndroidSourceBrowser(private val context: Context, private val si
                                     { closed || result.isDone || entries[entry.key] !== entry },
                                     timeoutMs = budget,
                                     documentGeneration = {
-                                        entry.generation.takeIf { entry.ready && !entry.refreshing && entry.documentStatus in 200..299 }
+                                        entry.generation.takeIf { entry.ready && !entry.refreshing && entry.documentStatus == 200 }
                                     },
                                     clock = ::visibleTime,
                                 ) { confirmed ->
@@ -1219,7 +1222,7 @@ internal class AndroidSourceBrowser(private val context: Context, private val si
                         (initialRecovery && obj.optInt("status") in 200..299)) {
                         obj.put("recoveryAttempted", true)
                     }
-                    if (obj.remove("_hiddenGate") == true && confirmation != null &&
+                    if ((obj.remove("_hiddenGate") == true || afterConfirmation) && confirmation != null &&
                         !confirmationStateReady(entry.view, obj.optString("url"), confirmation)) {
                         requireConfirmation(input, result, obj.optInt("status"))
                         return@handleResponse
@@ -1253,6 +1256,7 @@ internal class AndroidSourceBrowser(private val context: Context, private val si
         val gateSelector = confirmation?.optString("selector").orEmpty()
         val payloadJson = JSONObject()
             .put("readySelector", confirmation?.optString("readySelector"))
+            .put("requireReady", afterConfirmation && confirmation != null)
             .put("url", input.optString("url"))
             .put("method", input.optString("method", "GET"))
             .put("headers", input.optJSONObject("headers") ?: JSONObject())
@@ -1321,6 +1325,11 @@ internal class AndroidSourceBrowser(private val context: Context, private val si
                   }
                   if (marked) {
                     bridge.finish(token, JSON.stringify({status:r.status,url:r.url,headers:{},bodyBase64:'',confirmationRequired:true}));
+                    return;
+                  }
+                  if (p.requireReady && (r.status !== 200 || new URL(r.url).origin !== new URL(p.url).origin ||
+                      !parsedDoc || (p.readySelector && !parsedDoc.querySelector(p.readySelector)))) {
+                    bridge.finish(token, JSON.stringify({_needsConfirmation:true, url:r.url, status:r.status}));
                     return;
                   }
                   let hiddenGate = false;

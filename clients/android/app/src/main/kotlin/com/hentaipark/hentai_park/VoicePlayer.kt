@@ -1,11 +1,8 @@
 package com.hentaipark.hentai_park
 
 import android.content.Context
-import android.content.pm.ActivityInfo
-import android.os.Build
 import android.os.SystemClock
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
@@ -27,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -37,9 +33,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -192,11 +185,9 @@ internal fun VoicePlayer(
     detail: JSONObject? = null,
 ) {
     if (tracks.isEmpty()) return
-    val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val appLocked = LocalAppLocked.current
-    val windowFocusCount = LocalWindowFocusCount.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
@@ -236,7 +227,6 @@ internal fun VoicePlayer(
 
     // Video track fullscreen state (only active when track.kind == "video")
     var displayMode by rememberSaveable(source, work) { mutableStateOf(VideoDisplay.Inline) }
-    val barMemory = remember(source, work) { SystemBarMemory() }
     val isVideoTrack = track.kind == "video"
     val fullscreen = isVideoTrack && displayMode != VideoDisplay.Inline
     LaunchedEffect(isVideoTrack) {
@@ -282,7 +272,7 @@ internal fun VoicePlayer(
             VoicePlaybackService.start(
                 context = context,
                 id = lease,
-                text = prefs.tr("后台播放"),
+                text = prefs.tr("在后台继续播放音声"),
                 play = prefs.tr("播放"),
                 pause = prefs.tr("暂停"),
                 result = { started ->
@@ -624,56 +614,7 @@ internal fun VoicePlayer(
         }
     }
 
-    // Fullscreen orientation & system bars for video voice tracks
-    DisposableEffect(activity, displayMode, windowFocusCount) {
-        if (activity != null && isVideoTrack) {
-            val window = activity.window
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            if (displayMode != VideoDisplay.Inline) {
-                if (!barMemory.recorded) {
-                    val insets = ViewCompatInsetsCompat(window.decorView)
-                    barMemory.status = insets.first
-                    barMemory.navigation = insets.second
-                    barMemory.recorded = true
-                }
-                activity.requestedOrientation = if (displayMode == VideoDisplay.Landscape) {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                } else {
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                }
-                controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                if (displayMode == VideoDisplay.Landscape) {
-                    controller.hide(WindowInsetsCompat.Type.systemBars())
-                } else {
-                    controller.hide(WindowInsetsCompat.Type.statusBars())
-                    controller.show(WindowInsetsCompat.Type.navigationBars())
-                    controller.isAppearanceLightNavigationBars = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
-                    if (Build.VERSION.SDK_INT < 35) {
-                        @Suppress("DEPRECATION")
-                        window.navigationBarColor = Color.Black.toArgb()
-                    }
-                }
-            } else if (barMemory.recorded) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                if (barMemory.status) controller.show(WindowInsetsCompat.Type.statusBars())
-                if (barMemory.navigation) controller.show(WindowInsetsCompat.Type.navigationBars())
-                barMemory.recorded = false
-            }
-        }
-        onDispose {}
-    }
-    DisposableEffect(activity) {
-        onDispose {
-            if (activity != null && barMemory.recorded) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                if (barMemory.status) controller.show(WindowInsetsCompat.Type.statusBars())
-                if (barMemory.navigation) controller.show(WindowInsetsCompat.Type.navigationBars())
-                barMemory.recorded = false
-            }
-        }
-    }
+    if (isVideoTrack) VideoWindowMode(displayMode)
 
     BackHandler {
         when {
@@ -1006,7 +947,7 @@ internal fun VoicePlayer(
                                 ParkMenuSection(showDivider = true)
                             }
                             ParkMenuItem(
-                                label = prefs.tr("后台播放"),
+                                label = prefs.tr("在后台继续播放音声"),
                                 icon = R.drawable.headphones_action,
                                 trailing = { Switch(checked = prefs.voiceBackground, onCheckedChange = null) },
                             ) {
@@ -1124,7 +1065,7 @@ internal fun VoicePlayer(
                                         ) { audioMenu = false; joined = !joined }
                                     }
                                     ParkMenuItem(
-                                        label = prefs.tr("后台播放"),
+                                        label = prefs.tr("在后台继续播放音声"),
                                         icon = R.drawable.headphones_action,
                                         trailing = { Switch(checked = prefs.voiceBackground, onCheckedChange = null) },
                                     ) {
@@ -1201,12 +1142,6 @@ private fun VoiceContent(video: Boolean, content: @Composable ColumnScope.() -> 
         val pane = if (video) Modifier else Modifier.widthIn(max = 760.dp)
         Column(pane.fillMaxSize(), content = content)
     }
-}
-
-private fun ViewCompatInsetsCompat(decorView: View): Pair<Boolean, Boolean> {
-    val insets = androidx.core.view.ViewCompat.getRootWindowInsets(decorView)
-    return (insets?.isVisible(WindowInsetsCompat.Type.statusBars()) ?: true) to
-        (insets?.isVisible(WindowInsetsCompat.Type.navigationBars()) ?: true)
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

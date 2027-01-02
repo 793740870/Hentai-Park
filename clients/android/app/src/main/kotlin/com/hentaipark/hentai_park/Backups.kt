@@ -276,12 +276,13 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (active!=null) LinearProgressIndicator(Modifier.fillMaxWidth())
             val intervals=mapOf(0 to "关",12 to "每 12 小时",24 to "每天",72 to "每 3 天",168 to "每周")
-            SettingsGroup(footer = prefs.tr("新自动备份使用本机密钥加密，仅可在本机恢复。")) {
-            SettingChoice(prefs.tr("自动备份"), prefs.backupHours, intervals.mapValues { prefs.tr(it.value) }, enabled = true) {
+            SettingsGroup(footer = prefs.tr("打开应用或回到前台时，若已到设定时间，就会自动备份。") + "\n" +
+                prefs.tr("新自动备份使用本机密钥加密，仅可在本机恢复。")) {
+            SettingChoice(prefs.tr("自动备份频率"), prefs.backupHours, intervals.mapValues { prefs.tr(it.value) }, enabled = true) {
                 scope.launch { if(runCatching { prefs.backupInterval(it) }.isFailure) error="保存失败，请重试" }
             }
             SettingsDivider()
-            SettingChoice(prefs.tr("保留份数"), prefs.backupKeep, listOf(1,2,3,5,10).associateWith { it.toString() }, enabled = true) {
+            SettingChoice(prefs.tr("自动备份保留份数"), prefs.backupKeep, listOf(1,2,3,5,10).associateWith { it.toString() }, enabled = true) {
                 scope.launch { if(runCatching { prefs.backupRetention(it) }.isFailure) error="保存失败，请重试" }
             }
             }
@@ -349,7 +350,8 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
         }
     }
     if (choose) BackupScopeDialog(prefs.tr("备份内容"),::closeExport,content={
-            BackupOption(prefs.tr("书库"),library,subtitle=prefs.tr("收藏、分类、阅读进度、历史、书签与标注、订阅和酒馆")) { library=it }
+            BackupOption(prefs.tr("书库"),library,subtitle=prefs.tr("收藏、分类、阅读进度、历史、书签与标注、订阅和酒馆") +
+                "\n" + prefs.tr("书库备份不含离线章节和媒体缓存。")) { library=it }
             BackupOption(prefs.tr("应用设置"),settings) { settings=it }
             BackupOption(prefs.tr("站点列表与站点设置"),sources) { sources=it; if (!it) credentials=false }
             BackupOption(prefs.tr("站点登录与确认状态"),sources && credentials,sources) {
@@ -357,7 +359,7 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
                 if (it) encrypted=true
             }
             if (sources && credentials) Text(prefs.tr("包括 Cookie、令牌、私有数据和敏感请求头。部分站点可能需要重新验证。"))
-            BackupOption(prefs.tr("密码加密"),encrypted,!(sources && credentials)) { encrypted=it }
+            BackupOption(prefs.tr("用密码加密备份"),encrypted,!(sources && credentials)) { encrypted=it }
             if (encrypted) {
                 Text(prefs.tr("请妥善保管密码，遗失后无法恢复备份。"))
                 BackupPassword(prefs.tr("备份密码"),password) { password=it }

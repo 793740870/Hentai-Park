@@ -131,15 +131,23 @@ internal fun SourceOptions(source:String,prefs:ReaderPreferences,onSignedIn:(()-
     val copy=remember(manifest){CopyCatalog(prefs.copy.locale(),manifest?.optJSONObject("i18n")?.toString())}
     DisposableEffect(copy){onDispose{copy.close()}}
     fun label(s:String)=copy.text(s,emptyMap())
+    var diagnosing by remember(source) { mutableStateOf(false) }
+    if (diagnosing) SiteDiagnostics(listOf(source),prefs,manifest,{save("siteEndpointOrder",it)}) { diagnosing=false }
     BackHandler(onBack=leave)
     SettingsScrollPage(prefs, manifest?.optString("name") ?: source, leave) {
         val available = !busy || savingOption
         if(!available)LinearProgressIndicator(Modifier.fillMaxWidth())
         error?.let{Failure(it,prefs::tr){if(!busy)retry++}}
         manifest?.let { site->
-            val homepage=site.optString("homepage")
-            if(runCatching {allowedSiteDocument(java.net.URI(homepage),site)}.getOrDefault(false)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val net=site.optJSONObject("network")
+            val saved=options.optJSONObject("values")
+            val order=saved?.optString("siteEndpointOrder").orEmpty()
+            val homepage=if(net?.optString("origin")==site.optString("homepage") && order.isNotBlank())
+                endpointRows(net,order).firstOrNull()?.optString("origin") ?: site.optString("homepage")
+                else site.optString("homepage")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!disabled) ParkTool(prefs.tr("站点诊断"), R.drawable.settings_network, !busy) { diagnosing = true }
+                if (runCatching { allowedSiteDocument(java.net.URI(homepage), site) }.getOrDefault(false)) {
                     ParkTool(prefs.tr("打开原站"), R.drawable.open_external, available) {
                         try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(homepage))) }
                         catch (_:android.content.ActivityNotFoundException) { error="无法打开原站，请稍后重试" }
@@ -203,7 +211,13 @@ internal fun SourceOptions(source:String,prefs:ReaderPreferences,onSignedIn:(()-
                 val value=values.opt(key) ?: spec.opt("default")
                 val managed=key=="managedAccount" && manifest?.optJSONObject("account")?.optBoolean("managedAccount")==true
                 val type=spec.optString("type","text")
-                if(type=="switch"){
+                if(key=="siteEndpointOrder" && spec.has("endpoints")) {
+                    val legacy = manifest?.optJSONObject("network")?.optString("legacySetting").orEmpty()
+                    val first = spec.optJSONArray("endpoints").objects().firstOrNull {
+                        legacy.isNotEmpty() && it.optString("origin")=="https://"+values.optString(legacy)
+                    }?.optString("key").orEmpty()
+                    EndpointOrder(spec, values.optString(key,first),prefs,!busy) { if(!busy) save(key,it) }
+                }else if(type=="switch"){
                     SettingsSwitch(title, value == true, available && (!managed || !disabled)) {
                         if (busy) return@SettingsSwitch
                         if(!managed) save(key,it) else if(it) confirmManaged=true else changeManaged(false)

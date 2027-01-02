@@ -42,7 +42,7 @@ import java.util.Locale
 @Composable
 internal fun HistoryPage(store: ProgressStore, prefs: ReaderPreferences, works: List<LibraryWork>,
     sites: List<JSONObject>, initialDomain: String, revision: Int, initialDomains: Set<String>?, resume: (LibraryWork, List<LibraryWork>) -> Unit,
-    details: (LibraryWork, List<LibraryWork>) -> Unit, changed: () -> Unit, back: () -> Unit) {
+    details: (LibraryWork, List<LibraryWork>) -> Unit, changed: () -> Unit, back: () -> Unit, embedded: Boolean = false) {
     var positions by remember { mutableStateOf<List<HistoryPosition>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
@@ -124,10 +124,9 @@ internal fun HistoryPage(store: ProgressStore, prefs: ReaderPreferences, works: 
     val dates = remember(locale) { DateFormat.getDateInstance(DateFormat.MEDIUM, locale) }
     val times = remember(locale) { java.text.SimpleDateFormat("HH:mm", locale) }
     val window = LocalConfiguration.current
-    val stackTitle = window.screenWidthDp < 252 + 104 * window.fontScale && window.screenHeightDp >= 460
+    val stackTitle = !embedded && window.screenWidthDp < 252 + 104 * window.fontScale && window.screenHeightDp >= 460
     val showBar = selecting || !compactSearchIme()
-    if (showBar) Row(Modifier.fillMaxWidth().padding(horizontal = ParkGap.iconEdge),
-        verticalAlignment = Alignment.CenterVertically) {
+    if (showBar) ShelfToolbar(prefs, embedded && !selecting, startAtEdge = !embedded || selecting) { compact ->
         if (selecting) {
             val all = visible.isNotEmpty() && chosen.size == visible.size
             IconButton(onClick=::cancelSelection) { Icon(painterResource(R.drawable.close_action), prefs.tr("取消选择")) }
@@ -136,14 +135,39 @@ internal fun HistoryPage(store: ProgressStore, prefs: ReaderPreferences, works: 
                 selected = if (all) arrayListOf() else visible.mapTo(ArrayList(visible.size)) { id(it.second) }
             }
         } else {
-            ParkBackButton(prefs, onClick=back)
-            if (stackTitle) Spacer(Modifier.weight(1f)) else ParkBarTitle(prefs.tr("历史"))
+            if (!embedded) ParkBackButton(prefs, onClick=back)
+            if (stackTitle) Spacer(Modifier.weight(1f))
+            else if (embedded) ShelfSegments(prefs, true, back, Modifier.weight(1f))
+            else ParkBarTitle(prefs.tr("历史"))
             PageTranslationAction(prefs, translation, true) { translation = it }
-            IconButton(onClick = { selecting = true }, enabled = visible.isNotEmpty()) { Icon(painterResource(R.drawable.select_action), prefs.tr("选择记录")) }
-            IconButton(onClick = { scope.launch { prefs.setHistoryGridDisplay(!prefs.historyGrid) } }) {
-                Icon(painterResource(if (prefs.historyGrid) R.drawable.list_action else R.drawable.grid_action), prefs.tr(if (prefs.historyGrid) "切换为列表" else "切换为网格"))
+            val layoutLabel = prefs.tr(if (prefs.historyGrid) "切换为列表" else "切换为网格")
+            val layoutIcon = if (prefs.historyGrid) R.drawable.list_action else R.drawable.grid_action
+            fun toggleLayout() { scope.launch { prefs.setHistoryGridDisplay(!prefs.historyGrid) } }
+            fun confirmClear() {
+                clearing = true
+                saveFailed = false
+                confirming = visibleScope.map { it.second }
             }
-            if (term.isEmpty()) IconButton(enabled = visibleScope.isNotEmpty() && !saving, onClick = { clearing = true; saveFailed = false; confirming = visibleScope.map { it.second } }) { Icon(painterResource(R.drawable.delete_action), prefs.tr("清空历史")) }
+            if (compact) {
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(painterResource(R.drawable.more_action), prefs.tr("更多")) }
+                    ParkDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        ParkMenuItem(prefs.tr("选择记录"), R.drawable.select_action, visible.isNotEmpty()) {
+                            menu = false; selecting = true
+                        }
+                        ParkMenuItem(layoutLabel, layoutIcon) { menu = false; toggleLayout() }
+                        if (term.isEmpty()) ParkMenuItem(prefs.tr("清空历史"), R.drawable.delete_action,
+                            visibleScope.isNotEmpty() && !saving, destructive = true) { menu = false; confirmClear() }
+                    }
+                }
+            } else {
+                IconButton(onClick = { selecting = true }, enabled = visible.isNotEmpty()) { Icon(painterResource(R.drawable.select_action), prefs.tr("选择记录")) }
+                IconButton(onClick = ::toggleLayout) { Icon(painterResource(layoutIcon), layoutLabel) }
+                if (term.isEmpty()) IconButton(enabled = visibleScope.isNotEmpty() && !saving, onClick = ::confirmClear) {
+                    Icon(painterResource(R.drawable.delete_action), prefs.tr("清空历史"))
+                }
+            }
         }
     }
     if (!selecting && showBar && stackTitle) {

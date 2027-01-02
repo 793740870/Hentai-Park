@@ -286,11 +286,12 @@ internal fun GameResources(
                     Row(
                         Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .toggleable(rememberSite, role = Role.Checkbox) { rememberSite = it },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(rememberSite, null)
-                        Text(prefs.tr("这个站点不再询问"))
+                        Text(prefs.tr("以后在此站点解锁时直接回复"), Modifier.weight(1f))
                     }
                 }
             },

@@ -41,13 +41,6 @@ internal fun restoredVideoLine(available: List<VideoLine>, previous: VideoLine?,
 
 internal enum class VideoDisplay { Inline, Portrait, Landscape }
 
-/** 进入全屏前的系统栏可见性：横竖屏全屏互切或全屏中换集时沿用，回到内联时按它恢复。 */
-internal class SystemBarMemory {
-    var recorded = false
-    var status = true
-    var navigation = true
-}
-
 internal data class VideoQueueActions(
     val label: String,
     val open: () -> Unit,
@@ -91,9 +84,11 @@ internal fun VideoReader(store: ProgressStore, work: LibraryWork, chapter: Offli
     // 倍速跟随作品保留：换集会重建播放器，选好的倍速不应回到 1 倍。
     var speed by rememberSaveable(work.source,work.workId) { mutableFloatStateOf(1f) }
     var autoplay by rememberSaveable(work.source,work.workId) { mutableStateOf(true) }
-    val barMemory = remember(work.source,work.workId) { SystemBarMemory() }
+    val web = remember(work.source, work.workId, chapter.id) { mutableStateOf<WebPlayback?>(null) }
+    // Keep the window mode mounted while a chapter replaces its player.
+    VideoWindowMode(display, rotate = web.value == null)
     key(work.source,work.workId,chapter.id) {
-        ChapterVideo(store,work,chapter,prefs,select,back,description,clipSeed,display,{display=it},queue,speed,{ speed=it },barMemory,autoplay,{ autoplay=it })
+        ChapterVideo(store,work,chapter,prefs,select,back,description,clipSeed,display,{display=it},queue,speed,{ speed=it },web,autoplay,{ autoplay=it })
     }
 }
 
@@ -102,13 +97,12 @@ internal fun VideoReader(store: ProgressStore, work: LibraryWork, chapter: Offli
 private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineChapter,prefs:ReaderPreferences,
                          select:(String)->Unit,back:()->Unit,description:String,detail:JSONObject?,displayMode:VideoDisplay,
                          changeDisplay:(VideoDisplay)->Unit, queue: VideoQueueActions?,
-                         speed: Float, changeSpeed: (Float) -> Unit, barMemory: SystemBarMemory,
+                         speed: Float, changeSpeed: (Float) -> Unit, webState: MutableState<WebPlayback?>,
                          autoplay: Boolean, changeAutoplay: (Boolean) -> Unit) {
     val allowAdvance by rememberUpdatedState(autoplay && !LocalAppLocked.current)
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val appLocked = LocalAppLocked.current
-    val windowFocusCount = LocalWindowFocusCount.current
     val scope = rememberCoroutineScope()
     val key = remember { ChapterKey(work.source, work.workId, chapter.id) }
     var timedAvailable by remember { mutableStateOf(false) }
@@ -134,7 +128,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
     var triedLines by remember { mutableStateOf(emptySet<Int>()) }
     var episodeSheetOpen by remember { mutableStateOf(false) }
     var lines by remember { mutableStateOf<VideoLines?>(null) }
-    var web by remember { mutableStateOf<WebPlayback?>(null) }
+    var web by webState
     var fallbackWeb by remember { mutableStateOf<WebPlayback?>(null) }
     var options by remember { mutableStateOf(emptyList<VideoLine>()) }
     var local by remember { mutableStateOf<BundleFile?>(null) }
@@ -191,49 +185,12 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
     val fullscreen = displayMode != VideoDisplay.Inline
     val activity = LocalContext.current.activity()
     val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val multiWindow = remember(activity, configuration) { activity?.isInMultiWindowMode == true }
     // 网页视频全屏期间跟随设备横竖屏更新系统栏形态
     LaunchedEffect(web, fullscreen, configuration.orientation) {
         if (web != null && fullscreen) {
             val desired = if (configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE)
                 VideoDisplay.Landscape else VideoDisplay.Portrait
             if (displayMode != desired) changeDisplay(desired)
-        }
-    }
-    DisposableEffect(activity, displayMode, multiWindow, windowFocusCount) {
-        if (!fullscreen || activity == null) {
-            barMemory.recorded = false
-            return@DisposableEffect onDispose {}
-        }
-        val window = activity.window
-        val bars = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-        val portrait = displayMode == VideoDisplay.Portrait
-        val barTypes = if (portrait) androidx.core.view.WindowInsetsCompat.Type.statusBars()
-            else androidx.core.view.WindowInsetsCompat.Type.systemBars()
-        val insets = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
-        val status = androidx.core.view.WindowInsetsCompat.Type.statusBars()
-        val nav = androidx.core.view.WindowInsetsCompat.Type.navigationBars()
-        // 横竖屏全屏互切时，上一形态刚请求显示的系统栏尚未反映到窗口状态，只能沿用进入全屏前的记录。
-        if (!barMemory.recorded) {
-            barMemory.status = insets?.isVisible(status) != false
-            barMemory.navigation = insets?.isVisible(nav) != false
-            barMemory.recorded = true
-        }
-        val behavior = bars.systemBarsBehavior
-        val prevLightNav = bars.isAppearanceLightNavigationBars
-        val orientation = activity.requestedOrientation
-        val rotate = web == null && !multiWindow
-        if (rotate) activity.requestedOrientation = if (portrait) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        bars.isAppearanceLightNavigationBars = false
-        bars.hide(barTypes)
-        onDispose {
-            if (rotate) activity.requestedOrientation = orientation
-            bars.systemBarsBehavior = behavior
-            bars.isAppearanceLightNavigationBars = prevLightNav
-            if (barMemory.status) bars.show(status)
-            if (barMemory.navigation) bars.show(nav)
         }
     }
     fun save(): Deferred<Boolean>? {

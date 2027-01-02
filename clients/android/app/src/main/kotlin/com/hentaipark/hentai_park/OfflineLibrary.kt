@@ -78,6 +78,9 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
     val lists = rootLabels.map { rememberLazyListState() }
     val libraryAnchors = remember { rootLabels.map { WorkAnchorState() } }
     // 站点详情会暂时替换发现页。保留每个分区的列表状态，使返回时仍能按条目键定位。
+    LaunchedEffect(prefs.hiddenDomains, homeDomain) {
+        if (homeDomain in prefs.hiddenDomains) homeDomain = ""
+    }
     val homeLists = prefs.homeDomains.associateWith { domain -> key(domain) { rememberLazyListState() } }
     LaunchedEffect(history) { if (!history) domainStates.removeState("full-history") }
     val scope = rememberCoroutineScope()
@@ -172,7 +175,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
     LaunchedEffect(tab, homeDomain, discover, settings, chapterId, history) { lastBackAt = 0L }
     LaunchedEffect(activity?.libraryLink) {
         if(activity?.libraryLink==true) {
-            tab=1;shelfUpdates=true
+            history=false;tab=1;shelfUpdates=true
             activity.consumeLibraryLink()
         }
     }
@@ -260,7 +263,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
         }
     }
     ClientUpdates(prefs,manualUpdate,appUpdateCheck,homeVisible=!discover && !plugins && !libraryUpdates && !authorPlaylists && !subscriptions && !backups && settings == null && !tavern && session==null && !detail && chapterId==null,
-        pluginsVisible=plugins,aboutVisible=settings=="关于" ||
+        pluginsVisible=plugins || siteOrder,aboutVisible=settings=="关于" ||
             (settings == null && wideSettings && tab == 3 && tabletSettingsSection == "关于" && !siteOrder && !plugins),onReview={incomingChanges=it;plugins=true})
     if (authorPlaylists) {
         SavedAuthorPlaylists(store, prefs) { authorPlaylists = false }
@@ -271,7 +274,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
         return
     }
     if (plugins) { PluginManager(prefs,incomingChanges,{manualUpdate++}) { incomingChanges=emptyList();plugins=false;sourceRevision++ }; return }
-    if (siteOrder) { SiteOrderPage(prefs, { found -> incomingChanges=found; plugins=true }) { siteOrder = false; sourceRevision++ }; return }
+    if (siteOrder) { SiteOrderPage(prefs, {manualUpdate++}, { found -> incomingChanges=found; plugins=true }) { siteOrder = false; sourceRevision++ }; return }
     if (discover) {
         domainStates.SaveableStateProvider(discoveryRoute) {
         val notificationRead = if (subscriptions) subscriptionEventKey?.let { key ->
@@ -427,12 +430,12 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                 detail=!direct
                 openingDownload=direct
             }
-            val tabRows = remember(catalog, tab) {
+            val tabRows = remember(catalog, tab, history) {
                 catalog.filter { row ->
-                    when(tab) { 0 -> row.historyMs != null; 1 -> row.favorite; 2 -> row.downloaded; else -> false }
+                    when(if (history) 0 else tab) { 0 -> row.historyMs != null; 1 -> row.favorite; 2 -> row.downloaded; else -> false }
                 }
             }
-            val restrictHistory = tab == 0 && prefs.hasBlockRules && !shelves.showBlocked
+            val restrictHistory = tab == 0 && prefs.showContinueShelf && !prefs.dataSaver && prefs.hasBlockRules && !shelves.showBlocked
             // key 会求 hashCode，避免每次重组都遍历全部书目及章节。
             val rowsKey = remember(tabRows) { Any() }
             val visibleHistory = key(rowsKey, restrictHistory, prefs.filterJson) {
@@ -506,16 +509,16 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
             fun open(row: LibraryWork, siblings: List<LibraryWork> = entries) {
                 if (row.source == "tavern-session") {
                     session = row.workId
-                } else if (tab == 1 && row.downloaded && row.isVoiceWork) {
+                } else if (tab == 1 && !history && row.downloaded && row.isVoiceWork) {
                     // A downloaded track only describes the offline subset of a voice directory.
                     openDetails(row)
-                } else if (!row.downloaded && (tab == 1 || row.media != "video" || row.contentDomain in setOf("shortvideo","aiDrama","asmr"))) {
-                    val episode = row.historyChapter.takeIf { tab == 0 && (row.media in setOf("comic", "novel") || row.contentDomain in setOf("aiDrama","asmr")) }
+                } else if (!row.downloaded && (tab == 1 && !history || row.media != "video" || row.contentDomain in setOf("shortvideo","aiDrama","asmr"))) {
+                    val episode = row.historyChapter.takeIf { (tab == 0 || history) && (row.media in setOf("comic", "novel") || row.contentDomain in setOf("aiDrama","asmr")) }
                     openDiscovery(row.source, row.workId, episode, seed = playback(row, siblings))
                 } else {
                     source = row.source; workId = row.workId
                     val resume = row.chapters.find { it.id == row.historyChapter } ?: row.chapters.firstOrNull().takeIf { row.historyChapter == null }
-                    detail = tab != 0 || resume == null
+                    detail = tab != 0 && !history || resume == null
                     chapterId = if (detail) null else resume?.id
                 }
             }
@@ -658,16 +661,21 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                     scope.launch { runBulk { row -> store.favoriteWithCategories(row.source, row.favoriteSummary(), ids) } }
                 }
             }
-            val limitedOverview = if (homeDomain.isEmpty() && (prefs.homeMedia != "all" || prefs.homeDimension != "all")) prefs.homeDomains.toSet() else null
-            if (history) {
+            val limitedOverview = if (homeDomain.isEmpty() && (prefs.hiddenDomains.isNotEmpty() || prefs.homeMedia != "all" || prefs.homeDimension != "all")) prefs.homeDomains.toSet() else null
+            @Composable
+            fun FullHistory(embedded: Boolean) {
                 domainStates.SaveableStateProvider("full-history") {
                     val initialDomain = if (globalHistory) "" else homeDomain
                     TranslationPage(initialDomain) {
                         HistoryPage(store, prefs, tabRows, shelves.catalog.orEmpty(), initialDomain, retry,
                             if (globalHistory) null else limitedOverview,
-                            resume = ::open, details = ::openDetails, changed = { retry++ }, back = { history = false })
+                            resume = ::open, details = ::openDetails, changed = { retry++ }, back = { history = false },
+                            embedded = embedded)
                     }
                 }
+            }
+            if (history && tab == 0) {
+                FullHistory(embedded = false)
                 return@Column
             }
             fun openShelf(site: String, item: org.json.JSONObject?, seed: PlaybackSeed?) {
@@ -737,11 +745,20 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                 }
             }
             fun selectTab(next: Int) {
-                if (next != tab) settingsNavigation.navigate { lastBackAt = 0L; tab = next }
+                if (next != tab || tab == 1 && (history || shelfUpdates)) settingsNavigation.navigate {
+                    history = false
+                    shelfUpdates = false
+                    lastBackAt = 0L
+                    tab = next
+                }
             }
             RootNavigation(tab, prefs, ::selectTab, badges = listOf(0, unseenChapters, 0, 0), bottomBarOverride = selectionBottomBar) {
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = tabAlpha.value }) {
                 LoadHomeSites(shelves,prefs,tab != 3 && chapterId == null)
+                if (tab == 1 && history) {
+                    Column(Modifier.fillMaxSize()) { FullHistory(embedded = true) }
+                    return@Box
+                }
                 if (tab == 1 && siteShelf) {
                     SiteFavorites(store, prefs, shelves.catalog.orEmpty(), { siteShelf = false }, ::openShelf)
                     return@Box
@@ -826,47 +843,50 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                     if (tab != 0) WorkCardProgress.Empty else (data ?: WorkCardProgress.Empty).withFavorites(
                         catalog.asSequence().filter { it.favorite }.map { it.source to it.workId }.toSet())
                 }
-                // Keep the first item stable while async history is inserted above the keyed shelves.
-                fun LazyListScope.recentHistory() = item(key = "recent-history") {
-                    Spacer(Modifier.height(1.dp))
-                    if (prefs.dataSaver) {
-                        Column(Modifier.padding(horizontal=16.dp, vertical=8.dp)) {
-                            Text(prefs.tr("省流量模式"), style=MaterialTheme.typography.labelLarge)
-                            Text(prefs.tr(if (prefs.dataSavingMode=="super") "主页和域页仅显示站点入口；站点页不自动加载作品，只响应搜索"
-                                else "主页和域页仅显示站点入口，进入站点后再加载作品"),style=MaterialTheme.typography.bodySmall)
-                        }
-                        return@item
-                    }
-                    if (visibleHistory.value?.isFailure==true || recentPositions?.isFailure==true) {
-                        Failure("加载失败",prefs::tr) { retry++ };return@item
-                    }
-                    val history = recentPositions?.getOrNull() ?: return@item
-                    val rows=entries.asSequence().filter { row ->
-                        val domain=row.contentDomain ?: siteByKey[row.source]?.optString("category")
-                        history.position(row.source, row.workId) != null && (homeDomain.isEmpty() || domain==homeDomain) &&
-                            (limitedOverview==null || domain in limitedOverview)
-                    }.take(20).toList()
-                    if (rows.isEmpty()) return@item
-                    Column {
-                        ParkSectionHeader(
-                            title = prefs.tr("继续看"),
-                            titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        ) {
-                            TextButton(
-                                onClick = { openHistory(global = false) },
-                                modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp),
-                            ) {
-                                Text(prefs.tr("全部"), style = MaterialTheme.typography.labelLarge)
+                fun LazyListScope.recentHistory() {
+                    if (!prefs.dataSaver && !prefs.showContinueShelf) return
+                    // Keep the first item stable while async history is inserted above the keyed shelves.
+                    item(key = "recent-history") {
+                        Spacer(Modifier.height(1.dp))
+                        if (prefs.dataSaver) {
+                            Column(Modifier.padding(horizontal=16.dp, vertical=8.dp)) {
+                                Text(prefs.tr("省流量模式"), style=MaterialTheme.typography.labelLarge)
+                                Text(prefs.tr(if (prefs.dataSavingMode=="super") "主页和域页仅显示站点入口；站点页不自动加载作品，只响应搜索"
+                                    else "主页和域页仅显示站点入口，进入站点后再加载作品"),style=MaterialTheme.typography.bodySmall)
                             }
+                            return@item
                         }
-                        RecentHistoryCards(store,prefs,rows,history,siteByKey,shelves.translation.enabled(prefs),
-                            changed={retry++},openExisting={site,id->
-                                val match=catalog.firstOrNull { it.source==site && it.workId==id }
-                                if(match!=null) openDetails(match)
-                                else openDiscovery(site, id)
-                            }) { row, resume ->
-                            if (resume) open(row, rows) else openDetails(row, rows)
+                        if (visibleHistory.value?.isFailure==true || recentPositions?.isFailure==true) {
+                            Failure("加载失败",prefs::tr) { retry++ };return@item
+                        }
+                        val history = recentPositions?.getOrNull() ?: return@item
+                        val rows=entries.asSequence().filter { row ->
+                            val domain=siteByKey[row.source]?.optText("category") ?: row.contentDomain
+                            history.position(row.source, row.workId) != null && (homeDomain.isEmpty() || domain==homeDomain) &&
+                                (limitedOverview==null || domain in limitedOverview)
+                        }.take(20).toList()
+                        if (rows.isEmpty()) return@item
+                        Column {
+                            ParkSectionHeader(
+                                title = prefs.tr("继续看"),
+                                titleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            ) {
+                                TextButton(
+                                    onClick = { openHistory(global = false) },
+                                    modifier = Modifier.widthIn(min = 48.dp).heightIn(min = 48.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp),
+                                ) {
+                                    Text(prefs.tr("全部"), style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            RecentHistoryCards(store,prefs,rows,history,siteByKey,shelves.translation.enabled(prefs),
+                                changed={retry++},openExisting={site,id->
+                                    val match=catalog.firstOrNull { it.source==site && it.workId==id }
+                                    if(match!=null) openDetails(match)
+                                    else openDiscovery(site, id)
+                                }) { row, resume ->
+                                if (resume) open(row, rows) else openDetails(row, rows)
+                            }
                         }
                     }
                 }
@@ -1229,6 +1249,8 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                                 },
                                 actions = actions,
                                 onUpdates = { shelfUpdates = true },
+                                unseenUpdates = unseenChapters > 0,
+                                onHistory = if (prefs.showHistoryTab) ({ openHistory(global = true) }) else null,
                                 select = beginSelection,
                                 showTools = showLibraryTools,
                                 activeFilter = filters.advanced || activeFavoriteFilters.isNotEmpty(),
@@ -1255,7 +1277,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                                     LibraryMenuAction("只读文件夹", R.drawable.folder_action, { folderLibrary = true }),
                                     LibraryMenuAction("导出文件", R.drawable.save_action, { exportFiles = true }),
                                     LibraryMenuAction("录制分卷", R.drawable.video_file, { recordings = true }),
-                                    LibraryMenuAction("下载并发设置", R.drawable.tune, { concurrencySheet = true }, sectionBefore = "管理"),
+                                    LibraryMenuAction("同时下载上限", R.drawable.tune, { concurrencySheet = true }, sectionBefore = "管理"),
                                     LibraryMenuAction("管理分类", R.drawable.category_action, { categories = true }),
                                 ),
                                 select = beginSelection,

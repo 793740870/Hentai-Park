@@ -143,10 +143,11 @@ internal fun FavoriteOptions(prefs: ReaderPreferences, rows: List<LibraryWork>, 
                 }
                 if(tab!=1) {
                     val flags = if(tab==0) listOf("libraryFilterDownloaded" to "已下载","libraryFilterUnread" to "有未读")
-                        else listOf("badgeUnread" to "未读数徽标","badgeDownloaded" to "已下载徽标","badgeSource" to "站点图标")
+                        else listOf("badgeUnread" to "显示未读章节数","badgeDownloaded" to "显示已下载标记","badgeSource" to "显示来源站点")
                     items(flags){(key,label)->
                         val checked=prefs.favoriteOptions[key]==true
                         ListItem(headlineContent={Text(prefs.tr(label))},trailingContent={Checkbox(checked,null)},
+                            supportingContent = if (key == "badgeDownloaded") ({ Text(prefs.tr("只下载了部分章节的作品也会显示此标记。")) }) else null,
                             modifier = Modifier.toggleable(checked, role = Role.Checkbox) { writes.save { prefs.favoriteOption(key, it) } })
                     }
                 }

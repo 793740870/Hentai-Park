@@ -37,8 +37,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.json.JSONObject
 import uniffi.park_ffi.SourceImages
+
+internal val Typography.compactWorkTitle: TextStyle
+    get() = titleMedium.copy(
+        fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp, lineHeight = 24.sp,
+    )
 
 internal object ParkGap {
     val xs = 4.dp

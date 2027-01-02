@@ -224,7 +224,7 @@ internal fun ComicExports(work: LibraryWork, prefs: ReaderPreferences, menuDone:
     fun cancelPdf() { choosePages=false; menuDone?.invoke() }
     if (choosePages) AlertDialog(onDismissRequest=::cancelPdf,title={Text(prefs.tr("导出 PDF"))},text={
         Column {
-            Text(prefs.tr("每个文件最多页数"))
+            Text(prefs.tr("每个 PDF 的页数上限"))
             FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                 choices.forEach { pages ->
                     ParkFilterChip(selected=limit==pages, multi=false, onClick={limit=pages;editError=false}, label={

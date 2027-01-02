@@ -254,9 +254,10 @@ internal fun LazyListScope.homeShelves(home: HomeShelves, store: ProgressStore, 
             site.optString("category") in domains && !site.optBoolean("rankingOnly") &&
                 !site.optBoolean("metadata") && !site.optBoolean("reverseOnly") && !site.optBoolean("unavailable")
         }
+        val filtered = domain.isEmpty() && prefs.hiddenDomains.isNotEmpty()
         LibraryEmptyState(prefs, R.drawable.nav_discovery,
-            if (enabled) "暂时没有内容" else if (domain.isEmpty()) "还没有启用的站点" else "这个分类还没有启用的站点",
-            if (enabled) "可切换分类，或通过站点入口浏览和搜索" else "在站点管理中启用或安装站点") {
+            if (filtered) "暂无可浏览站点" else if (enabled) "暂时没有内容" else if (domain.isEmpty()) "还没有启用的站点" else "这个分类还没有启用的站点",
+            if (filtered) "可在站点管理中选择要显示的分类。" else if (enabled) "可切换分类，或通过站点入口浏览和搜索" else "在站点管理中启用或安装站点") {
             ParkButton(onClick = directory) { Text(prefs.tr(if (enabled) "站点" else "查看全部")) }
         }
     }

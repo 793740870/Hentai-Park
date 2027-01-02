@@ -100,18 +100,18 @@ internal fun RuntimeLogPage(prefs: ReaderPreferences, dismiss: () -> Unit) {
                     value.scheduled -> "将在下次启动时开启"
                     else -> "记录请求耗时、重试、缓存与播放器状态，不记录私人内容"
                 }
-                SettingsSwitch(prefs.tr("debug 日志"), value.active || value.scheduled, detail = prefs.tr(description)) { enabled ->
+                SettingsSwitch(prefs.tr("详细调试日志"), value.active || value.scheduled, detail = prefs.tr(description)) { enabled ->
                     if (busy) return@SettingsSwitch
                     if (enabled) choice = true else action { RuntimeJournal.setDebug(false, false); revision++ }
                 }
                 SettingsDivider()
-                SettingsSwitch(prefs.tr("长效日志"), value.persistent,
+                SettingsSwitch(prefs.tr("退出后保留日志"), value.persistent,
                     detail = prefs.tr("追加保存运行日志，达到 100 MiB 后淘汰最早记录；关闭后立即覆盖历史，仅保留本次运行的最近日志。")) { enabled ->
                     action { RuntimeJournal.retain(enabled); revision++ }
                 }
                 SettingsDivider()
             }
-            SettingsSwitch(prefs.tr("脱敏模式"), prefs.redactedLogs) { value -> action { prefs.setRedactedLogs(value) } }
+            SettingsSwitch(prefs.tr("隐藏日志中的主机名和系统版本详情"), prefs.redactedLogs) { value -> action { prefs.setRedactedLogs(value) } }
         }
         error?.let { Text(prefs.tr(it), color = MaterialTheme.colorScheme.error) }
         report?.let { text ->
@@ -125,7 +125,7 @@ internal fun RuntimeLogPage(prefs: ReaderPreferences, dismiss: () -> Unit) {
         }
     }
     if (choice) AdaptiveSheet(onDismiss = { choice = false }, prefs = prefs) {
-        Text(prefs.tr("开启 debug 日志"), modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+        Text(prefs.tr("开启详细调试日志"), modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
         listOf(false to "仅本次开启", true to "仅下次开启").forEach { (next, label) ->
             TextButton(onClick = { choice = false; action { RuntimeJournal.setDebug(!next, next); revision++ } },
                 modifier = Modifier.fillMaxWidth()) { Text(prefs.tr(label)) }

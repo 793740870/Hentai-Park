@@ -131,7 +131,7 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
     var dedicatedSearch by rememberSaveable { mutableStateOf(false) }
     var randomSite by rememberSaveable { mutableStateOf<String?>(null) }
     var randomResult by rememberSaveable { mutableStateOf(false) }
-    val domain = searchDomain
+    val domain = searchDomain.takeUnless { it in prefs.hiddenDomains }.orEmpty()
     var aggregate by rememberSaveable {mutableStateOf(initialAggregate)}
     var reverse by rememberSaveable {mutableStateOf(initialSpecial=="图片反搜")}
     var special by rememberSaveable {mutableStateOf(initialSpecial.takeIf { it=="排行榜" || it=="搜索作品资料" }.orEmpty())}
@@ -139,8 +139,8 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
         mutableStateOf(androidx.compose.ui.text.input.TextFieldValue())
     }
     var metadataSearch by rememberSaveable { mutableStateOf<String?>(null) }
-    val domains = remember(prefs.domainOrder) {
-        discoveryDomains(prefs.domainOrder,"all","all")
+    val domains = remember(prefs.domainOrder, prefs.hiddenDomains) {
+        discoveryDomains(prefs.domainOrder,"all","all").filterNot { it in prefs.hiddenDomains }
     }
     fun up() {
         if (optionsSite != null) optionsSite=null
@@ -214,7 +214,10 @@ internal fun Discovery(store: ProgressStore, prefs: ReaderPreferences, initialSo
             return@Column
         }
         if (failed) { Failure("站点加载失败，请重试",prefs::tr) { attempt++ }; return@Column }
-        val baseline = sources ?: run { PageLoading(); return@Column }
+        val loaded = sources ?: run { PageLoading(); return@Column }
+        val baseline = remember(loaded, prefs.hiddenDomains) {
+            loaded.filterNot { it.optString("category", "other") in prefs.hiddenDomains }
+        }
         val catalog = remember(baseline,prefs.displayOrder.results) { prefs.displayOrder.apply(baseline) }
         randomSite?.let { selected ->
             val row=catalog.find { it.optString("key")==selected }
@@ -338,14 +341,20 @@ private fun DirectorySiteRow(site:JSONObject,prefs:ReaderPreferences,accounts:Mu
     val context=LocalContext.current
     val key=site.getString("key")
     val name=(site.opt("name") as? String)?.takeIf(String::isNotBlank) ?: key
-    var menu by remember { mutableStateOf(false) }
     val account=accounts[key]
+    val needsAccount=site.optBoolean("accountRequired") && account?.loggedIn!=true
+    val canSearch = site.optBoolean("search")
+    val allowFeed = prefs.dataSavingMode != "super"
+    val rankFeed = (site.opt("rankFeed") as? String)?.takeIf { allowFeed && it.isNotBlank() }
+    val canRandom = allowFeed && site.optBoolean("random")
+    val hasDiscover = canSearch || rankFeed != null || canRandom
+    val hasMenu = hasDiscover || needsAccount
+    var menu by remember(key, hasMenu) { mutableStateOf(false) }
     LaunchedEffect(menu,key) {
         if((menu || account==null) && site.optBoolean("accountStatus")) try {
             accounts[key]=sourceCall(context){s,r->s.siteAccount(key,r)}
         } catch(e:CancellationException){throw e} catch(_:Exception){ /* 保留最近一次确认的状态。 */ }
     }
-    val needsAccount=site.optBoolean("accountRequired") && account?.loggedIn!=true
     val status=when {
         site.optBoolean("unavailable")->prefs.tr("站点加载失败，请重试")
         account?.loggedIn==true->account.name.takeIf(String::isNotBlank)?.let{prefs.tr("已登录：{name}",mapOf("name" to it))} ?: prefs.tr("已登录")
@@ -357,21 +366,23 @@ private fun DirectorySiteRow(site:JSONObject,prefs:ReaderPreferences,accounts:Mu
         supportingContent=description.takeIf(String::isNotEmpty)?.let { {Text(it,maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)} },
         modifier=Modifier.combinedClickable(onClick=open,onLongClick={settings(false)}),
         trailingContent={Box {
+            if (!hasMenu) {
+                IconButton(onClick = { settings(false) }) {
+                    Icon(painterResource(R.drawable.tune), prefs.tr("站点设置"))
+                }
+                return@Box
+            }
             IconButton(onClick={menu=true}){Icon(painterResource(R.drawable.more_action),prefs.tr("更多"))}
             ParkDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                val hasDiscover = site.optBoolean("search") ||
-                    (prefs.dataSavingMode != "super" && ((site.opt("rankFeed") as? String) != null || site.optBoolean("random")))
                 if (hasDiscover) ParkMenuSection(prefs.tr("发现"))
-                if (site.optBoolean("search")) {
+                if (canSearch) {
                     ParkMenuItem(prefs.tr("在此站点搜索"), R.drawable.search_action) { menu = false; search() }
                 }
-                if (prefs.dataSavingMode != "super") {
-                    (site.opt("rankFeed") as? String)?.let { feed ->
-                        ParkMenuItem(prefs.tr("排行"), R.drawable.ranking_action) { menu = false; ranking(feed) }
-                    }
-                    if (site.optBoolean("random")) {
-                        ParkMenuItem(prefs.tr("随机一部"), R.drawable.replay_action) { menu = false; random() }
-                    }
+                if (rankFeed != null) {
+                    ParkMenuItem(prefs.tr("排行"), R.drawable.ranking_action) { menu = false; ranking(rankFeed) }
+                }
+                if (canRandom) {
+                    ParkMenuItem(prefs.tr("随机一部"), R.drawable.replay_action) { menu = false; random() }
                 }
                 ParkMenuSection(prefs.tr("设置"), showDivider = hasDiscover)
                 if (needsAccount) {

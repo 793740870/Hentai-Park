@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -379,7 +381,8 @@ private fun ReverseHistoryDialog(store: ProgressStore, prefs: ReaderPreferences,
     var snapshot by remember { mutableStateOf<uniffi.park_ffi.ReverseHistory?>(null) }
     var entries by remember { mutableStateOf(emptyList<JSONObject>()) }
     var version by remember { mutableIntStateOf(0) }
-    var pendingClear by remember { mutableStateOf<List<String>?>(null) }
+    var pendingDelete by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingClear by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     DisposableEffect(snapshot) { val held = snapshot; onDispose { held?.close() } }
@@ -406,11 +409,7 @@ private fun ReverseHistoryDialog(store: ProgressStore, prefs: ReaderPreferences,
             finally { busy = false }
         }
     }
-    if (pendingClear != null) AlertDialog(onDismissRequest = { pendingClear = null },
-        title = { Text(prefs.tr("清空反搜历史")) },
-        confirmButton = { TextButton(onClick = { pendingClear?.let(::remove); pendingClear = null }) { Text(prefs.tr("清空")) } },
-        dismissButton = { TextButton(onClick = { pendingClear = null }) { Text(prefs.tr("取消")) } })
-    else AlertDialog(onDismissRequest = close, title = { Text(prefs.tr("反搜历史")) }, text = {
+    AlertDialog(onDismissRequest = close, title = { Text(prefs.tr("反搜历史")) }, text = {
         Column {
             if (error) Failure("加载失败", prefs::tr) { version++ }
             else if (snapshot == null) InlineLoading()
@@ -422,16 +421,22 @@ private fun ReverseHistoryDialog(store: ProgressStore, prefs: ReaderPreferences,
                     val thumb by produceState<Bitmap?>(null, current, id) {
                         value = withContext(Dispatchers.IO) { try { sampledBitmap(current.picture(id), 128) } catch (_: Exception) { null } }
                     }
-                    val date = remember(row) {
-                        albumDay(row.optString("time"))?.let {
-                            java.text.DateFormat.getDateInstance().apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(it))
-                        } ?: row.optString("time")
+                    val date = remember(row, prefs.language) {
+                        val raw = row.optString("time")
+                        val locale = prefs.language.takeIf(String::isNotBlank)?.let(java.util.Locale::forLanguageTag)
+                            ?: java.util.Locale.getDefault()
+                        runCatching {
+                            val time = java.time.OffsetDateTime.parse(raw).atZoneSameInstant(java.time.ZoneId.systemDefault())
+                            java.time.format.DateTimeFormatter.ofLocalizedDateTime(
+                                java.time.format.FormatStyle.MEDIUM, java.time.format.FormatStyle.SHORT
+                            ).withLocale(locale).format(time)
+                        }.getOrDefault(raw)
                     }
                     ListItem(headlineContent = { Text(date) },
                         supportingContent = { Text(prefs.tr("载入图片后可重新搜索")) },
                         leadingContent = { thumb?.let { Image(it.asImageBitmap(), null, Modifier.size(48.dp)) } },
-                        trailingContent = { IconButton(enabled = !busy, onClick = { remove(listOf(id)) }) {
-                            Icon(androidx.compose.ui.res.painterResource(R.drawable.close_action), prefs.tr("删除"))
+                        trailingContent = { IconButton(enabled = !busy, onClick = { pendingDelete = id to date }) {
+                            Icon(painterResource(R.drawable.delete_action), prefs.tr("删除"))
                         } }, modifier = Modifier.clickable(enabled = !busy) {
                             busy = true
                             scope.launch {
@@ -449,8 +454,30 @@ private fun ReverseHistoryDialog(store: ProgressStore, prefs: ReaderPreferences,
         }
     }, confirmButton = { TextButton(onClick = close) { Text(prefs.tr("返回")) } },
        dismissButton = { TextButton(enabled = !busy && entries.isNotEmpty(), onClick = {
-           pendingClear = entries.map { it.getString("id") }
+           pendingClear = true
        }) { Text(prefs.tr("清空")) } })
+
+    // Keep the underlying list mounted so dismissal returns to the same row.
+    val entry = pendingDelete
+    if (pendingClear || entry != null) {
+        fun dismiss() { pendingClear = false; pendingDelete = null }
+        AlertDialog(
+            onDismissRequest = ::dismiss,
+            title = { Text(prefs.tr(if (entry == null) "清空反搜历史" else "删除这条反搜历史？")) },
+            text = {
+                if (entry == null) Text(prefs.tr("将删除全部 {count} 条记录及查询图片副本，原图不受影响。",
+                    mapOf("count" to entries.size.toString())))
+                else Text(entry.second + "\n" + prefs.tr("将同时删除保存的查询图片副本，原图不受影响。"))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    remove(if (entry == null) entries.map { it.getString("id") } else listOf(entry.first))
+                    dismiss()
+                }) { Text(prefs.tr(if (entry == null) "清空" else "删除"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = ::dismiss) { Text(prefs.tr("取消")) } },
+        )
+    }
 }
 
 @Composable
@@ -487,7 +514,9 @@ private fun ServiceSelection(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:List<JSONObject>,manageSites:()->Unit){
-    val resultList=androidx.compose.foundation.lazy.rememberLazyListState()
+    val imageList = rememberLazyListState()
+    val settingsList = rememberLazyListState()
+    val resultList = rememberLazyListState()
     val services=remember(catalog){catalog.filter{it.optBoolean("reverse")}}
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
@@ -680,13 +709,13 @@ internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:L
         clipboardError = false
         historyOpen = false
     }
-    val controlsContent: LazyListScope.() -> Unit = {
-        item {
+    val imageContent: LazyListScope.() -> Unit = {
+        item(key = "intro") {
             Text(tr("寻找图片出处"), style = MaterialTheme.typography.titleMedium)
             Text(tr("从截图或插画查找出处，再用作品名或番号搜索资源"), Modifier.padding(top = 4.dp, bottom = 8.dp),
                 style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
         }
-        item {
+        item(key = "picture") {
             Column {
                 Surface(onClick = { picker.launch("image/*") }, enabled = !preparing,
                     modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
@@ -728,14 +757,20 @@ internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:L
                 if(historyError)Text(tr("保存失败，请重试"))
             }
         }
-        item {
+    }
+    val groups = remember(services) {
+        listOf("general" to "通用", "gallery" to "本子", "anime" to "里番", "jav" to "JAV").mapNotNull { (group, name) ->
+            val members = services.filter { (it.opt("reverseCategory") as? String ?: "general") == group }
+            if (members.isEmpty()) null else Triple(group, name, members)
+        }
+    }
+    val serviceContent: LazyListScope.() -> Unit = {
+        item(key = "services") {
             ServiceSelection(prefs, null, available, selected, ::select)
         }
-        for((group,name) in listOf("general" to "通用","gallery" to "本子","anime" to "里番","jav" to "JAV")){
-            val members=services.filter{(it.opt("reverseCategory") as? String ?: "general")==group}
-            if(members.isEmpty())continue
+        for ((group, name, members) in groups) {
             val keys=members.map{it.getString("key")}.toSet()
-            item { ServiceSelection(prefs, tr(name), keys, selected, ::select) }
+            item(key = "group/$group") { ServiceSelection(prefs, tr(name), keys, selected, ::select) }
             item(key = "engines/$group") {
                 FlowRow(Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ParkGap.s)) {
@@ -753,19 +788,19 @@ internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:L
                 }
             }
         }
-        item{
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ParkGap.s)){
-                if (busy) ParkSecondaryButton(modifier = Modifier.weight(1f), onClick = ::cancel) { Text(tr("取消")) }
-                else ParkButton(modifier = Modifier.weight(1f), enabled = picture != null && selected.isNotEmpty() && !preparing,
-                    onClick = { confirmUpload = true }) { Text(tr("开始反搜")) }
-            }
+    }
+    val submit: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ParkGap.s)) {
+            if (busy) ParkSecondaryButton(modifier = Modifier.weight(1f), onClick = ::cancel) { Text(tr("取消")) }
+            else ParkButton(modifier = Modifier.weight(1f), enabled = picture != null && selected.isNotEmpty() && !preparing,
+                onClick = { confirmUpload = true }) { Text(tr("开始反搜")) }
         }
     }
     val resultsContent: LazyListScope.() -> Unit = {
         val withResults=services.filter { pages[it.getString("key")]?.rows?.isNotEmpty()==true }
         val active=visibleEngine?.takeIf { key->withResults.any { it.getString("key")==key } } ?: withResults.firstOrNull()?.getString("key")
         val errors=services.filter { pages[it.getString("key")]?.problem!=null }
-        if(errors.isNotEmpty()) item {
+        if(errors.isNotEmpty()) item(key = "errors") {
             TextButton(onClick={showErrors=true}) { Text(prefs.tr("{count} 个站点搜索失败",mapOf("count" to errors.size.toString()))) }
             if(showErrors) AlertDialog(onDismissRequest={showErrors=false},title={Text(tr("加载失败"))},text={LazyColumn {
                 items(errors) { site ->
@@ -777,7 +812,7 @@ internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:L
                 }
             }},confirmButton={TextButton(onClick={showErrors=false}) {Text(tr("返回"))}})
         }
-        if(withResults.isNotEmpty()) item {
+        if(withResults.isNotEmpty()) item(key = "tabs") {
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 for(site in withResults) {
                     val key=site.getString("key")
@@ -788,9 +823,9 @@ internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:L
         for(site in services){
             val key=site.getString("key");val page=pages[key] ?: continue
             if(key!=active && (page.rows.isNotEmpty() || page.problem!=null)) continue
-            item{Text(site.optString("name",key),style=MaterialTheme.typography.titleMedium)}
-            if(page.initialResults)item{Text(tr("筛选结果加载超时，当前显示原始匹配结果"))}
-            items(page.rows){row->
+            item(key = "title/$key"){Text(site.optString("name",key),style=MaterialTheme.typography.titleMedium)}
+            if(page.initialResults)item(key = "initial/$key"){Text(tr("筛选结果加载超时，当前显示原始匹配结果"))}
+            itemsIndexed(page.rows, key = { index, _ -> "result/$key/$index" }) { _, row ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     RemoteText(row.getString("title"), prefs.autoTranslate, prefs, MaterialTheme.typography.titleMedium,
                         selectable = true)
@@ -823,7 +858,7 @@ internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:L
                     }
                 }
             }
-            item{when{
+            item(key = "more/$key"){when{
                 page.busy->LinearProgressIndicator(Modifier.fillMaxWidth())
                 page.problem!=null->Failure(page.problem,tr){fetch(key,page.more)}
                 page.more->TextButton(onClick={fetch(key,true)}){
@@ -839,7 +874,6 @@ internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:L
             val inset = ((maxWidth - 728.dp) / 2).coerceAtLeast(16.dp)
             LazyColumn(
                 Modifier.fillMaxWidth(),
-                state = resultList,
                 contentPadding = PaddingValues(horizontal = inset, vertical = 16.dp),
             ) {
                 item {
@@ -854,45 +888,78 @@ internal fun ReverseSearch(store:ProgressStore,prefs:ReaderPreferences,catalog:L
                     )
                 }
             }
-        } else if (maxWidth >= 840.dp) {
-            Row(Modifier.fillMaxSize()) {
-                LazyColumn(
-                    Modifier.weight(0.42f).fillMaxHeight(),
-                    contentPadding = PaddingValues(horizontal = ParkGap.page, vertical = ParkGap.page),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    content = controlsContent,
-                )
-                VerticalDivider(color = colors.outlineVariant)
-                LazyColumn(
-                    Modifier.weight(0.58f).fillMaxHeight(),
-                    state = resultList,
-                    contentPadding = PaddingValues(horizontal = ParkGap.page, vertical = ParkGap.page),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (pages.isEmpty()) {
-                        item {
-                            ParkEmptyState(
-                                icon = R.drawable.image_search_action,
-                                title = tr("寻找图片出处"),
-                                message = tr("选择图片和服务后开始反搜"),
-                                compact = true,
-                            )
-                        }
-                    } else {
-                        resultsContent()
-                    }
+        } else {
+            val split = maxWidth >= 840.dp || (maxHeight < 480.dp && maxWidth >= 720.dp)
+            val inset = if (split) ParkGap.page else ((maxWidth - 728.dp) / 2).coerceAtLeast(16.dp)
+            val paired = split && pages.isEmpty()
+            val padding = PaddingValues(horizontal = ParkGap.page, vertical = ParkGap.s)
+            val gap = Arrangement.spacedBy(4.dp)
+            // The same keyed settings list follows a service group across layouts.
+            // Results have a separate scroll origin in split view.
+            val prefix = 2 + 1 + groups.size * 2 + 1 // intro, picture, select all, groups, submit
+            var wasSplit by remember { mutableStateOf(split) }
+            // All groups can fit in the wider pane. In that case its zero offset
+            // tells us nothing about whether the user was at the top or at submit.
+            var narrowPosition by remember { mutableStateOf(0 to 0) }
+            val leavingNarrow = remember(split) {
+                if (!wasSplit && split && pages.isEmpty()) {
+                    if (settingsList.canScrollBackward && !settingsList.canScrollForward) (prefix - 1) to 0
+                    else settingsList.firstVisibleItemIndex to settingsList.firstVisibleItemScrollOffset
+                } else null
+            }
+            val restore = remember(split) {
+                when {
+                    split == wasSplit -> null
+                    split && settingsList.firstVisibleItemIndex >= prefix ->
+                        (settingsList.firstVisibleItemIndex - prefix) to settingsList.firstVisibleItemScrollOffset
+                    !split && pages.isNotEmpty() && resultList.canScrollBackward ->
+                        (prefix + resultList.firstVisibleItemIndex) to resultList.firstVisibleItemScrollOffset
+                    !split && pages.isEmpty() && !settingsList.canScrollBackward ->
+                        if (settingsList.canScrollForward) 0 to 0 else narrowPosition
+                    !split && pages.isEmpty() && !settingsList.canScrollForward -> (prefix - 1) to 0
+                    else -> null
                 }
             }
-        } else {
-            val inset = ((maxWidth - 728.dp) / 2).coerceAtLeast(16.dp)
-            LazyColumn(
-                Modifier.fillMaxWidth(),
-                state = resultList,
-                contentPadding = PaddingValues(horizontal = inset, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                controlsContent()
-                resultsContent()
+            SideEffect {
+                if (wasSplit != split) {
+                    narrowPosition = leavingNarrow ?: (0 to 0)
+                    wasSplit = split
+                }
+            }
+            LaunchedEffect(split) {
+                restore?.let { (index, offset) ->
+                    if (split) {
+                        resultList.scrollToItem(index, offset)
+                        settingsList.scrollToItem(prefix - 1)
+                    } else settingsList.scrollToItem(index, offset)
+                }
+            }
+            Row(Modifier.fillMaxSize()) {
+                if (paired) {
+                    LazyColumn(Modifier.weight(.42f).fillMaxHeight(), state = imageList,
+                        contentPadding = padding, verticalArrangement = gap, content = imageContent)
+                    VerticalDivider(color = colors.outlineVariant)
+                }
+                Column(Modifier.weight(if (paired) .58f else .42f).fillMaxHeight()) {
+                    LazyColumn(
+                        Modifier.weight(1f).fillMaxWidth(), state = settingsList,
+                        contentPadding = PaddingValues(horizontal = inset, vertical = ParkGap.s),
+                        verticalArrangement = gap,
+                    ) {
+                        if (!paired) imageContent()
+                        serviceContent()
+                        if (!split) {
+                            item(key = "submit") { submit() }
+                            resultsContent()
+                        }
+                    }
+                    if (split) Box(Modifier.padding(horizontal = inset, vertical = ParkGap.s)) { submit() }
+                }
+                if (split && !paired) {
+                    VerticalDivider(color = colors.outlineVariant)
+                    LazyColumn(Modifier.weight(.58f).fillMaxHeight(), state = resultList,
+                        contentPadding = padding, verticalArrangement = gap, content = resultsContent)
+                }
             }
         }
     }

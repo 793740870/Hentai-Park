@@ -8,10 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -19,10 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -88,20 +86,34 @@ internal fun OnboardingSecondary(label: String, enabled: Boolean = true, onClick
 
 @Composable
 internal fun OnboardingPoint(icon: Int, text: String) {
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-        Surface(shape=CircleShape,color=MaterialTheme.colorScheme.secondaryContainer) {
-            Icon(painterResource(icon),null,Modifier.size(36.dp).padding(9.dp))
+    val style = MaterialTheme.typography.bodyLarge
+    val density = LocalDensity.current
+    // Use the translated glyphs' ink bounds relative to the first baseline. Line height
+    // alone includes font padding and scales nonlinearly with accessibility settings.
+    val centerFromBaseline = remember(text, density, style.fontSize) {
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = with(density) { style.fontSize.toPx() }
         }
-        Text(text,Modifier.weight(1f).padding(top=6.dp),style=MaterialTheme.typography.bodyMedium)
+        val bounds = android.graphics.Rect()
+        paint.getTextBounds(text, 0, text.length, bounds)
+        bounds.centerY()
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(
+            modifier = Modifier.alignBy { it.measuredHeight / 2 },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ) {
+            Icon(painterResource(icon), null, Modifier.size(36.dp).padding(8.dp))
+        }
+        Text(text, Modifier.weight(1f).alignBy { it[FirstBaseline] + centerFromBaseline }, style = style)
     }
 }
 
 @Composable
 internal fun PrivacyChoice(title: String, detail: String, checked: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) {
-    ListItem(headlineContent = { Text(title) }, supportingContent = { Text(detail) },
-        colors=ListItemDefaults.colors(containerColor=Color.Transparent),
-        trailingContent = { Switch(checked, onCheckedChange = null, enabled = enabled) },
-        modifier = Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = change))
+    SettingsSwitch(title, checked, enabled, detail = detail, change = change)
 }
 
 @Composable
@@ -134,7 +146,7 @@ internal fun OnboardingSetup(prefs: ReaderPreferences) {
     fun save(action: suspend () -> Unit) = writes.save(action)
     BackHandler(enabled = interests || writes.busy) { if (!writes.busy) interests = false }
     OnboardingFrame(prefs,if (interests) 2 else 1, prefs.tr(if (interests) "感兴趣的分类" else "隐私偏好"),
-        prefs.tr(if (interests) "发现页会为这些分类放上书架。所有分类仍可在发现页顶部切换。" else "稍后可在“我的”中的“隐私与安全”或“网络”修改。"),
+        prefs.tr(if (interests) "在发现页展示这些分类的书架。可在站点管理中隐藏整个分类。" else "这些选项以后都可以在「我的」中修改。"),
         secondary = {
             if (interests) {
                 OnboardingSecondary(prefs.tr("返回"), !writes.busy) { interests = false }
@@ -162,6 +174,7 @@ internal fun OnboardingSetup(prefs: ReaderPreferences) {
                 selected = ArrayList(if (id in selected) selected - id else selected + id)
             }
         } else {
+            HistoryLocationChoices(prefs, writes, onboarding = true)
             val originalSavingMode = rememberSaveable {
                 prefs.dataSavingMode.takeUnless { it == "super" } ?: "off"
             }
@@ -180,11 +193,11 @@ internal fun OnboardingSetup(prefs: ReaderPreferences) {
                 val context = LocalContext.current
                 if (remember(context) { AndroidSources.doh(context).isEmpty() }) {
                     HorizontalDivider(color = scheme.outlineVariant)
-                    PrivacyChoice(prefs.tr("备用 DNS"), prefs.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
+                    PrivacyChoice(prefs.tr("解析失败时使用 Google DNS"), prefs.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
                         prefs.siteDnsFallback) { save { prefs.updateSiteDns(it) } }
                 }
                 HorizontalDivider(color = scheme.outlineVariant)
-                PrivacyChoice(prefs.tr("超级省流"), prefs.tr("主页和域页仅显示站点入口；站点页不自动加载作品，只响应搜索"),
+                PrivacyChoice(prefs.tr("首页和站点页均不自动加载作品"), prefs.tr("主页和域页仅显示站点入口；站点页不自动加载作品，只响应搜索"),
                     prefs.dataSavingMode == "super") { enabled ->
                     save { prefs.setDataSavingMode(if (enabled) "super" else originalSavingMode) }
                 }

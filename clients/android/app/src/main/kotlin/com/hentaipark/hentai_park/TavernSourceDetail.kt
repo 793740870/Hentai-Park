@@ -17,8 +17,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -179,8 +177,7 @@ internal fun TavernSourceDetail(store: ProgressStore, source: String, id: String
                 if (cover.isNotBlank()) OnlinePicture(images, cover, title, prefs, cover = true,
                     sourceBlurred = summary.optBoolean("coverBlurred"), modifier = Modifier.size(112.dp).clip(MaterialTheme.shapes.small))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ParkGap.s)) {
-                    Text(title, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.SemiBold)
+                    DetailTitles(title, null, prefs)
                     if (character) ParkButton(enabled = !busy, onClick = { action("创建会话失败") {
                         val previous = if (prefs.incognito) emptyList() else withContext(Dispatchers.IO) { asset.sessions(store) }
                         if (previous.isEmpty()) newChat() else sessions = previous

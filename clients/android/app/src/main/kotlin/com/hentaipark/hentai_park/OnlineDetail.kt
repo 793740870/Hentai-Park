@@ -1188,13 +1188,11 @@ private fun ArticleVideo(
     val activity = remember(context) { context.activity() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val appLocked = LocalAppLocked.current
-    val windowFocusCount = LocalWindowFocusCount.current
     val view = androidx.compose.ui.platform.LocalView.current
     val player = remember { createParkPlayer(context) }
 
     var displayMode by rememberSaveable(source, work, episode) { mutableStateOf(VideoDisplay.Inline) }
     val fullscreen = displayMode != VideoDisplay.Inline
-    val barMemory = remember { SystemBarMemory() }
     var speed by rememberSaveable(source, work, episode) { mutableFloatStateOf(1f) }
     var failed by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
@@ -1216,46 +1214,7 @@ private fun ArticleVideo(
     }
     LaunchedEffect(player, speed) { player.setPlaybackSpeed(speed) }
 
-    DisposableEffect(activity, displayMode, windowFocusCount) {
-        if (activity != null) {
-            val window = activity.window
-            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
-            if (displayMode != VideoDisplay.Inline) {
-                if (!barMemory.recorded) {
-                    val insets = androidx.core.view.ViewCompat.getRootWindowInsets(window.decorView)
-                    barMemory.status = insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars()) ?: true
-                    barMemory.navigation = insets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.navigationBars()) ?: true
-                    barMemory.recorded = true
-                }
-                activity.requestedOrientation = if (displayMode == VideoDisplay.Landscape) {
-                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                } else {
-                    android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                }
-                controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                if (displayMode == VideoDisplay.Landscape) {
-                    controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-                } else {
-                    controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-                    controller.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
-                    controller.isAppearanceLightNavigationBars = false
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                        window.isNavigationBarContrastEnforced = false
-                    }
-                    if (android.os.Build.VERSION.SDK_INT < 35) {
-                        @Suppress("DEPRECATION")
-                        window.navigationBarColor = android.graphics.Color.BLACK
-                    }
-                }
-            } else if (barMemory.recorded) {
-                activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                if (barMemory.status) controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-                if (barMemory.navigation) controller.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
-                barMemory.recorded = false
-            }
-        }
-        onDispose {}
-    }
+    VideoWindowMode(displayMode)
 
     DisposableEffect(player, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -1275,13 +1234,6 @@ private fun ArticleVideo(
             lifecycle.removeObserver(observer)
             player.removeListener(listener)
             player.release()
-            if (activity != null && barMemory.recorded) {
-                activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView)
-                if (barMemory.status) controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
-                if (barMemory.navigation) controller.show(androidx.core.view.WindowInsetsCompat.Type.navigationBars())
-                barMemory.recorded = false
-            }
         }
     }
 

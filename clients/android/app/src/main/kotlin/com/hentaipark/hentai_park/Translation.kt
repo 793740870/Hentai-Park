@@ -216,6 +216,20 @@ internal fun PageTranslationSheet(prefs: ReaderPreferences, mode: PageTranslatio
 internal fun RemoteText(original: String, active: Boolean, prefs: ReaderPreferences, style: TextStyle = LocalTextStyle.current,
                         maxLines: Int = Int.MAX_VALUE, selectable:Boolean=false, cardTitle: Boolean = false, minLines: Int = 1,
                         silentFailure: Boolean = false, onOverflow: ((Boolean) -> Unit)? = null) {
+    WithRemoteText(original, active, prefs, cardTitle, silentFailure) { displayed ->
+        if (selectable) SelectableArticleText(displayed, prefs, style)
+        else Text(displayed, style = style, minLines = minLines, maxLines = maxLines,
+            overflow = if (maxLines == Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
+            onTextLayout = { onOverflow?.invoke(it.hasVisualOverflow) })
+    }
+}
+
+@Composable
+internal fun WithRemoteText(
+    original: String, active: Boolean, prefs: ReaderPreferences,
+    cardTitle: Boolean = false, silentFailure: Boolean = true,
+    content: @Composable (String) -> Unit,
+) {
     val context = LocalContext.current
     val target = translationCode(prefs.copy.locale())
     var translated by remember(original, target, active) { mutableStateOf<String?>(null) }
@@ -240,7 +254,6 @@ internal fun RemoteText(original: String, active: Boolean, prefs: ReaderPreferen
             }
         }
     }
-    if (selectable) SelectableArticleText(translated ?: original,prefs,style) else Text(translated ?: original, style = style, minLines=minLines, maxLines=maxLines, overflow=if(maxLines==Int.MAX_VALUE) TextOverflow.Clip else TextOverflow.Ellipsis,
-        onTextLayout={onOverflow?.invoke(it.hasVisualOverflow)})
+    content(translated ?: original)
     if (failed) TextButton(onClick = { attempt++ }) { Text(prefs.tr("翻译失败，请重试")) }
 }

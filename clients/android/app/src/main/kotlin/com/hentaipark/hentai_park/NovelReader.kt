@@ -2,7 +2,6 @@ package com.hentaipark.hentai_park
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.pm.ActivityInfo
 import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -64,9 +63,6 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
@@ -236,7 +232,6 @@ private fun NovelChapter(
     val context = LocalContext.current
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val appLocked = LocalAppLocked.current
-    val windowFocusCount = LocalWindowFocusCount.current
 
     var document by remember { mutableStateOf<NovelDocument?>(null) }
     var chapterEngine by remember { mutableStateOf(prefs.translateEngine) }
@@ -298,43 +293,20 @@ private fun NovelChapter(
                 }
             }
         }
-        DisposableEffect(activity, prefs.novelOrientation) {
-            val previous = activity?.requestedOrientation
-            activity?.requestedOrientation = when (prefs.novelOrientation) {
-                "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-            onDispose { if (previous != null) activity.requestedOrientation = previous }
-        }
+        ReaderWindowOrientation(prefs.novelOrientation)
     }
 
     val sheetOpen = typography || contents || showNotes || searchChapter || translatingSelection != null
-    DisposableEffect(activity, controls, sheetOpen, isLightPalette, bgColor, windowFocusCount) {
-        activity?.novelSystemBarLight = isLightPalette
-        activity?.novelSystemBarColor = bgColor
-        val window = activity?.window
-        val bars = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
-        val types = WindowInsetsCompat.Type.systemBars()
-        val prevBehavior = bars?.systemBarsBehavior
-        val prevLightStatus = bars?.isAppearanceLightStatusBars
-        val prevLightNav = bars?.isAppearanceLightNavigationBars
-        bars?.isAppearanceLightStatusBars = isLightPalette
-        bars?.isAppearanceLightNavigationBars = isLightPalette
-        if (controls || sheetOpen) {
-            bars?.show(types)
-        } else {
-            bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            bars?.hide(types)
-        }
+    ReaderSystemBars(visible = controls || sheetOpen, light = isLightPalette)
+    DisposableEffect(activity) {
         onDispose {
             activity?.novelSystemBarLight = null
             activity?.novelSystemBarColor = null
-            bars?.show(types)
-            if (prevBehavior != null) bars.systemBarsBehavior = prevBehavior
-            if (prevLightStatus != null) bars.isAppearanceLightStatusBars = prevLightStatus
-            if (prevLightNav != null) bars.isAppearanceLightNavigationBars = prevLightNav
         }
+    }
+    SideEffect {
+        activity?.novelSystemBarLight = isLightPalette
+        activity?.novelSystemBarColor = bgColor
     }
 
     DisposableEffect(request) {
@@ -1753,7 +1725,7 @@ internal fun NovelSettingsSheet(
             }
         }
         val formatted = when (label) {
-            "调暗", "亮度" -> java.text.NumberFormat.getPercentInstance(locale).format(value)
+            "画面调暗程度", "亮度" -> java.text.NumberFormat.getPercentInstance(locale).format(value)
             "字号", "字距" -> String.format(locale, "%.1f sp", value)
             "页边距", "段间距" -> String.format(locale, "%.0f dp", value)
             "自动滚动速度" -> String.format(locale, "%.0f dp/s", value)
@@ -1868,7 +1840,7 @@ internal fun NovelSettingsSheet(
             ToggleRow("首行缩进", prefs.novelIndent) { prefs.changeNovelIndent(it) }
 
             SectionLabel("外观")
-            LiveSlider("调暗", prefs.novelDim, 0f..0.7f, 0f, prefs::previewNovelDim, prefs::changeNovelDim)
+            LiveSlider("画面调暗程度", prefs.novelDim, 0f..0.7f, 0f, prefs::previewNovelDim, prefs::changeNovelDim)
             ToggleRow("亮度跟随系统", prefs.novelBrightness < 0f) { follow ->
                 prefs.changeNovelBrightness(if (follow) -1f else 0.5f)
             }
@@ -1881,7 +1853,7 @@ internal fun NovelSettingsSheet(
             LiveSlider("朗读速度", prefs.novelSpeechRate, 0.2f..0.8f, 0.5f, prefs::previewNovelSpeechRate, prefs::changeNovelSpeechRate)
 
             SectionLabel("屏幕与翻页")
-            ToggleRow("底部状态栏", prefs.novelShowStatus) { prefs.changeNovelShowStatus(it) }
+            ToggleRow("显示阅读状态栏", prefs.novelShowStatus) { prefs.changeNovelShowStatus(it) }
             ToggleRow("保持屏幕常亮", prefs.novelKeepScreenOn) { prefs.changeNovelKeepScreenOn(it) }
             ToggleRow("音量键翻页", prefs.novelVolumeKeys) { prefs.changeNovelVolumeKeys(it) }
             ToggleRow("点击翻页", prefs.novelTapToPage) { prefs.changeNovelTapToPage(it) }

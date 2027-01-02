@@ -311,7 +311,7 @@ internal fun MediaAlbum(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text(prefs.tr("收起同一作品的媒体"), style = MaterialTheme.typography.bodyLarge)
+                                Text(prefs.tr("默认收起同一作品的图片和视频"), style = MaterialTheme.typography.bodyLarge)
                                 Text(
                                     prefs.tr("仅显示首个匹配媒体，叠层标记表示已收起"),
                                     style = MaterialTheme.typography.bodySmall,

@@ -1,7 +1,6 @@
 package com.hentaipark.hentai_park
 
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -43,9 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
@@ -140,7 +136,6 @@ private fun ComicChapterContent(
 ) {
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val appLocked = LocalAppLocked.current
-    val windowFocusCount = LocalWindowFocusCount.current
     val insetReader = LocalInsetReader.current
     DisposableEffect(activity, insetReader) {
         activity?.readerSystemBars = !insetReader
@@ -461,34 +456,10 @@ private fun ComicChapterContent(
             view.keepScreenOn = keepScreenOn
             onDispose { view.keepScreenOn = previous }
         }
-        val orientation = settings.choice("readerOrientation")
-        DisposableEffect(activity, orientation) {
-            val previous = activity?.requestedOrientation
-            activity?.requestedOrientation = when (orientation) {
-                "portrait" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-                "landscape" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
-            onDispose { if (previous != null) activity.requestedOrientation = previous }
-        }
+        ReaderWindowOrientation(settings.choice("readerOrientation"))
     }
 
-    // System bars immersive hide + re-hide on windowFocusCount changes
-    DisposableEffect(activity, overlay, options, windowFocusCount) {
-        val bars = activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView) }
-        val types = WindowInsetsCompat.Type.systemBars()
-        val previous = bars?.systemBarsBehavior
-        if (overlay || options) {
-            bars?.show(types)
-        } else {
-            bars?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            bars?.hide(types)
-        }
-        onDispose {
-            bars?.show(types)
-            if (previous != null) bars.systemBarsBehavior = previous
-        }
-    }
+    ReaderSystemBars(visible = overlay || options)
 
     val gray = settings.flag("readerGrayscale")
     val inverse = settings.flag("readerInvert")

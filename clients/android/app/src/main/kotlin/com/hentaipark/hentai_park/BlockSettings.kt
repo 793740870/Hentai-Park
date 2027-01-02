@@ -108,7 +108,7 @@ internal fun BlockSettings(prefs: ReaderPreferences, enabled: Boolean, save: (JS
         }
     }
     val presets = rules.optJSONObject("blockPresets") ?: JSONObject()
-    SettingsGroup(title = prefs.tr("预设屏蔽")) {
+    SettingsGroup(title = prefs.tr("预设屏蔽规则")) {
         for ((index, preset) in vocabulary.optJSONArray("presets").objects().withIndex()) {
             if (index > 0) SettingsDivider()
             val id = preset.getString("id")
@@ -128,7 +128,7 @@ internal fun BlockSettings(prefs: ReaderPreferences, enabled: Boolean, save: (JS
                 }) }, modifier = Modifier.clickable { expanded = !expanded })
             if (expanded) {
                 for ((setting, label, detail) in listOf(Triple("title", "同时匹配标题", "标题命中任意一项也会被屏蔽"),
-                    Triple("strong", "扩大匹配范围", "加入宽泛关键词，可能误屏蔽无关作品"))) {
+                    Triple("strong", "匹配更宽泛的关键词", "加入宽泛关键词，可能误屏蔽无关作品"))) {
                     SettingsDivider()
                     PrivacyChoice(prefs.tr(label), prefs.tr(detail), config.optBoolean(setting)) {
                         update(config.copyObject().put(setting,it))
@@ -155,7 +155,7 @@ internal fun BlockSettings(prefs: ReaderPreferences, enabled: Boolean, save: (JS
                 }
                 for ((key, entries) in listOf("entries" to ordinary, "strongEntries" to strong)) {
                     SettingsDivider()
-                    Text(prefs.tr(if (key == "entries") "普通规则" else "扩大范围规则"),
+                    Text(prefs.tr(if (key == "entries") "普通规则" else "宽泛关键词"),
                         Modifier.padding(horizontal = ParkGap.l).padding(top = ParkGap.m),
                         style = MaterialTheme.typography.titleSmall)
                     RuleList(prefs, enabled, entries, config.optJSONObject("aliases") ?: JSONObject(), null,

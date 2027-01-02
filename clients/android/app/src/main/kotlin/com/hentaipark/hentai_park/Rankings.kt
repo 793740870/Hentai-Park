@@ -307,7 +307,7 @@ internal fun Rankings(
         Failure("站点加载失败，请重试", prefs::tr) { reload++ }
         return
     }
-    val all = boards ?: run { PageLoading(); return }
+    val all = boards?.filterNot { it.category in prefs.hiddenDomains } ?: run { PageLoading(); return }
     if (all.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             RankingEmptyState(

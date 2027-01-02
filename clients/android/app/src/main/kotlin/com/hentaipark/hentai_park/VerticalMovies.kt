@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -437,7 +438,7 @@ private fun ShortVideoTailContent(
                 else -> {
                     val message = when {
                         allFiltered -> "内容已屏蔽"
-                        searchOnly -> "超级省流"
+                        searchOnly -> "首页和站点页均不自动加载作品"
                         hasMore -> "当前页没有可显示的短视频，可继续加载"
                         else -> "暂时没有更多短视频"
                     }
@@ -527,7 +528,8 @@ private fun ShortVideoTopBar(
     toggleAutoplay: (() -> Unit)? = null,
     extraActions: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
-    var menu by remember { mutableStateOf(false) }
+    val hasOtherActions = extraActions != null || onRefresh != null || onShortSettings != null || onSiteSettings != null
+    var menu by remember(hasOtherActions, showInfo) { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -590,7 +592,17 @@ private fun ShortVideoTopBar(
                         }
                     }
                 }
-                if (!drama || extraActions != null) {
+                if (!hasOtherActions && toggleAutoplay != null) {
+                    Row(
+                        Modifier.toggleable(autoplay, role = Role.Switch) { toggleAutoplay() }.heightIn(min = 48.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ParkGap.xs),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(prefs.tr("自动连播"), color = Color.White, style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.weight(1f, fill = false))
+                        Switch(checked = autoplay, onCheckedChange = null)
+                    }
+                } else if (hasOtherActions) {
                     Box {
                         IconButton(onClick = { menu = true }) {
                             Icon(painterResource(R.drawable.more_action), prefs.tr("更多"), tint = Color.White)
@@ -678,15 +690,17 @@ private fun ShortVideoSettingsSheet(prefs: ReaderPreferences, dismiss: () -> Uni
             HorizontalDivider()
             VerticalModeSetting(prefs, writes, inPlayer = true)
             SettingChoice(
-                prefs.tr("预加载视频数"),
+                prefs.tr("提前加载的视频数"),
                 prefs.shortPreload,
                 (0..20).associateWith(Int::toString),
             ) { writes.save { prefs.shortVideoCount(true, it) } }
             SettingChoice(
-                prefs.tr("保留已看视频数"),
+                prefs.tr("保留供回看的视频数"),
                 prefs.shortRetain,
                 (0..5).associateWith(Int::toString),
             ) { writes.save { prefs.shortVideoCount(false, it) } }
+            Text(prefs.tr("仅在当前页面保留视频缓冲，方便回看。设为 0 可关闭。"), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (writes.failed) Text(prefs.tr("保存失败，请重试"), color = MaterialTheme.colorScheme.error)
         }
     }
@@ -1181,8 +1195,11 @@ internal fun VerticalMovies(
     val canComment = (immersive || !drama) && capabilities?.optBoolean("comments") == true &&
         current?.item?.opt("commentsAvailable") != false
     val canInteract = !drama && capabilities?.optBoolean("interaction") == true
+    val canDownload = current != null && dramaWork?.downloaded != true &&
+        (current.attachment != null || current.item.optString("presentation") == "post" || capabilities?.optBoolean("videos", true) != false)
+    val canShowDetails = drama && dramaWork?.downloaded == false
     @Composable fun ClipDownload(tint: Color) {
-        if (current == null || dramaWork?.downloaded == true) return
+        if (current == null || !canDownload) return
         val book = remember(source, current) {
             val isPost = current.attachment != null || current.item.optString("presentation") == "post"
             val media = if (isPost) "article" else "video"
@@ -1206,7 +1223,7 @@ internal fun VerticalMovies(
                     scope = current.item.optJSONObject("downloadScope"),
                     tint = tint,
                 )
-            } else if (capabilities == null || capabilities.optBoolean("videos", true)) {
+            } else {
                 DetailDownload(
                     store = store,
                     book = book,
@@ -1502,15 +1519,14 @@ internal fun VerticalMovies(
                         autoplay = autoplay,
                         toggleAutoplay = if (immersive || !drama) { { autoplay = !autoplay } } else null,
                         onDramaSpeedClick = if (drama) { { showDramaSpeed = true } } else null,
-                        extraActions = if (immersive && current != null) { close ->
-                            if (dramaWork?.downloaded != true && (current.attachment != null ||
-                                    current.item.optString("presentation") == "post" || capabilities?.optBoolean("videos", true) != false)) {
+                        extraActions = if (immersive && current != null && (canDownload || canShowDetails || canInteract)) { close ->
+                            if (canDownload) {
                                 Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Text(prefs.tr("下载"), Modifier.weight(1f))
                                     ClipDownload(MaterialTheme.colorScheme.onSurface)
                                 }
                             }
-                            if (drama && dramaWork?.downloaded == false) {
+                            if (canShowDetails) {
                                 ParkMenuItem(prefs.tr("作品详情"), R.drawable.auto_stories) { close(); back() }
                             }
                             if (canInteract) ParkMenuItem(prefs.tr("原站互动"), R.drawable.thumb_up_action) {

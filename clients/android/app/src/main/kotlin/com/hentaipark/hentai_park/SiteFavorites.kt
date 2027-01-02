@@ -25,13 +25,16 @@ import uniffi.park_ffi.*
 internal fun SiteFavorites(store: ProgressStore, prefs: ReaderPreferences, catalog: List<JSONObject>,
                            back: () -> Unit, open: (String, JSONObject, PlaybackSeed?) -> Unit) {
     val sites = catalog.filter { it.optBoolean("favorites") && it.optBoolean("enabled", true) }
+    val pickerScroll = rememberScrollState()
     var selected by rememberSaveable { mutableStateOf("") }
     val current = sites.firstOrNull { it.optString("key") == selected }
     LaunchedEffect(current, sites.isNotEmpty()) {
         if (current == null && sites.isNotEmpty()) selected = ""
     }
     BackHandler { if (current == null) back() else selected = "" }
-    Column(Modifier.fillMaxSize()) {
+    val frame = if (current == null) Modifier.fillMaxSize().wrapContentWidth().widthIn(max = 720.dp)
+        else Modifier.fillMaxSize()
+    Column(frame) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = ParkGap.iconEdge),
             verticalAlignment = Alignment.CenterVertically,
@@ -46,7 +49,7 @@ internal fun SiteFavorites(store: ProgressStore, prefs: ReaderPreferences, catal
             if (sites.isEmpty()) {
                 ParkEmptyState(R.drawable.nav_favorites, prefs.tr("暂无内容"), compact = true)
             } else {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column(Modifier.verticalScroll(pickerScroll)) {
                     Text(
                         prefs.tr("选择站点"),
                         Modifier.padding(horizontal = ParkGap.page, vertical = ParkGap.s),

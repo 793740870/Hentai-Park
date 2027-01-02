@@ -16,7 +16,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -145,6 +149,9 @@ internal object Dictionaries {
     }
 }
 
+// Input and adjacent controls can be independent lazy-list children; apply the same outer bounds to each.
+internal fun Modifier.searchColumn() = fillMaxWidth().wrapContentWidth().widthIn(max = 720.dp).fillMaxWidth()
+
 @Composable
 internal fun SearchField(
     value: TextFieldValue, change: (TextFieldValue) -> Unit, sites: List<SuggestionSite>,
@@ -213,7 +220,10 @@ internal fun SearchField(
         }
     }
     val hintText = translatedHint ?: prefs.tr(label)
-    ParkSearchSurface(focused, Modifier.widthIn(max = 720.dp).fillMaxWidth().pageSearchPadding()) {
+    var inputBottom by remember { mutableIntStateOf(0) }
+    ParkSearchSurface(focused, Modifier.searchColumn().onGloballyPositioned {
+        inputBottom = it.positionInWindow().y.toInt() + it.size.height
+    }.pageSearchPadding()) {
         BasicTextField(
             value = value,
             onValueChange = { clipboardError = null; change(it) },
@@ -276,7 +286,7 @@ internal fun SearchField(
     clipboardError?.let {
         Text(
             text = prefs.tr(it),
-            modifier = Modifier.padding(horizontal = ParkGap.page, vertical = 2.dp),
+            modifier = Modifier.searchColumn().padding(horizontal = ParkGap.page, vertical = 2.dp),
             style = MaterialTheme.typography.bodySmall,
             color = colors.error,
         )
@@ -289,11 +299,25 @@ internal fun SearchField(
             if (size == 20) return@buildList
         }
     }
-    if (rows.isNotEmpty()) LazyColumn(Modifier.heightIn(max = 224.dp)) {
-        items(rows) { item ->
-            ListItem(headlineContent = { Text(item.label) },
-                supportingContent = item.subtitle.takeIf(String::isNotEmpty)?.let { { Text(it) } },
-                modifier = Modifier.clickable { search(item.keyword, item.site) })
+    if (rows.isEmpty()) return
+    val density = LocalDensity.current
+    val bottom = LocalWindowInfo.current.containerSize.height - WindowInsets.safeDrawing.getBottom(density)
+    val remaining = with(density) { (bottom - inputBottom).coerceAtLeast(0).toDp() }
+    Surface(
+        modifier = Modifier.searchColumn().padding(horizontal = ParkGap.page).heightIn(max = minOf(224.dp, remaining)),
+        color = colors.panelFill, shape = MaterialTheme.shapes.small,
+    ) {
+        LazyColumn {
+            items(rows) { item ->
+                ListItem(
+                    headlineContent = { Text(item.label, style = MaterialTheme.typography.bodyLarge) },
+                    supportingContent = item.subtitle.takeIf(String::isNotEmpty)?.let {
+                        { Text(it, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant) }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = colors.panelFill),
+                    modifier = Modifier.heightIn(min = 56.dp).clickable { search(item.keyword, item.site) },
+                )
+            }
         }
     }
 }

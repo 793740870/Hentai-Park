@@ -12,6 +12,9 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import uniffi.park_ffi.ProgressStore
@@ -199,6 +202,8 @@ internal fun LibraryHeader(
     toggleGrid: () -> Unit,
     actions: List<LibraryMenuAction>,
     onUpdates: (() -> Unit)? = null,
+    unseenUpdates: Boolean = false,
+    onHistory: (() -> Unit)? = null,
     select: (() -> Unit)? = null,
     showTools: Boolean = true,
     activeFilter: Boolean = filters.advanced || filters.media.isNotEmpty() || filters.status.isNotEmpty(),
@@ -207,11 +212,14 @@ internal fun LibraryHeader(
     var translating by remember { mutableStateOf(false) }
     if (translating) PageTranslationSheet(prefs, filters.translation, { translating = false }) { filters.translation = it }
     Column(Modifier.fillMaxWidth()) {
-        if (!compactSearchIme()) Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(start=16.dp, end=4.dp), verticalAlignment=Alignment.CenterVertically) {
-            if (onUpdates != null) ShelfSegments(prefs, false, onUpdates, Modifier.weight(1f))
+        if (!compactSearchIme()) ShelfToolbar(prefs, onHistory != null) { compact ->
+            if (onHistory != null) ShelfSegments(prefs, false, onHistory, Modifier.weight(1f))
             else ParkBarTitle(prefs.tr(title))
             if (showTools) {
-                IconButton(enabled=enabled, onClick=toggleGrid) {
+                if (!compact && select != null && onUpdates != null) IconButton(enabled = enabled, onClick = select) {
+                    Icon(painterResource(R.drawable.select_action), prefs.tr("批量选择"))
+                }
+                if (!compact) IconButton(enabled=enabled, onClick=toggleGrid) {
                     Icon(painterResource(if (grid) R.drawable.list_action else R.drawable.grid_action), prefs.tr(if (grid) "切换为列表" else "切换为网格"))
                 }
                 IconToggleButton(checked=filters.advanced, enabled=enabled, onCheckedChange={ filters.advanced=it }) {
@@ -227,8 +235,18 @@ internal fun LibraryHeader(
                 ParkDropdownMenu(expanded=menu, onDismissRequest={menu=false}) {
                     var hasSection = false
                     if (showTools) {
-                        ParkMenuSection(prefs.tr("显示"))
+                        if (compact && select != null) {
+                            ParkMenuItem(prefs.tr("批量选择"), R.drawable.select_action, enabled) { menu = false; select() }
+                        }
+                        ParkMenuSection(prefs.tr("显示"), showDivider = compact && select != null)
                         hasSection = true
+                        if (compact) {
+                            ParkMenuItem(prefs.tr(if (grid) "切换为列表" else "切换为网格"),
+                                if (grid) R.drawable.list_action else R.drawable.grid_action, enabled) {
+                                menu = false
+                                toggleGrid()
+                            }
+                        }
                         ParkMenuItem(prefs.tr("内容翻译"), R.drawable.translate_action) {
                             menu = false; translating = true
                         }
@@ -245,12 +263,21 @@ internal fun LibraryHeader(
                 }
             }
         }
-        if (showTools) Row(Modifier.fillMaxWidth().pageSearchPadding(trailingAction = true),
+        if (showTools || onUpdates != null) Row(Modifier.fillMaxWidth().pageSearchPadding(trailingAction = true),
             horizontalArrangement = Arrangement.spacedBy(ParkGap.xs),
             verticalAlignment = Alignment.CenterVertically) {
-            ParkSearchInput(filters.query, { filters.query = it }, prefs.tr(if (onUpdates != null) "搜索书架" else "搜索书库"),
+            if (showTools) ParkSearchInput(filters.query, { filters.query = it }, prefs.tr(if (onUpdates != null) "搜索书架" else "搜索书库"),
                 Modifier.weight(1f))
-            if (select != null) TextButton(enabled = enabled, onClick = select, modifier = Modifier.widthIn(max = 124.dp)) {
+            else Spacer(Modifier.weight(1f))
+            if (onUpdates != null) {
+                TextButton(onClick = onUpdates, modifier = Modifier.widthIn(max = 124.dp).heightIn(min = 48.dp)) {
+                    Text(prefs.tr("近期更新"))
+                    if (unseenUpdates) {
+                        Spacer(Modifier.width(ParkGap.xs))
+                        Badge()
+                    }
+                }
+            } else if (select != null) TextButton(enabled = enabled, onClick = select, modifier = Modifier.widthIn(max = 124.dp)) {
                 Text(prefs.tr("批量选择"))
             }
         }
@@ -345,12 +372,34 @@ private fun LibraryChoice(all: String, selected: String, options: Map<String, St
 
 
 @Composable
-internal fun ShelfSegments(prefs: ReaderPreferences, updates: Boolean, switch: () -> Unit, modifier: Modifier = Modifier) {
+internal fun ShelfToolbar(
+    prefs: ReaderPreferences, hasTabs: Boolean, startAtEdge: Boolean = false,
+    content: @Composable RowScope.(compact: Boolean) -> Unit,
+) {
+    val padding = if (startAtEdge) ParkGap.iconEdge else ParkGap.page
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = padding, end = ParkGap.iconEdge)) {
+        val compact = if (!hasTabs) false else {
+            val measure = rememberTextMeasurer()
+            val style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold)
+            val width = with(LocalDensity.current) {
+                fun label(key: String) = maxOf(48.dp, measure.measure(prefs.tr(key), style).size.width.toDp() + ParkGap.xs * 2)
+                label("收藏") + label("历史")
+            }
+            maxWidth < width + 48.dp * 4
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            content(compact)
+        }
+    }
+}
+
+@Composable
+internal fun ShelfSegments(prefs: ReaderPreferences, history: Boolean, switch: () -> Unit, modifier: Modifier = Modifier) {
     val scroll = rememberScrollState()
-    LaunchedEffect(updates, scroll.maxValue) { scroll.scrollTo(if (updates) scroll.maxValue else 0) }
+    LaunchedEffect(history, scroll.maxValue) { scroll.scrollTo(if (history) scroll.maxValue else 0) }
     Row(modifier.horizontalScroll(scroll).selectableGroup(), verticalAlignment=Alignment.CenterVertically) {
-        for ((index, title) in listOf("收藏","更新").withIndex()) {
-            val selected = (index == 1) == updates
+        for ((index, title) in listOf("收藏","历史").withIndex()) {
+            val selected = (index == 1) == history
             ParkTab(prefs.tr(title), selected) { if (!selected) switch() }
         }
     }

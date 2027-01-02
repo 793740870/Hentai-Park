@@ -63,24 +63,28 @@ internal fun AggregateSearch(
     // The storage contract accepts ["all"] or ["domain", id]; a temporary
     // media/dimension refinement must not orphan existing search history.
     val bucket = remember(domain) { if (domain.isEmpty()) listOf("all") else listOf("domain", domain) }
-    val showModeSwitch = remember(referenceSites) {
-        referenceSites.any { it.optBoolean("metadata") || (it.optBoolean("rankingOnly") && it.optBoolean("metadataDetail")) }
+    val visibleReferences = remember(referenceSites, prefs.hiddenDomains) {
+        referenceSites.filterNot { it.optString("category", "other") in prefs.hiddenDomains }
+    }
+    val showModeSwitch = remember(visibleReferences) {
+        visibleReferences.any { it.optBoolean("metadata") || (it.optBoolean("rankingOnly") && it.optBoolean("metadataDetail")) }
     }
     var metadataMode by rememberSaveable { mutableStateOf(false) }
-    val scopedDomains = remember(prefs.domainOrder, dimension, media, metadataMode) {
-        searchScopeDomains(prefs.domainOrder, dimension, if (metadataMode) "all" else media)
+    val scopedDomains = remember(prefs.domainOrder, prefs.hiddenDomains, dimension, media, metadataMode) {
+        searchScopeDomains(prefs.domainOrder, dimension, if (metadataMode) "all" else media).filterNot { it in prefs.hiddenDomains }
     }
-    val browseableMetadata = remember(referenceSites, domain, scopedDomains) {
-        referenceSites.filter { site ->
-            if (domain.isNotEmpty()) site.hasMetadataFor(domain)
+    val browseableMetadata = remember(visibleReferences, domain, scopedDomains) {
+        visibleReferences.filter { site ->
+            if (domain.isNotEmpty()) domain in scopedDomains && site.hasMetadataFor(domain)
             else site.optBoolean("metadata") && scopedDomains.any { site.hasMetadataFor(it) }
         }
     }
-    val sites = remember(metadataMode, browseableMetadata, available, domain, scopedDomains) {
+    val sites = remember(metadataMode, browseableMetadata, available, domain, scopedDomains, prefs.hiddenDomains) {
         if (metadataMode) {
             browseableMetadata.filter { !it.optBoolean("rankingOnly") && it.optBoolean("search") }
         } else {
             available.filter { site ->
+                if (site.optString("category", "other") in prefs.hiddenDomains) return@filter false
                 if (site.optBoolean("metadata")) {
                     if (domain.isEmpty()) scopedDomains.any { site.hasMetadataFor(it) }
                     else domain in scopedDomains && site.hasMetadataFor(domain)
@@ -110,7 +114,12 @@ internal fun AggregateSearch(
     var fromGroup by rememberSaveable { mutableStateOf(false) }
     var siteQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by remember{mutableStateOf<JSONObject?>(null)}
-    val active=remember(revision){targets.associateWith { mutableStateOf<SiteResults?>(null) }}
+    // Saved search targets may predate a change in category visibility.
+    val allowedTargets = remember(targets, sites, prefs.aggregateExcluded) {
+        val keys = sites.mapTo(mutableSetOf()) { it.getString("key") }
+        targets.filter { it in keys && it !in prefs.aggregateExcluded }
+    }
+    val active=remember(revision, allowedTargets){allowedTargets.associateWith { mutableStateOf<SiteResults?>(null) }}
     val concurrent=remember{Semaphore(4)}
     val filter=remember(prefs.filterJson){if (prefs.hasBlockRules) prefs.contentFilter() else null}
     DisposableEffect(filter){onDispose{filter?.close()}}
@@ -130,8 +139,8 @@ internal fun AggregateSearch(
         }
     }
     LaunchedEffect(bucket) { historyChange(KeywordHistoryEdit.Read) }
-    val declared = remember(referenceSites, scopedDomains) {
-        JSONArray(referenceSites.filter { it.optString("category") in scopedDomains }).toString()
+    val declared = remember(visibleReferences, scopedDomains) {
+        JSONArray(visibleReferences.filter { it.optString("category") in scopedDomains }).toString()
     }
     var refs by remember(declared,input.text,domain){mutableStateOf<List<WorkReference>>(emptyList())}
     LaunchedEffect(declared,input.text,domain){
@@ -210,9 +219,9 @@ internal fun AggregateSearch(
         }}
     }
     // 切换检索词同时取消所有分页和首屏请求。状态只归属于提交时选中的站点。
-    val searches=remember(revision){CoroutineScope(scope.coroutineContext+SupervisorJob(scope.coroutineContext[Job]))}
+    val searches=remember(revision, allowedTargets){CoroutineScope(scope.coroutineContext+SupervisorJob(scope.coroutineContext[Job]))}
     DisposableEffect(searches){onDispose{searches.cancel()}}
-    LaunchedEffect(revision){if(term.isNotBlank())for(key in targets)searches.launch{load(key)}}
+    LaunchedEffect(searches){if(term.isNotBlank())for(key in allowedTargets)searches.launch{load(key)}}
     BackHandler(selectedSource!=null){
         if (siteQuery != null && selectedId != null) { selectedId=null;preview=null }
         else { selectedSource=null;selectedId=null;siteQuery=null;fromGroup=false;preview=null }
@@ -240,7 +249,7 @@ internal fun AggregateSearch(
         revision++
     }
     fun reconcileScope(preferMedia: Boolean = false) {
-        fun choices() = searchScopeDomains(prefs.domainOrder, dimension, if (metadataMode) "all" else media)
+        fun choices() = searchScopeDomains(prefs.domainOrder, dimension, if (metadataMode) "all" else media).filterNot { it in prefs.hiddenDomains }
         var compatible = choices()
         if (compatible.isEmpty()) {
             // For example, novels only exist in the 3D group. Keep the user's
@@ -277,7 +286,7 @@ internal fun AggregateSearch(
             if (showModeSwitch && !compactSearchIme() && (!foldFilters || expandFilters)) {
                 FlowRow(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .searchColumn()
                         .padding(horizontal = ParkGap.page, vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(ParkGap.s),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -326,7 +335,7 @@ internal fun AggregateSearch(
                 val included = sites.count { it.optString("key") !in prefs.aggregateExcluded }
                 val scopeLabel = if (included == 0) prefs.tr("没有可参与本次聚合搜索的站点，请重新选择范围。")
                     else prefs.tr("搜索词可能发送至 {count} 个站点", mapOf("count" to included.toString()))
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                Row(Modifier.searchColumn().heightIn(min = 48.dp)
                     .clickable(role = Role.Button, onClickLabel = prefs.tr("参与搜索的站点")) { settings = true }
                     .padding(horizontal = ParkGap.page, vertical = ParkGap.s),
                     horizontalArrangement = Arrangement.spacedBy(ParkGap.s),
@@ -341,14 +350,14 @@ internal fun AggregateSearch(
                     }
                 }
             }
-            if (foldFilters) {
+            if (foldFilters) Box(Modifier.searchColumn()) {
                 TextButton(onClick = { expandFilters = !expandFilters }, modifier = Modifier.padding(horizontal = ParkGap.s)) {
-                    Text(prefs.tr("筛选") + " · " + prefs.tr(if (expandFilters) "收起" else "展开") + " · " + targets.size)
+                    Text(prefs.tr("筛选") + " · " + prefs.tr(if (expandFilters) "收起" else "展开") + " · " + allowedTargets.size)
                 }
             }
             if (!foldFilters || expandFilters) FlowRow(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .searchColumn()
                     .padding(horizontal = ParkGap.page, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(ParkGap.s),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -378,14 +387,15 @@ internal fun AggregateSearch(
                     if (term.isNotBlank()) PageTranslationAction(prefs, translation, icon = false) { translation = it }
                 }
                 if (term.isNotBlank()) {
-                    ParkTool(prefs.tr("站点") + " · " + targets.size + "/" + sites.size, R.drawable.tune, sites.isNotEmpty()) { settings = true }
+                    ParkTool(prefs.tr("站点") + " · " + allowedTargets.size + "/" + sites.size, R.drawable.tune, sites.isNotEmpty()) { settings = true }
                 }
                 if (term.isNotBlank() && input.text.trim() != term) {
                     Text(prefs.tr("搜索") + " · " + term, style = MaterialTheme.typography.bodySmall)
                 }
             }
-            HorizontalDivider(Modifier.padding(horizontal = ParkGap.page), color = MaterialTheme.colorScheme.outlineVariant)
-            if(saveError)Text(prefs.tr("保存失败，请重试"))
+            HorizontalDivider(Modifier.searchColumn().padding(horizontal = ParkGap.page), color = MaterialTheme.colorScheme.outlineVariant)
+            if (saveError) Text(prefs.tr("保存失败，请重试"), Modifier.searchColumn().padding(horizontal = ParkGap.page),
+                color = MaterialTheme.colorScheme.error)
         }
         if (!metadataMode && refs.isNotEmpty()) item {
             Text(prefs.tr("直达作品"), Modifier.padding(horizontal = ParkGap.page, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, fontFamily = FontFamily.Serif)
@@ -477,7 +487,7 @@ internal fun AggregateSearch(
                 }
             }
         }
-        if (term.isNotBlank() && targets.isEmpty()) item {
+        if (term.isNotBlank() && allowedTargets.isEmpty()) item {
             Column(Modifier.fillMaxWidth().padding(ParkGap.page)) {
                 Text(prefs.tr(when {
                     sites.isNotEmpty() -> "没有可参与本次聚合搜索的站点，请重新选择范围。"

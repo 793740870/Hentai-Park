@@ -32,49 +32,52 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 
 internal val settingsGroups = listOf(
-    "使用" to listOf("外观", "阅读", "播放设置", "短视频", "书架与下载", "搜索与翻译", "AI 服务设置"),
-    "连接与隐私" to listOf("网络", "隐私与安全", "订阅与通知","内容过滤"),
-    "数据" to listOf("站点", "存储", "备份", "关于"),
+    "界面与浏览" to listOf("外观", "搜索与翻译", "内容过滤"),
+    "阅读与播放" to listOf("阅读", "播放设置", "短视频"),
+    "书库" to listOf("书架与下载", "订阅与通知"),
+    "站点与服务" to listOf("站点", "网络", "AI 服务设置"),
+    "应用与数据" to listOf("隐私与安全", "存储", "备份", "关于"),
 )
 // Only static labels from nested pages belong in the index. Opening those
 // pages just to search would also load site data and sensitive editor drafts.
 private val settingsLabels = mapOf(
-    "外观" to listOf("主题", "强调色", "界面语言", "发现页的分类", "每行封面数", "每行预览数", "优先最新",
+    "外观" to listOf("主题", "强调色", "界面语言", "发现首页显示的分类", "每行封面数", "详情页每行预览图数", "优先显示站点的最新作品",
         "只用在主要操作、进度、未读和选中状态上",
-        "显示已收藏标记", "相册列数", "收起同一作品的媒体", "高级", "屏幕刷新率", "自动（跟随屏幕最高刷新率）"),
-    "阅读" to listOf("漫画", "小说", "字号", "预加载页数", "默认阅读模式", "双页显示", "首页单独显示",
-        "拆分宽页", "翻页动画", "页间距", "裁剪白边", "点击翻页", "点击区域", "左右反转点击区域",
-        "上下反转点击区域", "音量键翻页", "背景颜色", "屏幕方向", "显示页码", "保持屏幕常亮",
-        "滤镜", "调暗", "护眼（暖色）", "灰度", "反色", "重置滤镜", "朗读速度", "自动滚动速度",
+        "显示已收藏标记", "相册列数", "默认收起同一作品的图片和视频", "高级", "屏幕刷新率", "自动（跟随屏幕最高刷新率）"),
+    "阅读" to listOf("漫画", "小说", "字号", "提前加载的漫画页数", "漫画默认翻页方式", "双页显示", "双页模式下单独显示第一页",
+        "将宽图拆成左右两页", "翻页动画", "页间距", "裁剪白边", "点击翻页", "点击翻页区域", "左右对调翻页区域",
+        "上下对调翻页区域", "音量键翻页", "背景颜色", "屏幕方向", "显示页码", "保持屏幕常亮",
+        "滤镜", "画面调暗程度", "暖色滤镜强度", "灰度", "反色", "重置滤镜", "朗读速度", "自动滚动速度",
         "阅读模式", "阅读主题", "行距", "字体", "字距", "段间距", "页边距", "粗体", "两端对齐", "首行缩进",
-        "亮度跟随系统", "亮度", "底部状态栏"),
-    "播放设置" to listOf("音声", "后台播放", "直播弹幕", "弹幕显示区域", "双击快进/快退秒数", "长按倍速"),
-    "短视频" to listOf("预加载视频数", "保留已看视频数"),
-    "书架与下载" to listOf("更新策略", "收藏时选择分类", "管理分类", "读完后删除", "已读章节", "仅在 Wi-Fi 下下载",
-        "使用移动数据时暂停，连上 Wi-Fi 后自动继续", "自动下载新章节", "书库更新发现新章节后自动加入下载队列",
-        "显示", "收藏", "浏览历史", "未读数徽标", "已下载徽标", "站点图标", "下载并发", "同时下载站点数",
-        "每站同时下载作品数", "每个下载任务的并发页数", "导出 PDF", "每个文件最多页数", "备份与恢复"),
+        "亮度跟随系统", "亮度", "显示阅读状态栏"),
+    "播放设置" to listOf("音声", "在后台继续播放音声", "直播弹幕", "弹幕显示区域", "双击快进或快退的时长", "长按时的播放速度"),
+    "短视频" to listOf("竖屏播放模式", "标准模式", "沉浸模式", "提前加载的视频数", "保留供回看的视频数", "仅在当前页面保留视频缓冲，方便回看。设为 0 可关闭。"),
+    "书架与下载" to listOf("收藏更新设置", "检查收藏更新的频率", "仅检查多章节作品的更新", "跳过有未读章节的作品", "检查更新时跳过尚未阅读的作品", "收藏时选择分类", "管理分类", "下载与清理", "自动删除已读章节的下载文件", "已读章节", "仅在 Wi-Fi 下下载",
+        "使用移动数据时暂停，连上 Wi-Fi 后自动继续", "自动下载收藏作品的新章节", "书库更新发现新章节后自动加入下载队列",
+        "浏览历史", "历史记录显示位置", "继续看", "发现页顶部", "收藏页签",
+        "视图布局", "收藏视图", "下载视图", "历史视图", "收藏页显示信息", "显示未读章节数", "显示已下载标记", "只下载了部分章节的作品也会显示此标记。", "显示来源站点", "同时下载上限", "同时下载的站点数",
+        "每个站点同时下载的作品数", "每个任务同时下载的漫画页数", "导出 PDF", "每个 PDF 的页数上限", "备份与恢复"),
     "搜索与翻译" to listOf("自动翻译搜索关键词", "按站点语言补充译词，无痕模式下暂停", "自动翻译可见内容",
         "标题、简介等远端文字按界面语言显示，原文保留", "翻译服务", "自定义 API", "参与搜索的站点", "多语言搜索",
         "官方标签翻译包", "翻译包管理", "按站点和语言下载、更新或删除翻译包", "提醒下载标签词库", translationNotice),
-    "AI 服务设置" to listOf("接口地址", "模型名称", "获取模型", "API 密钥", "系统 Prompt", "温度", "最大输出 Token 数",
+    "AI 服务设置" to listOf("接口地址", "模型名称", "获取模型", "API 密钥", "系统提示词", "回答随机性（温度）", "最大输出 Token 数",
         "上下文 Token 数", "清除已保存的密钥", "留空保留已保存的密钥；更换服务地址时需重新填写。"),
-    "网络" to listOf("HTTP 代理", "每个站点的图片并发数", "省流量模式", "自定义 DoH", "备用 DNS",
+    "网络" to listOf("HTTP 代理", "每个站点同时加载的图片数", "省流量模式", "首页只显示站点入口", "首页和站点页均不自动加载作品", "自定义加密 DNS 地址（DoH）", "解析失败时使用 Google DNS",
         "原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。"),
-    "隐私与安全" to listOf("无痕模式", "暂停记录历史、阅读进度与已读状态", "在线搜索联想",
+    "隐私与安全" to listOf("无痕模式", "暂停记录历史、阅读进度与已读状态", "联网获取搜索建议",
         "开启后，输入中的关键词可能发送给多个站点。无痕模式下暂停。", "模糊封面", "在列表与预览中模糊所有封面",
         "应用锁", "离开多久后重新锁定", "防截屏与多任务预览", "最近任务中隐藏内容，并禁止截屏（Android）",
-        "回复解锁并获取链接", "这个站点不再询问"),
+        "回复解锁并获取链接", "获取链接时，应用会用你的账号公开回复，不再询问。"),
     "订阅与通知" to listOf("自动检查订阅更新", "管理订阅站点与提醒", "订阅数量"),
-    "内容过滤" to listOf("规则语法", "已屏蔽作品", "已屏蔽作者", "预设屏蔽", "同时匹配标题", "扩大匹配范围",
-        "普通规则", "扩大范围规则", "屏蔽词", "编辑屏蔽规则", "测试屏蔽规则"),
+    "内容过滤" to listOf("规则语法", "已屏蔽作品", "已屏蔽作者", "预设屏蔽规则", "同时匹配标题", "匹配更宽泛的关键词",
+        "普通规则", "宽泛关键词", "屏蔽词", "编辑屏蔽规则", "测试屏蔽规则"),
     "站点" to listOf("站点管理", "检测可用性", "测速并自动排序", "添加站点"),
-    "存储" to listOf("存储空间", "主页数据缓存", "媒体缓存", "书库数据库", "备份文件", "下载占用空间", "下载位置",
-        "删除已读章节的下载", "只删除标记为已读的漫画章节，本地导入不受影响", "清除某个站点的 Cookie"),
-    "备份" to listOf("备份与恢复", "创建备份", "选择备份文件", "备份密码", "保留份数", "密码加密",
-        "自动备份", "备份目录", "备份内容", "应用设置", "站点列表与站点设置", "站点登录与确认状态",
+    "存储" to listOf("存储空间", "主页数据缓存", "图片与订阅媒体缓存", "书库数据库", "备份文件", "下载占用空间", "下载位置",
+        "删除已读章节的下载文件", "只删除已读漫画章节的下载文件。再次离线阅读需重新下载。本地导入的作品不受影响。", "清除站点 Cookie", "清除后可能需要重新登录或再次通过站点验证。"),
+    "备份" to listOf("备份与恢复", "创建备份", "选择备份文件", "备份密码", "自动备份保留份数", "用密码加密备份",
+        "自动备份频率", "打开应用或回到前台时，若已到设定时间，就会自动备份。", "书库备份不含离线章节和媒体缓存。", "备份目录", "备份内容", "应用设置", "站点列表与站点设置", "站点登录与确认状态",
         "新自动备份使用本机密钥加密，仅可在本机恢复。"),
-    "关于" to listOf("HentaiPark", "启动时检查软件更新", "启动时检查插件更新", "检查软件更新", "不再提示版本降级",
+    "关于" to listOf("HentaiPark", "详细调试日志", "退出后保留日志", "隐藏日志中的主机名和系统版本详情", "启动时检查软件更新", "启动时检查插件更新", "检查软件更新", "不再提示版本降级",
         "每次启动检查软件版本，有更新时提示，确认后在应用内下载并由系统确认安装。",
         "每次启动检查官方插件，有更新时提示，确认后才安装。",
         "当前版本高于正式版时，不再提示安装较低的正式版本。", "诊断", "运行日志", "查看应用错误、崩溃堆栈与系统退出信息", "开源许可证", "AGPL-3.0-only"),
@@ -163,13 +166,14 @@ internal fun ReaderPreferences.sectionSummary(section: String): String = when(se
     "阅读" -> tr(listOf("上下滚动（条漫）","左右翻页（从左到右）","左右翻页（日漫，从右到左）")[readerMode])
     "播放设置" -> tr("长按 {speed} 倍速，双击跳转 {seconds} 秒", mapOf("speed" to videoLongPressSpeed.toString(), "seconds" to videoDoubleTapSeekSeconds.toString()))
     "短视频" -> tr("预加载 {preload} 条，保留已看 {retained} 条",mapOf("preload" to shortPreload.toString(),"retained" to shortRetain.toString()))
-    "书架与下载" -> if(libraryHours==0) tr("不自动检查更新") else tr("每 {hours} 小时检查更新",mapOf("hours" to libraryHours.toString()))
+    "书架与下载" -> tr("收藏更新") + " · " + if (libraryHours == 0) tr("已关闭")
+        else tr("每 {hours} 小时", mapOf("hours" to libraryHours.toString()))
     "搜索与翻译" -> tr("多语言搜索、内容翻译")
     "内容过滤" -> if (hasBlockRules) tr("已启用") else tr("未屏蔽标签")
     "AI 服务设置" -> tr("酒馆")
-    "网络" -> tr("省流量模式") + " · " + tr(when (dataSavingMode) { "standard" -> "普通省流"; "super" -> "超级省流"; else -> "关" })
+    "网络" -> tr("省流量模式") + " · " + tr(when (dataSavingMode) { "standard" -> "首页只显示站点入口"; "super" -> "首页和站点页均不自动加载作品"; else -> "关" })
     "隐私与安全" -> listOfNotNull("无痕模式".takeIf {incognito}, "应用锁".takeIf {locked}, "模糊封面".takeIf {blurCovers}, "防截屏".takeIf {secure}).joinToString(" · ", transform=::tr)
-    "订阅与通知" -> tr(if(subscriptionHours>0) "自动检查" else "已关闭")
+    "订阅与通知" -> tr("自动检查订阅更新") + " · " + tr(if (subscriptionHours > 0) "已启用" else "已关闭")
     "存储" -> tr("缓存、下载、数据库占用与清理")
     "备份" -> tr(if(backupHours>0) "自动备份已开启" else "自动备份已关闭")
     else -> ""
@@ -306,11 +310,11 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                         save { prefs.columns(it) }
                     }
                     SettingsDivider()
-                    SettingChoice(prefs.tr("每行预览数"), prefs.previewColumns, mapOf(0 to prefs.tr("自动")) + (2..8).associateWith { it.toString() }) {
+                    SettingChoice(prefs.tr("详情页每行预览图数"), prefs.previewColumns, mapOf(0 to prefs.tr("自动")) + (2..8).associateWith { it.toString() }) {
                         save { prefs.changePreviewColumns(it) }
                     }
                     SettingsDivider()
-                    SettingsSwitch(prefs.tr("优先最新"), prefs.homePreferLatest) {
+                    SettingsSwitch(prefs.tr("优先显示站点的最新作品"), prefs.homePreferLatest) {
                         save { prefs.setPreferLatest(it) }
                     }
                     SettingsDivider()
@@ -323,7 +327,7 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                         save { prefs.changeAlbumColumns(it) }
                     }
                     SettingsDivider()
-                    SettingsSwitch(prefs.tr("收起同一作品的媒体"), prefs.albumCollapsed) {
+                    SettingsSwitch(prefs.tr("默认收起同一作品的图片和视频"), prefs.albumCollapsed) {
                         save { prefs.changeAlbumCollapsed(it) }
                     }
                 }
@@ -349,14 +353,14 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                     SettingsDivider()
                     SettingAction(prefs.tr("小说"), prefs.tr("字号") + " · " + prefs.fontSize.toInt()) { novel = true }
                     SettingsDivider()
-                    SettingChoice(prefs.tr("预加载页数"), prefs.preloadPages, (0..10).associateWith(Int::toString)) {
+                    SettingChoice(prefs.tr("提前加载的漫画页数"), prefs.preloadPages, (0..10).associateWith(Int::toString)) {
                         save { prefs.setComicPreload(it) }
                     }
                 }
             }
             "播放设置" -> {
                 SettingsGroup(prefs.tr("音声")) {
-                    SettingsSwitch(prefs.tr("后台播放"), prefs.voiceBackground) {
+                    SettingsSwitch(prefs.tr("在后台继续播放音声"), prefs.voiceBackground) {
                         save { prefs.setVoiceBackgroundPlayback(it) }
                     }
                 }
@@ -365,25 +369,25 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                         danmakuAreaNames.mapValues { prefs.tr(it.value) }) { save { prefs.saveDanmakuArea(it) } }
                 }
                 SettingsGroup(prefs.tr("视频")) {
-                    SettingChoice(prefs.tr("双击快进/快退秒数"), prefs.videoDoubleTapSeekSeconds,
+                    SettingChoice(prefs.tr("双击快进或快退的时长"), prefs.videoDoubleTapSeekSeconds,
                         videoDoubleTapSeekOptions.associateWith { prefs.tr("{seconds}秒", mapOf("seconds" to it.toString())) },
                     ) { save { prefs.setVideoDoubleTapSeekSeconds(it) } }
                     SettingsDivider()
-                    SettingChoice(prefs.tr("长按倍速"), prefs.videoLongPressSpeed,
+                    SettingChoice(prefs.tr("长按时的播放速度"), prefs.videoLongPressSpeed,
                         videoLongPressSpeedOptions.associateWith { prefs.tr("{speed} 倍速", mapOf("speed" to it.toString())) },
                     ) { save { prefs.setVideoLongPressSpeed(it) } }
                 }
             }
-            "短视频" -> SettingsGroup {
+            "短视频" -> SettingsGroup(footer = prefs.tr("仅在当前页面保留视频缓冲，方便回看。设为 0 可关闭。")) {
                 VerticalModeSetting(prefs, writes)
                 SettingsDivider()
-                SettingChoice(prefs.tr("预加载视频数"), prefs.shortPreload, (0..20).associateWith(Int::toString)) { save { prefs.shortVideoCount(true, it) } }
+                SettingChoice(prefs.tr("提前加载的视频数"), prefs.shortPreload, (0..20).associateWith(Int::toString)) { save { prefs.shortVideoCount(true, it) } }
                 SettingsDivider()
-                SettingChoice(prefs.tr("保留已看视频数"), prefs.shortRetain, (0..5).associateWith(Int::toString)) { save { prefs.shortVideoCount(false, it) } }
+                SettingChoice(prefs.tr("保留供回看的视频数"), prefs.shortRetain, (0..5).associateWith(Int::toString)) { save { prefs.shortVideoCount(false, it) } }
             }
             "书架与下载" -> {
                 SettingsGroup {
-                    SettingAction(prefs.tr("更新策略")) { writes.leave(updates) }
+                    SettingAction(prefs.tr("收藏更新设置")) { writes.leave(updates) }
                     SettingsDivider()
                     SettingsSwitch(prefs.tr("收藏时选择分类"), prefs.askCategory) {
                         save { prefs.askFavoriteCategory(it) }
@@ -391,31 +395,36 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                     SettingsDivider()
                     SettingAction(prefs.tr("管理分类")) { writes.leave(categories) }
                 }
-                SettingsGroup {
-                    PrivacyChoice(prefs.tr("读完后删除"), prefs.tr("已读章节"), prefs.deleteAfterRead) { save { prefs.changeDeleteAfterRead(it) } }
+                SettingsGroup(prefs.tr("下载与清理")) {
+                    PrivacyChoice(prefs.tr("自动删除已读章节的下载文件"), prefs.tr("章节标为已读后，下载文件会自动删除。再次离线阅读需重新下载。本地导入的作品不受影响。"), prefs.deleteAfterRead) { save { prefs.changeDeleteAfterRead(it) } }
                     SettingsDivider()
                     PrivacyChoice(prefs.tr("仅在 Wi-Fi 下下载"), prefs.tr("使用移动数据时暂停，连上 Wi-Fi 后自动继续"),
                         prefs.downloadWifiOnly) { save { prefs.wifiDownloads(it) } }
                     SettingsDivider()
-                    PrivacyChoice(prefs.tr("自动下载新章节"), prefs.tr("书库更新发现新章节后自动加入下载队列"),
+                    PrivacyChoice(prefs.tr("自动下载收藏作品的新章节"), prefs.tr("书库更新发现新章节后自动加入下载队列"),
                         prefs.libraryOptions.getValue("autoDownloadNew")) { save { prefs.libraryOption("autoDownloadNew", it) } }
                 }
-                SettingsGroup(prefs.tr("显示")) {
+                SettingsGroup(prefs.tr("视图布局")) {
                     val layouts = mapOf(true to prefs.tr("网格"), false to prefs.tr("列表"))
-                    SettingChoice(prefs.tr("收藏"), prefs.favoritesGrid, layouts) { save { prefs.setLibraryGrid(false, it) } }
+                    SettingChoice(prefs.tr("收藏视图"), prefs.favoritesGrid, layouts) { save { prefs.setLibraryGrid(false, it) } }
                     SettingsDivider()
-                    SettingChoice(prefs.tr("下载"), prefs.downloadsGrid, layouts) { save { prefs.setLibraryGrid(true, it) } }
+                    SettingChoice(prefs.tr("下载视图"), prefs.downloadsGrid, layouts) { save { prefs.setLibraryGrid(true, it) } }
                     SettingsDivider()
-                    SettingChoice(prefs.tr("浏览历史"), prefs.historyGrid, layouts) { save { prefs.setHistoryGridDisplay(it) } }
-                    for ((key, title) in listOf("badgeUnread" to "未读数徽标", "badgeDownloaded" to "已下载徽标", "badgeSource" to "站点图标")) {
-                        SettingsDivider()
-                        SettingsSwitch(prefs.tr(title), prefs.favoriteOptions.getValue(key)) {
+                    SettingChoice(prefs.tr("历史视图"), prefs.historyGrid, layouts) { save { prefs.setHistoryGridDisplay(it) } }
+                    SettingsDivider()
+                    HistoryLocationSetting(prefs, writes)
+                }
+                SettingsGroup(prefs.tr("收藏页显示信息")) {
+                    listOf("badgeUnread" to "显示未读章节数", "badgeDownloaded" to "显示已下载标记", "badgeSource" to "显示来源站点").forEachIndexed { index, (key, title) ->
+                        if (index > 0) SettingsDivider()
+                        SettingsSwitch(prefs.tr(title), prefs.favoriteOptions.getValue(key),
+                            detail = if (key == "badgeDownloaded") prefs.tr("只下载了部分章节的作品也会显示此标记。") else null) {
                             save { prefs.favoriteOption(key, it) }
                         }
                     }
                 }
                 SettingsGroup(prefs.tr("导出 PDF")) {
-                    SettingChoice(prefs.tr("每个文件最多页数"), prefs.pdfPages,
+                    SettingChoice(prefs.tr("每个 PDF 的页数上限"), prefs.pdfPages,
                         pdfPageOptions.associateWith { if (it == 0) prefs.tr("不限") else it.toString() }) {
                         save { prefs.pdfLimit(it) }
                     }
@@ -509,7 +518,7 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                         save { prefs.setPrivateMode(it) }
                     }
                     SettingsDivider()
-                    PrivacyChoice(prefs.tr("在线搜索联想"), prefs.tr("开启后，输入中的关键词可能发送给多个站点。无痕模式下暂停。"),
+                    PrivacyChoice(prefs.tr("联网获取搜索建议"), prefs.tr("开启后，输入中的关键词可能发送给多个站点。无痕模式下暂停。"),
                         prefs.onlineSearchSuggestions) { save { prefs.updateSearchSuggestions(it) } }
                     SettingsDivider()
                     PrivacyChoice(prefs.tr("模糊封面"), prefs.tr("在列表与预览中模糊所有封面"), prefs.blurCovers) { save { prefs.setBlurCovers(it) } }
@@ -526,11 +535,10 @@ internal fun SettingsPage(prefs: ReaderPreferences, section: String, appUpdateCh
                     PrivacyChoice(prefs.tr("防截屏与多任务预览"), prefs.tr("最近任务中隐藏内容，并禁止截屏（Android）"), prefs.secure) { save { prefs.setSecureScreen(it) } }
                 }
                 if (prefs.replyWithoutAsking.isNotEmpty()) {
-                    SettingsGroup(prefs.tr("回复解锁并获取链接")) {
+                    SettingsGroup(prefs.tr("回复解锁并获取链接"), footer = prefs.tr("获取链接时，应用会用你的账号公开回复，不再询问。")) {
                         prefs.replyWithoutAsking.sorted().forEachIndexed { index, source ->
                             if (index > 0) SettingsDivider()
                             ListItem(headlineContent = { Text(source) },
-                                supportingContent = { Text(prefs.tr("这个站点不再询问")) },
                                 trailingContent = {
                                     TextButton(onClick = {
                                         save { prefs.setReplyPermissions(prefs.replyWithoutAsking - source) }
@@ -682,9 +690,9 @@ internal fun DownloadLimitSheet(prefs: ReaderPreferences, dismiss: () -> Unit) {
 
 @Composable
 private fun DownloadLimits(prefs: ReaderPreferences, writes: PreferenceWrites) {
-    val labels = mapOf("downloadSiteConcurrency" to "同时下载站点数", "downloadTaskConcurrency" to "每站同时下载作品数",
-        "downloadConcurrency" to "每个下载任务的并发页数")
-    SettingsGroup(title = prefs.tr("下载并发"),
+    val labels = mapOf("downloadSiteConcurrency" to "同时下载的站点数", "downloadTaskConcurrency" to "每个站点同时下载的作品数",
+        "downloadConcurrency" to "每个任务同时下载的漫画页数")
+    SettingsGroup(title = prefs.tr("同时下载上限"),
         footer = prefs.tr("站点与作品并发适用于漫画、视频、小说和游戏直链。并发页数仅用于漫画图片。调低上限不会中断正在下载的任务。")) {
         labels.entries.forEachIndexed { index, (key, name) ->
             if (index > 0) SettingsDivider()
@@ -756,17 +764,46 @@ private fun AccentChoices(prefs: ReaderPreferences, choose: (Long) -> Unit) {
 }
 
 @Composable
+private fun HistoryLocationSetting(prefs: ReaderPreferences, writes: PreferenceWrites) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val summary = listOfNotNull(
+        prefs.tr("发现页顶部").takeIf { prefs.showContinueShelf },
+        prefs.tr("收藏页签").takeIf { prefs.showHistoryTab },
+    ).joinToString(" · ").ifEmpty { prefs.tr("仅更多菜单") }
+    SettingAction(prefs.tr("历史记录显示位置"), summary) { open = true }
+    if (open) AdaptiveSheet(onDismiss = { writes.leave { open = false } }, prefs = prefs) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+            HistoryLocationChoices(prefs, writes)
+            if (writes.failed) Failure("保存失败，请重试", prefs::tr) { writes.retry() }
+        }
+    }
+}
+
+@Composable
+internal fun HistoryLocationChoices(prefs: ReaderPreferences, writes: PreferenceWrites, onboarding: Boolean = false) {
+    SettingsGroup(title = prefs.tr("历史记录显示位置"), footer = prefs.tr("始终可从「发现 → 更多 → 浏览历史」查看全部记录。")) {
+        SettingsSwitch(prefs.tr("在发现页显示「继续看」"), prefs.showContinueShelf, !writes.busy,
+            detail = prefs.tr("适用于首页和所有分类。隐藏不影响历史和进度的保存。")) { writes.save { prefs.changeContinueShelf(it) } }
+        SettingsDivider()
+        SettingsSwitch(prefs.tr("在收藏中显示「历史」页签"), prefs.showHistoryTab, !writes.busy) { value ->
+            writes.save { prefs.changeHistoryTab(value) }
+        }
+    }
+    if (onboarding) Text(prefs.tr("以后可在设置的「收藏与下载」中修改。"), style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
 private fun InterestSetting(prefs: ReaderPreferences, writes: PreferenceWrites) {
     val domains = remember(prefs.domainOrder) { uniffi.park_ffi.discoveryDomains(prefs.domainOrder, "all", "all") }
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val summary = if (prefs.homeCategories.isEmpty()) prefs.tr("全部分类") else
         domains.filter { it in prefs.homeCategories }.joinToString(" · ") { prefs.tr(domainNames.getValue(it)) }
-    SettingAction(prefs.tr("发现页的分类"), summary) { open = true }
+    SettingAction(prefs.tr("发现首页显示的分类"), summary) { open = true }
     if (open) AdaptiveSheet(onDismiss = { open = false }, prefs = prefs) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(prefs.tr("发现页的分类"), style = MaterialTheme.typography.titleLarge)
-            Text(prefs.tr("发现页会为这些分类放上书架。所有分类仍可在发现页顶部切换。"))
+            Text(prefs.tr("发现首页显示的分类"), style = MaterialTheme.typography.titleLarge)
+            Text(prefs.tr("在发现页展示这些分类的书架。可在站点管理中隐藏整个分类。"))
             val current = prefs.homeCategories.ifEmpty { domains.toSet() }
             InterestChoices(prefs, domains, current, true) { id ->
                 writes.save {
@@ -836,18 +873,18 @@ internal fun NetworkSettingsFields(prefs: ReaderPreferences, writes: PreferenceW
             }) { Text(prefs.tr("保存")) } })
     }
     SettingsDivider()
-    SettingChoice(prefs.tr("每个站点的图片并发数"),prefs.imageConcurrency,(2..12).associateWith(Int::toString)) {
+    SettingChoice(prefs.tr("每个站点同时加载的图片数"),prefs.imageConcurrency,(2..12).associateWith(Int::toString)) {
         writes.save { prefs.changeImageConcurrency(it) }
     }
     SettingsDivider()
     SettingChoice(prefs.tr("省流量模式"),prefs.dataSavingMode,
-        mapOf("off" to prefs.tr("关"),"standard" to prefs.tr("普通省流"),"super" to prefs.tr("超级省流"))) {
+        mapOf("off" to prefs.tr("关"),"standard" to prefs.tr("首页只显示站点入口"),"super" to prefs.tr("首页和站点页均不自动加载作品"))) {
         writes.save { prefs.setDataSavingMode(it) }
     }
     SettingsDivider()
     var doh by remember { mutableStateOf(AndroidSources.doh(context)) }
     var editDoh by remember { mutableStateOf(false) }
-    SettingAction(prefs.tr("自定义 DoH"), doh.ifEmpty { prefs.tr("跟随系统") }) { editDoh = true }
+    SettingAction(prefs.tr("自定义加密 DNS 地址（DoH）"), doh.ifEmpty { prefs.tr("跟随系统") }) { editDoh = true }
     if (editDoh) SiteDohDialog(prefs, doh, enabled, onDismiss = { editDoh = false }) { value ->
         writes.save {
             withContext(Dispatchers.IO) { AndroidSources.updateDoh(context, value) }
@@ -856,7 +893,7 @@ internal fun NetworkSettingsFields(prefs: ReaderPreferences, writes: PreferenceW
         }
     }
     SettingsDivider()
-    SettingsSwitch(prefs.tr("备用 DNS"), prefs.siteDnsFallback, doh.isEmpty(),
+    SettingsSwitch(prefs.tr("解析失败时使用 Google DNS"), prefs.siteDnsFallback, doh.isEmpty(),
         prefs.tr("原生请求解析失败时，通过 HTTPS 将站点或媒体域名发送给 Google。")) {
         writes.save { prefs.updateSiteDns(it) }
     }
@@ -870,7 +907,7 @@ private fun SiteDohDialog(
     var draft by remember { mutableStateOf(initial) }
     val value = draft.trim()
     val valid = remember(value) { uniffi.park_ffi.validSiteDoh(value) }
-    AlertDialog(onDismissRequest = { if (enabled) onDismiss() }, title = { Text(prefs.tr("自定义 DoH")) },
+    AlertDialog(onDismissRequest = { if (enabled) onDismiss() }, title = { Text(prefs.tr("自定义加密 DNS 地址（DoH）")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(ParkGap.s)) {
                 if (retry) Text(prefs.tr("系统 DNS 返回了内网或保留地址。可尝试用公网 IP 连接 DoH 服务。"))
@@ -903,7 +940,7 @@ internal fun AddressRejectedFailure(prefs: ReaderPreferences, count: Int = 1, re
         val suffix = if (count > 1) " · " + prefs.tr("站点") + " " + count else ""
         Text(prefs.tr(ADDRESS_REJECTED_MESSAGE) + suffix, style = MaterialTheme.typography.bodyMedium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(ParkGap.s)) {
-            TextButton(onClick = { failed = false; editing = true }) { Text(prefs.tr("自定义 DoH")) }
+            TextButton(onClick = { failed = false; editing = true }) { Text(prefs.tr("自定义加密 DNS 地址（DoH）")) }
             TextButton(onClick = retry) { Text(prefs.tr("重试")) }
         }
     }

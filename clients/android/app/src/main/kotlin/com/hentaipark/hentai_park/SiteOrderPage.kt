@@ -74,7 +74,7 @@ internal fun List<JSONObject>.withSiteEnabled(key: String, enabled: Boolean) = m
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_ffi.PluginChange>) -> Unit, leave: () -> Unit) {
+internal fun SiteOrderPage(prefs: ReaderPreferences, checkSoftware: () -> Unit, review: (List<uniffi.park_ffi.PluginChange>) -> Unit, leave: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val list = rememberLazyListState()
@@ -108,6 +108,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
     fun info(site: JSONObject) = descriptions[site.identity()] ?: bundled[site.getString("key")]
     var status by rememberSaveable { mutableStateOf("") }
     var statusMenu by remember { mutableStateOf(false) }
+    var diagnosticKeys by remember { mutableStateOf<List<String>?>(null) }
     var confirmCheck by remember { mutableStateOf<List<JSONObject>?>(null) }
     var checkProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     val searchActive = category != null || query.isNotBlank()
@@ -141,7 +142,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
         matchesSite(prefs, info(site) ?: site, site.getString("key"), category, query)
     }
     val visibleSites = if (status.isEmpty()) candidates else candidates.filter { it.matchesStatus(status) }
-    val checkable = visibleSites.filterNot { it.matchesStatus("disabled") || (managing && it.getString("key") !in picked) }
+    val checkable = visibleSites.filterNot { info(it)?.has("restriction") == true || it.matchesStatus("disabled") || (managing && it.getString("key") !in picked) }
     val order = prefs.displayOrder
     LaunchedEffect(revision) {
         loading = true
@@ -232,7 +233,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 Text(prefs.tr("探测完成：可用 {available}，未测速或需处理 {other}，加载失败 {unavailable}",
                     mapOf("available" to (counts[0] ?: 0).toString(),"other" to (counts[1] ?: 0).toString(),"unavailable" to (counts[2] ?: 0).toString())))
             }
-            ListItem(headlineContent = { Text(prefs.tr("分类顺序")) },
+            ListItem(headlineContent = { Text(prefs.tr("分类显示与顺序")) },
                 leadingContent = { Icon(painterResource(R.drawable.swap_vertical), null) },
                 trailingContent = { SettingChevron() },
                 modifier = Modifier.clickable(enabled = canEdit) { categories = true })
@@ -330,7 +331,9 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 ParkTool(prefs.tr("批量操作"), R.drawable.select_action, canEdit && visibleSites.isNotEmpty()) { toggles.leave { managing = true } }
                 ParkTool(prefs.tr("站点设置"), R.drawable.tune, canEdit) { toggles.leave { settings = true } }
             }
-            if (!ordering && probe == null) ParkTool(prefs.tr("检测可用性"), R.drawable.settings_network,
+            if (!ordering && probe == null) ParkTool(prefs.tr("站点诊断"), R.drawable.settings_network,
+                canEdit && !toggles.busy && checkable.isNotEmpty()) { diagnosticKeys=checkable.map{it.getString("key")} }
+            if (!ordering && probe == null) ParkTool(prefs.tr("检测可用性"), R.drawable.check_circle,
                 canEdit && !toggles.busy && checkable.isNotEmpty()) { confirmCheck = checkable }
             if (probe != null) ParkTool(prefs.tr("取消探测"), R.drawable.close_action) { probe?.cancel() }
         }
@@ -362,7 +365,9 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 val name = info?.optText("name") ?: id
                 Surface(color=if(dragged==id) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface) {
                     val categoryLabel=info?.optText("category")?.let { domainNames[it] }?.let(prefs::tr)
-                    val summary=info?.optText("description").orEmpty()
+                    val restriction = info?.optJSONObject("restriction")
+                    val summary = restriction?.let { prefs.tr("已暂停使用") + " · " + prefs.pluginReason(it) }
+                        ?: info?.optText("description").orEmpty()
                     val subtitle=listOfNotNull(
                         prefs.tr(availabilityLabels[site.optString("availability", "unchecked")] ?: "未检测"),
                         if (!enabled) prefs.tr("已停用") else null,
@@ -373,12 +378,12 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                     val wideSupporting=listOfNotNull(subtitle.takeIf(String::isNotBlank), summary.takeIf(String::isNotBlank)).joinToString("\n")
                     val tools:@Composable ()->Unit = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (!ordering) Switch(enabled, onCheckedChange = { value ->
+                            if (!ordering) Switch(enabled && restriction == null, onCheckedChange = { value ->
                                 toggles.save {
                                     setSiteEnabled(context, prefs, id, value)
                                     sites = sites.withSiteEnabled(id, value)
                                 }
-                            }, enabled = canEdit)
+                            }, enabled = canEdit && restriction == null)
                             else Box(Modifier.size(48.dp), contentAlignment=Alignment.Center) {
                                 OrderHandle(list, id, canEdit, prefs.tr("排序") + " " + name, prefs,
                                     visibleSites.getOrNull(i - 1)?.getString("key"), visibleSites.getOrNull(i + 1)?.getString("key"),
@@ -427,6 +432,13 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
             }
         }
     }
+    diagnosticKeys?.let { keys ->
+        val names = visibleSites.associate { site ->
+            val key = site.getString("key")
+            key to (info(site)?.optText("name") ?: key)
+        }
+        SiteDiagnostics(keys, prefs, names = names) { diagnosticKeys = null }
+    }
     confirmCheck?.let { rows ->
         val keys = rows.map { it.getString("key") }
         AlertDialog(onDismissRequest = { confirmCheck = null },
@@ -466,7 +478,7 @@ internal fun SiteOrderPage(prefs: ReaderPreferences, review: (List<uniffi.park_f
                 }
             }
         }) { Text(prefs.tr("恢复站点默认顺序")) }})
-    SiteInstallFlow(prefs, adding, { adding = false }) { changes, notice ->
+    SiteInstallFlow(prefs, adding, checkSoftware, { adding = false }) { changes, notice ->
         adding = false
         status = ""
         category = null
@@ -488,13 +500,13 @@ private fun DomainOrderPage(prefs: ReaderPreferences, leave: () -> Unit) {
     var saving by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var reset by rememberSaveable { mutableStateOf(false) }
-    fun save(values: List<String>) {
+    fun writeDomain(reorder: Boolean = false, change: suspend () -> Unit) {
         if (saving) return
         saving = true
         scope.launch {
             try {
-                prefs.saveDomainOrder(values)
-                list.keepPositionOnReorder()
+                change()
+                if (reorder) list.keepPositionOnReorder()
                 failed = false
             }
             catch (e: CancellationException) { throw e }
@@ -502,14 +514,17 @@ private fun DomainOrderPage(prefs: ReaderPreferences, leave: () -> Unit) {
             finally { saving = false }
         }
     }
+    fun save(values: List<String>) = writeDomain(reorder = true) { prefs.saveDomainOrder(values) }
     fun move(from: Int, to: Int) {
         if (from in domains.indices && to in domains.indices && from != to)
             save(domains.toMutableList().apply { add(to, removeAt(from)) })
     }
     fun close() { if (!saving) leave() }
     BackHandler(onBack = ::close)
-    SettingsLayout(prefs, prefs.tr("分类顺序"), ::close) {
+    SettingsLayout(prefs, prefs.tr("分类显示与顺序"), ::close) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(prefs.tr("隐藏的分类不会出现在发现和搜索中。站点的启停状态不变。"),
+                style = MaterialTheme.typography.bodyMedium)
             Text(prefs.tr("拖动排序，或点按手柄上移、下移。发现页、搜索和分类栏都会采用这个顺序。"),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             ParkTool(prefs.tr("恢复默认顺序"), R.drawable.restore_order) { if (!saving) reset = true }
@@ -518,12 +533,19 @@ private fun DomainOrderPage(prefs: ReaderPreferences, leave: () -> Unit) {
         LazyColumn(state=list) {
             itemsIndexed(domains,key={_,domain -> domain}) { i,domain ->
                 val label = prefs.tr(domainNames[domain] ?: domain)
-                ListItem(headlineContent={Text(label)},trailingContent={
+                val visible = domain !in prefs.hiddenDomains
+                ListItem(headlineContent={Text(label)}, leadingContent = {
+                    Checkbox(checked = visible, onCheckedChange = null, enabled = !saving)
+                }, trailingContent={
                     OrderHandle(list, domain, !saving, prefs.tr("排序") + " " + label, prefs,
                         domains.getOrNull(i - 1), domains.getOrNull(i + 1)) { target ->
                         move(i,domains.indexOf(target as? String))
                     }
-                }, modifier=Modifier.semantics {
+                }, modifier=Modifier.toggleable(visible, enabled = !saving, role = Role.Checkbox) { show ->
+                    writeDomain {
+                        prefs.saveHiddenDomains(if (show) prefs.hiddenDomains - domain else prefs.hiddenDomains + domain)
+                    }
+                }.semantics {
                     customActions = buildList {
                         if (!saving && i>0) add(CustomAccessibilityAction(prefs.tr("上移")) { move(i,i-1); true })
                         if (!saving && i+1<domains.size) add(CustomAccessibilityAction(prefs.tr("下移")) { move(i,i+1); true })

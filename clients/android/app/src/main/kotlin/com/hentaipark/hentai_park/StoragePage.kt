@@ -71,7 +71,7 @@ internal fun StoragePage(store: ProgressStore, prefs: ReaderPreferences, changed
             if (status.isNotEmpty()) item { Text(status, color = MaterialTheme.colorScheme.primary) }
             item {
                 SettingsGroup {
-                    for ((label, home) in listOf("主页数据缓存" to true, "媒体缓存" to false)) {
+                    for ((label, home) in listOf("主页数据缓存" to true, "图片与订阅媒体缓存" to false)) {
                         if (!home) SettingsDivider()
                         ListItem(headlineContent = { Text(prefs.tr(label)) }, supportingContent = {
                             Text(bytes(if (home) usage?.homeCache else usage?.mediaCache))
@@ -105,10 +105,10 @@ internal fun StoragePage(store: ProgressStore, prefs: ReaderPreferences, changed
                 SettingsGroup {
                     StoragePathRow(prefs, "下载位置", downloadDirectory(context, prefs.downloadDirectory))
                     SettingsDivider()
-                    SettingAction(prefs.tr("删除已读章节的下载"),
-                        prefs.tr("只删除标记为已读的漫画章节，本地导入不受影响"), !busy) { deleting = true }
+                    SettingAction(prefs.tr("删除已读章节的下载文件"),
+                        prefs.tr("只删除已读漫画章节的下载文件。再次离线阅读需重新下载。本地导入的作品不受影响。"), !busy) { deleting = true }
                     SettingsDivider()
-                    SettingAction(prefs.tr("清除某个站点的 Cookie"), enabled = !busy) {
+                    SettingAction(prefs.tr("清除站点 Cookie"), prefs.tr("清除后可能需要重新登录或再次通过站点验证。"), enabled = !busy) {
                         operate {
                             sources = JSONObject(sourceCall(context){s,r->s.pluginRegistry(r)}).getJSONArray("sources").objects()
                             ""
@@ -118,11 +118,11 @@ internal fun StoragePage(store: ProgressStore, prefs: ReaderPreferences, changed
             }
         }
     }
-    if (deleting) AlertDialog(onDismissRequest={deleting=false},title={Text(prefs.tr("删除已读章节的下载"))},
-        text={Text(prefs.tr("只删除标记为已读的漫画章节，本地导入不受影响"))},
+    if (deleting) AlertDialog(onDismissRequest={deleting=false},title={Text(prefs.tr("删除已读章节的下载文件"))},
+        text={Text(prefs.tr("只删除已读漫画章节的下载文件。再次离线阅读需重新下载。本地导入的作品不受影响。"))},
         confirmButton={TextButton(onClick={deleting=false;operate {
             val count=withContext(Dispatchers.IO){store.deleteReadDownloads()};changed()
-            prefs.tr("已删除 {value0} 个章节",mapOf("value0" to count.toString()))
+            prefs.tr("已删除 {value0} 个章节的下载文件",mapOf("value0" to count.toString()))
         }}) {Text(prefs.tr("删除"))}},dismissButton={TextButton(onClick={deleting=false}){Text(prefs.tr("取消"))}})
     sources?.let { sites ->
         AlertDialog(onDismissRequest={sources=null},title={Text(prefs.tr("清除哪个站点的 Cookie？"))},

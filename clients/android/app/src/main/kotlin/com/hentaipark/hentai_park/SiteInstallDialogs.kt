@@ -60,6 +60,7 @@ internal fun rememberPluginFilePicker(
 internal fun SiteInstallFlow(
     prefs: ReaderPreferences,
     visible: Boolean,
+    checkSoftware: () -> Unit,
     onDismiss: () -> Unit,
     onInstalled: (List<PluginChange>, String?) -> Unit,
 ) {
@@ -80,17 +81,23 @@ internal fun SiteInstallFlow(
     var operation by remember { mutableStateOf<Job?>(null) }
     var stopping by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var needsUpgrade by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<BatchProgress?>(null) }
     DisposableEffect(offer) { val saved = offer; onDispose { saved?.close() } }
     fun work(action: suspend () -> Unit) {
         if (busy) return
         busy = true
+        needsUpgrade = false
         message = null
         stopping = false
         operation = scope.launch {
             try { action() }
             catch (e: CancellationException) { throw e }
+            catch (e: uniffi.park_ffi.SourceFailure.PluginVersion) {
+                needsUpgrade = e.kind == "minimum"
+                message = prefs.pluginReason(e.kind, e.version)
+            }
             catch (_: Exception) { message = "站点加载失败，请重试" }
             finally { busy = false; progress = null; reviewing = null }
         }
@@ -110,7 +117,7 @@ internal fun SiteInstallFlow(
         }
     }
     suspend fun installSelection(entries: List<JSONObject>) {
-        val ids = selected.sorted()
+        val ids = selected.filter { entries[it].isNull("restriction") }.sorted()
         fun unfinished(ids: Collection<Int>): String {
             val names = ids.map { entries[it].optText("name") ?: entries[it].optString("key") }
             return prefs.tr("未完成：{items}", mapOf("items" to names.joinToString("、")))
@@ -128,6 +135,11 @@ internal fun SiteInstallFlow(
                     // 补齐仓库未声明的标识，让同站别名、全选和重试沿用本次校验结果。
                     if (entry.optText("key") == null) entry.put("key", key)
                 } catch (e: CancellationException) { throw e }
+                catch (e: uniffi.park_ffi.SourceFailure.PluginVersion) {
+                    entry.put("restriction", JSONObject().put("kind",e.kind).put("version",e.version))
+                    selected = selected - id
+                    failed.add(id)
+                }
                 catch (_: Exception) { failed.add(id) }
             }
             if (batch.sites.isEmpty()) {
@@ -159,7 +171,7 @@ internal fun SiteInstallFlow(
                 val completed = batch.sites.filterValues { it.key in installed }
                 val urls = completed.keys.mapTo(mutableSetOf()) { entries[it].getString("url") }
                 val digests = completed.values.mapTo(mutableSetOf()) { it.digest.lowercase() }
-                selected = ids.filterNot { id ->
+                selected = ids.filter { entries[it].isNull("restriction") }.filterNot { id ->
                     val entry = entries[id]
                     entry.optText("key") in installed || entry.optText("url")?.let(urls::contains) == true ||
                         entry.optText("sha256")?.lowercase() in digests
@@ -219,6 +231,7 @@ internal fun SiteInstallFlow(
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (pasteFailed) Text(prefs.tr("无法读取剪贴板，请重试"), color = MaterialTheme.colorScheme.error)
                 message?.let { Text(prefs.tr(it), color = MaterialTheme.colorScheme.error) }
+                if (needsUpgrade) TextButton(onClick = { close(); checkSoftware() }) { Text(prefs.tr("软件更新")) }
             }
         }, dismissButton = {
             TextButton(onClick = { if (busy) operation?.cancel() else close() }) { Text(prefs.tr("取消")) }
@@ -230,7 +243,7 @@ internal fun SiteInstallFlow(
                         val entries = JSONArray(sourceCall(context) { s, r -> s.pluginRepository(target, r) }).objects()
                         installedOrigins = JSONObject(sourceCall(context) { s, r -> s.pluginRegistry(r) })
                             .getJSONArray("sources").objects().associate { it.getString("key") to it.optString("origin") }
-                        selected = entries.indices.filter { entries[it].optText("key") !in installedOrigins }.toSet()
+                        selected = entries.indices.filter { entries[it].isNull("restriction") && entries[it].optText("key") !in installedOrigins }.toSet()
                         repository = entries
                     } else offer = sourceCall(context) { s, r -> s.previewPluginUrl(target, null, version, r) }
                 }
@@ -244,7 +257,7 @@ internal fun SiteInstallFlow(
             return@let
         }
         val linked = entries.filterNot { it.isNull("linkVersion") }.mapNotNull { it.optText("key") }
-        val available = entries.indices.filter { entries[it].optText("key") !in installedOrigins }
+        val available = entries.indices.filter { entries[it].isNull("restriction") && entries[it].optText("key") !in installedOrigins }
         val allSelected = if (available.isEmpty()) selected.isNotEmpty() else available.all { it in selected }
         val domains = remember(entries) { entries.map { it.optText("category") ?: "other" }.distinct() }
         val visibleIds = entries.indices.filter {
@@ -276,6 +289,9 @@ internal fun SiteInstallFlow(
                         enabled = !busy && results.isNotEmpty(), onClick = { selected = results }
                     ) { Text(prefs.tr("仅选当前结果") + " (${results.size})") }
                 }
+                if (entries.any { it.optJSONObject("restriction")?.optString("kind") == "minimum" }) item {
+                    TextButton(enabled = !busy, onClick = { close(); checkSoftware() }) { Text(prefs.tr("软件更新")) }
+                }
                 if (busy || message != null) item {
                     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     checkNotice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
@@ -304,7 +320,7 @@ internal fun SiteInstallFlow(
                     val checked = id in selected
                     val origin = entry.optText("key")?.let { installedOrigins[it] }
                     // 外部仓库不能覆盖内置和官方站点。
-                    val selectable = !busy && (origin == null || origin == "url")
+                    val selectable = !busy && entry.isNull("restriction") && (origin == null || origin == "url")
                     Row(
                         Modifier.fillMaxWidth()
                             .toggleable(value = checked, enabled = selectable, role = Role.Checkbox) {
@@ -408,6 +424,7 @@ internal fun RepositoryEntrySummary(prefs: ReaderPreferences, entry: JSONObject,
         ).joinToString(" · ")
         if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+        entry.optJSONObject("restriction")?.let { Text(prefs.pluginReason(it), style = MaterialTheme.typography.bodySmall) }
         entry.optText("description")?.let { summary ->
             Text(summary, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
