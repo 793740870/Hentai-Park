@@ -27,15 +27,13 @@ internal static class SiteConnection
         IPAddress[] addresses;
         try
         {
-            addresses = await PublicAddressValidator.ResolveValidatedAddressesAsync(
-                host, https, ct).ConfigureAwait(false);
-            if (proxy != null)
-            {
-                // With TUN and a system proxy both on, DNS only returns Fake-IPs. The proxy must get the checked name instead.
-                var real = Array.FindAll(addresses, ip => PublicAddressValidator.IsAllowedRemoteAddress(ip));
-                if (real.Length == 0) return await HttpProxy.TunnelAsync(proxy, $"{host}:{port}", ct).ConfigureAwait(false);
-                addresses = real;
-            }
+            var answers = await PublicAddressValidator.ResolveSystemAddressesAsync(host, ct).ConfigureAwait(false);
+            // Check the entire answer before filtering out private or reserved records.
+            if (https && proxy != null && HttpProxy.Override == null &&
+                PublicAddressValidator.OnlyFakeIps(answers) && ValidDnsName(host.TrimEnd('.')))
+                return await HttpProxy.TunnelAsync(proxy, context.DnsEndPoint, ct).ConfigureAwait(false);
+
+            addresses = PublicAddressValidator.FilterAddresses(host, answers, https && proxy == null);
         }
         catch (SourceError ex) when (fallback && https && port == 443 &&
             ex.Diagnostics.GetValueOrDefault("reason") == "DNS" && PublicAddressValidator.IsRemoteDomain(host))
@@ -69,18 +67,20 @@ internal static class SiteConnection
         {
             try
             {
-                return await HttpProxy.TunnelAsync(proxy, new IPEndPoint(addresses[i], port).ToString(), ct).ConfigureAwait(false);
+                return await HttpProxy.TunnelAsync(proxy, new IPEndPoint(addresses[i], port), ct).ConfigureAwait(false);
             }
             catch (IOException) when (i + 1 < addresses.Length && !ct.IsCancellationRequested) { }
         }
         throw new IOException();
     }
 
+    private static bool ValidDnsName(string name) =>
+        name.Length <= 253 && name.Split('.').All(label => label.Length is > 0 and <= 63 &&
+            label[0] != '-' && label[^1] != '-' && label.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'));
+
     private static async Task<IPAddress[]> ResolveFallbackAsync(string name, CancellationToken ct)
     {
-        if (name.Length > 253 || name.Split('.').Any(label => label.Length is 0 or > 63 ||
-            label[0] == '-' || label[^1] == '-' || label.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-')))
-            return [];
+        if (!ValidDnsName(name)) return [];
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromSeconds(5));
         using var client = new HttpClient(new SocketsHttpHandler
