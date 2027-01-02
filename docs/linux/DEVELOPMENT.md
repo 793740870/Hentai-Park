@@ -61,3 +61,5 @@ cargo test --locked --profile desktop -p hentai-park -p park-domain -p park-runt
 | Windows Shell/MainWindow.cs、Apple App/ParkApp.swift | app.rs、ui/mod.rs、media/player.rs | 从桌面启动、窗口大小恢复、窄宽窗、键鼠、文件对话框、播放和下载时关窗。Wayland 双输出与缩放已用 headless sway 验证 | 主要在 WSL2 的 X11 和 headless Wayland 验收。硬件解码和独立物理桌面仍待测试 |
 
 现有工程说明中的旧 Flutter 文件用于核对历史行为。Linux 直接链接 park-ffi 的 Rust 库，下载、站点发现、媒体和备份不依赖 Flutter 或 Windows 服务。
+
+发现页“继续看”按主页范围从本地历史读取最近 20 部作品，隐藏被屏蔽的内容，返回发现页或改变筛选时刷新。“查看全部”打开完整历史。打开作品详情时先按书库字段提取摘要，正文和普通章节目录不计入摘要接口的大小限制。

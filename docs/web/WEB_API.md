@@ -115,6 +115,8 @@
 
 页码以零为起点。进度写入携带章节 `version`；过时版本返回 `CONFLICT`，客户端重读服务端版本后再提交。`history.scope_key` 是 `JSON.stringify([source, workId, chapterId ?? null])`，作品级历史与名为 `__work__` 的真实章节互不冲突。无痕模式不写入历史和进度。
 
+普通模式下，`GET /api/v1/works/:source/:workId` 和 `GET /api/v1/posts/:source/:workId` 返回字符串 `visitEpoch`。详情首次可见时，客户端将 `source`、`workId`、`visitEpoch` 和 `requestKey` 提交到 `POST /api/v1/history`，不带章节、进度或版本。预加载、列表和资料页不提交访问。无痕模式下省略 `visitEpoch`，切换无痕模式前取得的值失效。直播只记录访问。历史中的 `presentation: "post"` 表示应从独立帖子页打开。
+
 范围清理取站点和内容分区的交集。省略其中一个条件表示该维度不限，空分区数组匹配零条。清空所有历史需显式发送 `all: true`。清理历史保留章节进度、收藏和下载。
 
 Web 确认删除时带上用户看到的历史快照。服务端在同一写事务中校验，任一项变化均返回 409 并回滚，重新读取后再确认。未提供快照字段的旧客户端继续沿用原有校验。
@@ -241,6 +243,7 @@ legacy参数仅在source-runtime单一适配器转换：metadataDetail接收(id,
 
 ## 搜索、站点设置与书库操作
 
+- `POST /search` 未指定 `source` 时按聚合搜索处理。客户端将聚合搜索拆成逐站请求时携带 `aggregate: true`，续页和重试沿用此标记。服务端在调用插件前排除隐藏分类和单独排除的站点，聚合联想也采用该范围。明确进入单站后的站内搜索独立于聚合范围。
 - 搜索增加 keywords（最多8项）、sources、mediaKind、category；多关键词共享去重并分别保存每来源游标。GET /sources/:source/suggestions、POST /search/resolve、POST /sources/:source/random 分别用于建议、明确解析和随机作品。
 - 公开搜索、列表和详情遇到可处理的验证时，错误或搜索结果的单站状态携带 `details.verificationId`。混合搜索或单站多关键词全部失败时仍按首个错误返回 HTTP 状态，验证入口位于 `error.details.sources` 对应项中。验证标识仅在内存中保留，绑定当前实例会话、站点、插件版本和失败地址，最长有效 15 分钟。客户端不能提交目标 URL。标识失效返回 `409 VERIFICATION_EXPIRED`，需重新读取。站点管理可不带标识打开首页。
 - 搜索验证成功后，以失败项的站点为 `source`、`details.retryCursor` 为 `cursor`，保留原关键词列表、站点选择、筛选和页大小，向 `POST /search` 请求一次。服务端只读取本次验证对应的关键词和上游页。再次遇到验证时沿用该位置。成功响应只含此次恢复的结果，`page.nextCursor` 供原查询继续分页，包含其他站点与关键词尚未展示的结果。没有可用重读游标时不签发搜索验证标识。
@@ -281,3 +284,19 @@ legacy参数仅在source-runtime单一适配器转换：metadataDetail接收(id,
 `GET /history?resume=true&source=...&workId=...&limit=1` 只读查询该作品最近有效可消费章节，返回真实 `nodeType`，排除目录/其他文件及已删除节点；不受全局前若干条截断。它与域筛选/uniqueWorks互斥；不提前调用 reader，不写历史。前端按节点类型进入消费，既有 reader 返回已存进度。
 
 章节 `read-state` 请求包含 `{chapters:[{chapterId,version}],readState:'read'|'unread',requestKey}`，最多200项，事务校验真实章节和版本，仅变更read_state及版本，不伪造进度、不删除历史；事件保持多标签同步。冲突整批拒绝，重复requestKey按原幂等机制处理。
+
+## 站点诊断
+
+已登录会话通过 `POST /api/v1/sources/:source/diagnostics` 检查已启用的插件。请求遵循现有 CSRF 校验，网络环境为服务器。以下示例检查所有候选入口的响应时间、列表和详情。
+
+```json
+{"all":true,"speed":true,"pages":true,"checks":["feed","detail"]}
+```
+
+`speed` 和 `pages` 至少开启一个。省略 `all` 只检查首选域名。省略 `checks` 时按默认入口检查，`full: true` 请求全部受支持的只读项目。返回 `{routes, requestId}`，每个入口包含 `key`、`origin` 和 `steps`。步骤只含 `name`、`code` 与启用测速时的 `ms`。不接受自定义请求目标、脚本或上传数据。Web 不返回图片和播放地址，`RESOLVED` 仅说明插件取得地址。
+
+## 插件版本兼容性
+
+- `POST /api/v1/source-packages/check` 的 `updates` 只含兼容的新版。受限新版单列在 `restricted` 中，记录为 `{entry,currentVersion}`。受限插件仍视为已发布，频道不完整时不推断撤回。
+- 仓库条目的 `restriction` 和已安装站点的同名字段由服务端计算。`kind` 为 `minimum` 时，`version` 是所需最低版本。`maximum` 表示排他上限，`api` 表示协议不匹配且版本字符串为空。仅最低版本不足时引导检查软件更新。
+- `POST /api/v1/source-packages/preview`、`POST /api/v1/source-packages/repository-preview` 和 `POST /api/v1/sources/:key/check-update` 遇到不兼容插件时返回 `{restriction}`，不签发 `candidateId`。安装时仍校验脚本。已安装插件暂停期间对外返回 `enabled: false`，用户保存的启用偏好保持不变。
