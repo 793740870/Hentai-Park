@@ -3202,13 +3202,16 @@ struct DirectoryVisit {
   }
 
   private func detailsContent() -> AnyView {
-    AnyView(SiteDetails(session: session, library: library, site: site, workId: detail?.id ?? id,
-      preview: detail ?? selected ?? preview, locale: locale, incognito: incognito, tr: tr,
-      startChapter: selected == nil ? resume : nil, libraryPath: libraryPath,
-      startVertical: selected != nil,
-      moveWork: site.category == "aiDrama" && (rows?.count ?? 0) > 1 && rows?.contains(where: { $0.id == id }) == true ? move : nil,
-      close: close)
-      .id(detail?.id ?? id))
+    let workID = detail?.id ?? id
+    let workPreview = detail ?? selected ?? preview
+    let startChapter = selected == nil ? resume : nil
+    let canMove = site.category == "aiDrama" && (rows?.count ?? 0) > 1 && rows?.contains(where: { $0.id == id }) == true
+    let moveHandler: ((Int) -> Void)? = canMove ? { delta in move(delta) } : nil
+    let page = SiteDetails(session: session, library: library, site: site, workId: workID,
+      preview: workPreview, locale: locale, incognito: incognito, tr: tr,
+      startChapter: startChapter, libraryPath: libraryPath,
+      startVertical: selected != nil, moveWork: moveHandler, close: close)
+    return AnyView(page.id(workID))
   }
 
   @ViewBuilder private var playbackContent: some View {
