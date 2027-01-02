@@ -708,10 +708,8 @@ private struct ReverseCropView:View {
       switch result {case .success(let p): replace(p);case .failure:draft.note="图片无法处理"}
     }}
     #else
-    .fileImporter(isPresented:$choosing,allowedContentTypes:[.image]) {r in
-      guard case .success(let url)=r else{return}
-      do {replace(try SearchInputPicture.from(url))} catch {draft.note="图片无法处理"}
-    }
+    .fileImporter(isPresented:$choosing,allowedContentTypes:[.image],
+                  onCompletion: handleImportedFile)
     #endif
     .parkSheet(isPresented: $cropping) {
       if let input = draft.input {
@@ -740,6 +738,14 @@ private struct ReverseCropView:View {
     query?.cancel()
     query = nil
   }
+
+  #if os(macOS)
+  private func handleImportedFile(_ result: Result<URL, Error>) {
+    guard case .success(let url) = result else { return }
+    do { replace(try SearchInputPicture.from(url)) }
+    catch { draft.note = "图片无法处理" }
+  }
+  #endif
   private func clearResults(){clearInFlight();draft.positions.clearResults();draft.batches=[:];draft.rows=[:];draft.failures=[:];draft.active=nil;draft.note=nil}
   private func replace(_ new:SearchInputPicture?){clearResults();draft.input=new}
   private func paste(){

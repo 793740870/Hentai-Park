@@ -2627,17 +2627,7 @@ struct DirectoryVisit {
                 if startInSearch && input.isEmpty && !filterSearch { inputFocused = true }
               }
               #if os(macOS)
-              if site.searchAuthors && referenceDomain == nil {
-                Button {
-                  authorProfile = nil
-                  showAuthors = true
-                } label: { Label(tr("作者"), systemImage: "person.crop.circle") }
-                .padding(.trailing)
-                .parkSheet(isPresented: $showAuthors) {
-                  SiteAuthors(session: session, library: library, site: site, locale: locale,
-                    incognito: incognito, tr: tr, initial: authorProfile, close: { showAuthors = false })
-                }
-              }
+              if site.searchAuthors && referenceDomain == nil { authorSearchButton }
               #endif
             }
           }
@@ -3166,6 +3156,20 @@ struct DirectoryVisit {
           rows.indices.contains(index + delta) else { return }
     selected = rows[index + delta]
   }
+
+  #if os(macOS)
+  private var authorSearchButton: AnyView {
+    AnyView(Button {
+      authorProfile = nil
+      showAuthors = true
+    } label: { Label(tr("作者"), systemImage: "person.crop.circle") }
+      .padding(.trailing)
+      .parkSheet(isPresented: $showAuthors) {
+        SiteAuthors(session: session, library: library, site: site, locale: locale,
+          incognito: incognito, tr: tr, initial: authorProfile, close: { showAuthors = false })
+      })
+  }
+  #endif
 
   private func loadShortVideoPage(_ number: Int, cursor token: String?, reveal: Bool,
                                   confirmation ticket: ManualRead?) async throws -> SiteWorkPage {
