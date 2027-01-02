@@ -905,7 +905,7 @@ extension ProgressSession.PluginRestriction {
       if let key = site.key, installed.contains(key) { return false }
       if let digest = site.sha256, digests.contains(digest.lowercased()) { return false }
       return !urls.contains(site.url)
-    }
+    })
   }
 
   private func repositoryLabel(_ url: String) -> String {
