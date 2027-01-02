@@ -41,6 +41,8 @@ public static class WorkDetailAndReadersViews
             return WorkInformation.Create(initialWork, record.Manifest, hostWindow);
         var c = ParkTheme.Current;
         var stageHost = new Grid();
+        var historyScope = AppSettings.Instance.BeginPlaybackHistory();
+        bool visitRecorded = false;
 
         var revealBlockedTemporarily = false;
         int generation = 0;
@@ -165,33 +167,10 @@ public static class WorkDetailAndReadersViews
                     heroGrid.Children.Add(coverBox);
 
                     var rightCol = new StackPanel { Spacing = 14 };
-                    var title = new TextBlock
-                    {
-                        Text = detail.Item.Title, FontFamily = ParkTheme.SansFont, FontSize = 26, FontWeight = FontWeights.SemiBold,
-                        Foreground = c.OnSurface, TextWrapping = TextWrapping.Wrap,
-                    };
-                    void FullText(TextBlock block)
-                    {
-                        ToolTipService.SetToolTip(block, new TextBlock
-                        {
-                            Text = block.Text, TextWrapping = TextWrapping.Wrap, MaxWidth = 480,
-                        });
-                        rightCol.Children.Add(block);
-                    }
-                    FullText(title);
                     var titles = DiscoveryTitles.Shared;
-                    titles.BindText(title);
+                    rightCol.Children.Add(WorkHeading.Create(detail.Item.Title, detail.Item.Subtitle));
                     if (detail.Item.CharacterCount is long count)
                         rightCol.Children.Add(new TextBlock { Text = $"{L.Tr("字数")} · {count:N0}", Foreground = c.OnSurfaceVariant });
-                    bool hasSubtitle = !string.IsNullOrWhiteSpace(detail.Item.Subtitle) && detail.Item.Subtitle != detail.Item.Title;
-                    if (hasSubtitle)
-                    {
-                        FullText(DiscoveryTitles.Remote(new TextBlock
-                        {
-                            Text = detail.Item.Subtitle, FontFamily = ParkTheme.SansFont, FontSize = 14,
-                            Foreground = c.OnSurfaceVariant, TextWrapping = TextWrapping.Wrap,
-                        }));
-                    }
 
                     var previewOnly = detail.Item.RawJson["previewOnly"]?.ToString() == "true" ||
                         detail.Item.RawJson["locked"]?.ToString() == "true";
@@ -376,7 +355,6 @@ public static class WorkDetailAndReadersViews
                     }
 
                     var menu = new MenuFlyout();
-                    var more = ParkKit.DropDownButton(L.Tr("更多"), menu, "\uE712");
                     if (!string.IsNullOrEmpty(detail.Url) && Uri.TryCreate(detail.Url, UriKind.Absolute, out var origUri))
                     {
                         if (previewOnly)
@@ -389,8 +367,7 @@ public static class WorkDetailAndReadersViews
                             menu.Items.Add(originalSite);
                         }
                     }
-                    WorkCardBuilder.AddBlockActions(menu, more, detail.Item, detail);
-                    if (menu.Items.Count > 0) actionRow.Children.Add(more);
+                    actionRow.Children.Add(WorkCardBuilder.DetailActions(menu, detail));
                     if (wasBlocked)
                         actionRow.Children.Add(ParkKit.TonalButton(L.Tr("隐藏已屏蔽内容"), "\uE7B3", onClick: () =>
                         {
@@ -862,7 +839,11 @@ public static class WorkDetailAndReadersViews
                                 request.Token.ThrowIfCancellationRequested();
                                 if (target.Kind == "search") hostWindow.OpenSource(target.Source, link: target.Target, returnView: stageHost);
                                 else if (target.Kind == "author-playlist" && control is not null)
-                                    hostWindow.NavigatePrimary(() => AuthorPlaylistViews.Author(hostWindow,target.Source,target.Target,label),true,stageHost);
+                                {
+                                    button.IsEnabled = true;
+                                    AuthorPlaylistViews.ShowMenu(hostWindow, stageHost, button, panel, status,
+                                        target.Source, target.Target, label);
+                                }
                                 else if (target.Kind == "author-playlist") hostWindow.OpenSource(target.Source,link:target.Target,returnView:stageHost);
                                 else if (target.Kind == "work")
                                     hostWindow.OpenWork(WorkItem.FromJson(target.Source, new System.Text.Json.Nodes.JsonObject { ["id"] = target.Target, ["title"] = label }), returnView: stageHost);
@@ -896,6 +877,21 @@ public static class WorkDetailAndReadersViews
                             slot.Children.Add(WorkDetailSection.Create(detail, srcRec?.Manifest, false, callbacks, ReviewSection, (address, label) => ContentLink(address, label), titles))));
                     else AddRecommendations(L.Tr("相关作品"), detail.Related);
                     scroll.Content = outer;
+                    if (historyScope.Enabled && !visitRecorded &&
+                        srcRec?.Manifest.Capabilities is { MetadataOnly: false, RankingOnly: false } &&
+                        (detail.Item.MediaKind != "article" || articleStack.Children.Count > 0))
+                    {
+                        // 后台标签也会加载详情，等作品首次成为当前页再记一次。
+                        void RecordVisit()
+                        {
+                            if (visitRecorded || !hostWindow.OwnsActivePage(scroll)) return;
+                            visitRecorded = true;
+                            Park.Core.Lifecycle.PendingDisposals.Instance.Add(
+                                AppHost.Instance.Library.RecordWorkVisitAsync(detail.Item, historyScope));
+                        }
+                        scroll.Loaded += (_, _) => RecordVisit();
+                        SectionLifecycle.OnActivated(stageHost, RecordVisit);
+                    }
                     stageHost.Children.Add(scroll);
                     ParkKit.EnterView(scroll, durationMs: 110, fromOpacity: 0.65f, offsetY: 6f);
                 });

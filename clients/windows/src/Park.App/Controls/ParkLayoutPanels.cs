@@ -436,3 +436,40 @@ internal sealed class TagGroupsPanel : Panel
         return new Size(finalSize.Width, y);
     }
 }
+
+// Keep the switch adjacent to the name when the other commands need a full row.
+internal sealed class SourceRowPanel : Panel
+{
+    private bool _stacked;
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (Children.Count != 3) return default;
+        var width = double.IsFinite(availableSize.Width) ? availableSize.Width : 960;
+        var natural = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        var (info, commands, toggle) = (Children[0], Children[1], Children[2]);
+        toggle.Measure(natural);
+        commands.Measure(natural);
+        var budget = width - toggle.DesiredSize.Width - 12;
+        // Fractional DPI can return 219.99998 for a 220 epx slot.
+        _stacked = Math.Round(budget - commands.DesiredSize.Width - 12, 3) < 220;
+        if (_stacked) commands.Measure(new Size(width, double.PositiveInfinity));
+        else budget -= commands.DesiredSize.Width + 12;
+        info.Measure(new Size(Math.Max(0, budget), double.PositiveInfinity));
+        var height = Math.Max(info.DesiredSize.Height, toggle.DesiredSize.Height);
+        return new Size(width, _stacked ? height + 8 + commands.DesiredSize.Height : Math.Max(height, commands.DesiredSize.Height));
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (Children.Count != 3) return finalSize;
+        var (info, commands, toggle) = (Children[0], Children[1], Children[2]);
+        var height = _stacked ? Math.Max(info.DesiredSize.Height, toggle.DesiredSize.Height) : finalSize.Height;
+        var end = Math.Max(0, finalSize.Width - toggle.DesiredSize.Width);
+        toggle.Arrange(new Rect(end, 0, toggle.DesiredSize.Width, height));
+        var x = Math.Max(0, end - 12 - commands.DesiredSize.Width);
+        commands.Arrange(_stacked ? new Rect(0, height + 8, finalSize.Width, commands.DesiredSize.Height)
+            : new Rect(x, 0, commands.DesiredSize.Width, height));
+        info.Arrange(new Rect(0, 0, Math.Max(0, (_stacked ? end : x) - 12), height));
+        return finalSize;
+    }
+}

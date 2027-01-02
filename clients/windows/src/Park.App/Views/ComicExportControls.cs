@@ -26,7 +26,7 @@ internal static class ComicExportControls
                     int? pages = null;
                     if (pdf)
                     {
-                        var options = new ComboBox { Header = L.Tr("每个文件最多页数"), HorizontalAlignment = HorizontalAlignment.Stretch };
+                        var options = new ComboBox { Header = L.Tr("每个 PDF 的页数上限"), HorizontalAlignment = HorizontalAlignment.Stretch };
                         foreach (var value in new[] { 100, 300, 1000, 0 })
                             options.Items.Add(new ComboBoxItem { Tag = value, Content = value == 0 ? L.Tr("不限") :
                                 L.Tr("{value0} 页").Replace("{value0}", value.ToString()) });

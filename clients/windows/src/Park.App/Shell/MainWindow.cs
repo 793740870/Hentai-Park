@@ -89,6 +89,7 @@ public sealed class MainWindow : Window
 
     private Grid _rootGrid = null!;
     private readonly WorkspacePanel _workspace = new();
+    private readonly FullScreenTransition _fullScreen;
     // Precision wheel events can outlive the player view replaced by the first step.
     internal ShortVideoWheel ShortVideoWheel { get; } = new();
     internal VoiceMiniPlayer VoiceBar { get; } = new();
@@ -189,6 +190,7 @@ public sealed class MainWindow : Window
     }
 
     private Border _toastHost = null!;
+    private readonly AdjustmentHint _scaleHint = new();
     private sealed record ToastRequest(string Message, string? Label, Action? Action, InfoBarSeverity Severity,
         int DurationMs, IUndoBatch? Batch = null);
 
@@ -204,6 +206,7 @@ public sealed class MainWindow : Window
     private void ClearToasts()
     {
         NoticeEpoch++;
+        _scaleHint.Clear();
         _recentFavorites.Clear();
         _recentBlocks.Clear();
         _pendingToasts.Clear();
@@ -349,6 +352,7 @@ public sealed class MainWindow : Window
         ApplyBackdrop();
 
         var hwnd = NativeWindowHelper.GetHwnd(this);
+        _fullScreen = new(hwnd, AppWindow, _workspace, SetContentMode);
         if (AppHost.Instance.Sources.HostWindowHandle == 0)
         {
             AppHost.Instance.Sources.HostWindowHandle = hwnd;
@@ -388,6 +392,9 @@ public sealed class MainWindow : Window
         appWindow.Closing += OnAppWindowClosing;
         Closed += (_, _) =>
         {
+            // Application.Exit can close the HWND before the reader's Unloaded event.
+            _closing = true;
+            _fullScreen.Reset();
             _tray?.Dispose();
             _tray = null;
             ClearToasts();
@@ -442,6 +449,13 @@ public sealed class MainWindow : Window
             OpenSource(sourceKey, keyword, filters, returnView: CurrentActiveView);
         });
 
+    private void AdjustDesktopScale(int step)
+    {
+        var settings = AppSettings.Instance;
+        settings.DesktopScale = step == 0 ? 100 : settings.DesktopScale + step;
+        _scaleHint.Show($"{L.Tr("界面缩放")} {settings.DesktopScale}%");
+    }
+
     private void BuildShellLayout()
     {
         var c = ParkTheme.Current;
@@ -464,7 +478,7 @@ public sealed class MainWindow : Window
             {
                 if (IsGated || CurrentActiveView is ReaderSurface) return;
                 e.Handled = true;
-                AppSettings.Instance.DesktopScale = step == 0 ? 100 : AppSettings.Instance.DesktopScale + step;
+                AdjustDesktopScale(step);
             };
             _rootGrid.KeyboardAccelerators.Add(shortcut);
         }
@@ -484,7 +498,7 @@ public sealed class MainWindow : Window
             e.Handled = true;
             scaleWheel += props.MouseWheelDelta;
             if (Math.Abs(scaleWheel) < 120) return;
-            AppSettings.Instance.DesktopScale += 5 * (scaleWheel / 120);
+            AdjustDesktopScale(5 * (scaleWheel / 120));
             scaleWheel %= 120;
         }), true);
 
@@ -632,6 +646,8 @@ public sealed class MainWindow : Window
         // the workspace, not the title bar's editable AutoSuggestBox.
         _rootGrid.Children.Add(content);
         _rootGrid.Children.Add(titleBar);
+        Grid.SetRow(_scaleHint, 1);
+        _rootGrid.Children.Add(_scaleHint);
 
         // Non-blocking Toast / InfoBar host (above workspace, below lock/onboarding overlays)
         _toastHost = new Border
@@ -950,7 +966,13 @@ public sealed class MainWindow : Window
     internal void ToggleContentMode(ReaderSurface surface, DisplayMode mode)
     {
         if (!OwnsActivePage(surface) || AppWindow.Presenter.Kind == AppWindowPresenterKind.CompactOverlay) return;
-        SetContentMode(ContentMode == mode ? DisplayMode.Normal : mode);
+        var target = (_fullScreen.PendingExit ?? ContentMode) == mode ? DisplayMode.Normal : mode;
+        if (ContentMode == DisplayMode.FullScreen)
+        {
+            _fullScreen.AnimateTo(target);
+            return;
+        }
+        SetContentMode(target);
         _expandedSurface = ContentMode == DisplayMode.Normal ? null : surface;
     }
 
@@ -980,9 +1002,20 @@ public sealed class MainWindow : Window
     {
         if (_closing || mode == ContentMode) return;
         var full = mode == DisplayMode.FullScreen;
-        if (full || AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen)
-            AppWindow.SetPresenter(full ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default);
+        // AppWindow.Changed runs synchronously inside SetPresenter. Its layout
+        // handlers must see the destination mode, including on maximize.
+        var previous = ContentMode;
         ContentMode = mode;
+        try
+        {
+            if (full) _fullScreen.Enter(_titleBarDragRegion.ActualHeight);
+            else if (previous == DisplayMode.FullScreen) _fullScreen.Exit();
+        }
+        catch
+        {
+            ContentMode = previous;
+            throw;
+        }
         if (mode == DisplayMode.Normal) _expandedSurface = null;
         _titleBarDragRegion.Visibility = full || IsGated ? Visibility.Collapsed : Visibility.Visible;
         _rootGrid.RowDefinitions[0].Height = new GridLength(full ? 0 : 46);
@@ -1004,6 +1037,7 @@ public sealed class MainWindow : Window
         }
         if (immersiveReader)
         {
+            _scaleHint.Clear();
             _globalSearchAction.Visibility = Visibility.Collapsed;
             _globalSearchBox.Visibility = Visibility.Collapsed;
             return;
@@ -1034,7 +1068,7 @@ public sealed class MainWindow : Window
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); // incognito pill
 
         var brandRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
-        brandRow.Children.Add(new Border
+        var letter = new Border
         {
             Width = 22,
             Height = 22,
@@ -1050,7 +1084,28 @@ public sealed class MainWindow : Window
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
             },
-        });
+        };
+        var image = new Image { Stretch = Stretch.Uniform };
+        var logo = new Border
+        {
+            Width = 22, Height = 22, CornerRadius = new CornerRadius(6), IsHitTestVisible = false,
+            Child = image, Visibility = Visibility.Collapsed,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(logo,
+            Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var logoFailed = false;
+        image.ImageFailed += (_, _) =>
+        {
+            logoFailed = true;
+            logo.Visibility = Visibility.Collapsed;
+            letter.Visibility = Visibility.Visible;
+        };
+        image.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage
+        {
+            DecodePixelWidth = 66, UriSource = new Uri("ms-appx:///Branding/app_icon.png"),
+        };
+        brandRow.Children.Add(letter);
+        brandRow.Children.Add(logo);
         var brandTitle = new TextBlock
         {
             Text = "HentaiPark",
@@ -1178,8 +1233,6 @@ public sealed class MainWindow : Window
         void UpdateHitRegions()
         {
             if (bar.XamlRoot is null || !bar.IsLoaded || _titleBarDragRegion != bar) return;
-            _translationControl.Compact(bar.ActualWidth < 800);
-            brandTitle.Visibility = bar.ActualWidth < 680 ? Visibility.Collapsed : Visibility.Visible;
             var scale = bar.XamlRoot.RasterizationScale;
             var regions = new List<Windows.Graphics.RectInt32>();
             foreach (FrameworkElement control in new FrameworkElement[] { _globalSearchAction, _globalSearchBox, _translationControl, _incognitoPill })
@@ -1195,19 +1248,45 @@ public sealed class MainWindow : Window
             Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id)
                 .SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, regions.ToArray());
         }
-        void RootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateHitRegions();
+        void LayoutTitle()
+        {
+            if (!bar.IsLoaded || bar.XamlRoot is not { } root || _titleBarDragRegion != bar) return;
+            var wide = bar.ActualWidth >= 680;
+            brandTitle.Visibility = wide ? Visibility.Visible : Visibility.Collapsed;
+            logo.Visibility = wide && !logoFailed ? Visibility.Visible : Visibility.Collapsed;
+            letter.Visibility = logo.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            _translationControl.Compact(bar.ActualWidth < 800);
+            // System caption insets are physical pixels. XAML mirrors padding for RTL.
+            var left = Math.Ceiling(AppWindow.TitleBar.LeftInset / root.RasterizationScale) + 8;
+            var right = Math.Ceiling(AppWindow.TitleBar.RightInset / root.RasterizationScale) + 8;
+            bar.Padding = !wide ? new Thickness(16, 0, 142, 0) :
+                bar.FlowDirection == FlowDirection.RightToLeft ? new Thickness(right, 0, left, 0)
+                : new Thickness(left, 0, right, 0);
+            var space = wide ? 16 : 8;
+            searchContainer.Margin = new Thickness(space, 0, space, 0);
+            DispatcherQueue.TryEnqueue(UpdateHitRegions);
+        }
+        void RootChanged(XamlRoot sender, XamlRootChangedEventArgs args) => LayoutTitle();
+        void WindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
+        {
+            if (args.DidPresenterChange) LayoutTitle();
+        }
+        var titleWindow = AppWindow;
         XamlRoot? attachedRoot = null;
         bar.Loaded += (_, _) =>
         {
             attachedRoot = bar.XamlRoot;
             attachedRoot.Changed += RootChanged;
-            UpdateHitRegions();
+            titleWindow.Changed += WindowChanged;
+            LayoutTitle();
         };
         bar.Unloaded += (_, _) =>
         {
             if (attachedRoot != null) attachedRoot.Changed -= RootChanged;
+            titleWindow.Changed -= WindowChanged;
         };
-        bar.SizeChanged += (_, _) => UpdateHitRegions();
+        bar.SizeChanged += (_, _) => LayoutTitle();
+        bar.RegisterPropertyChangedCallback(FrameworkElement.FlowDirectionProperty, (_, _) => LayoutTitle());
         _globalSearchBox.SizeChanged += (_, _) => UpdateHitRegions();
         _translationControl.SizeChanged += (_, _) => UpdateHitRegions();
         _incognitoPill.SizeChanged += (_, _) => UpdateHitRegions();
@@ -1572,8 +1651,14 @@ public sealed class MainWindow : Window
 
         // A parent with no route only toggles its children, including in compact mode.
         _domainsItem = Item(null, "\uECA5", () => L.Tr("全部域"));
+        var hidden = AppSettings.Instance.HiddenDomains;
         foreach (var key in AppSettings.Instance.DomainOrder)
-            _domainsItem.MenuItems.Add(Item($"domain:{key}", "\uE8B7", () => L.DomainDisplayName(key), 13));
+        {
+            var child = Item($"domain:{key}", "\uE8B7", () => L.DomainDisplayName(key), 13);
+            child.Visibility = hidden.Contains(key) ? Visibility.Collapsed : Visibility.Visible;
+            _domainsItem.MenuItems.Add(child);
+        }
+        _domainsItem.Visibility = AppSettings.Instance.DomainOrder.All(hidden.Contains) ? Visibility.Collapsed : Visibility.Visible;
         nav.MenuItems.Add(_domainsItem);
         nav.MenuItems.Add(Item("rankings", "\uE9D2", () => L.Tr("排行榜")));
 
@@ -1989,6 +2074,8 @@ public sealed class MainWindow : Window
 
         return () =>
         {
+            if (domainFilter != null && AppSettings.Instance.HiddenDomains.Contains(domainFilter))
+                return BuildDiscoverBuilder(null)();
             var view = Create();
             void SyncNavSelection()
             {
@@ -2390,6 +2477,25 @@ public sealed class MainWindow : Window
             if (key == "appLock" && !AppSettings.Instance.AppLock) SetLocked(false);
             if (key is "adultConfirmed" or "onboarded") RefreshOverlaysVisibility();
             if (key is "closeAction" or "closeToTray" or "adultConfirmed" or "onboarded") SyncTrayPresence();
+            if (key == "hiddenDomains")
+            {
+                var hidden = AppSettings.Instance.HiddenDomains;
+                if (_domainsItem is not null)
+                {
+                    foreach (var child in _domainsItem.MenuItems.OfType<NavigationViewItem>())
+                        if (child.Tag is string tag && tag.StartsWith("domain:", StringComparison.Ordinal))
+                            child.Visibility = hidden.Contains(tag[7..]) ? Visibility.Collapsed : Visibility.Visible;
+                    _domainsItem.Visibility = AppSettings.Instance.DomainOrder.All(hidden.Contains) ? Visibility.Collapsed : Visibility.Visible;
+                }
+                _sectionCache.Remove("rankings");
+                foreach (var tab in _tabs)
+                {
+                    foreach (var stack in new[] { tab.BackStack, tab.ForwardStack })
+                        for (int i = 0; i < stack.Count; i++)
+                            if (stack[i].RetainedView is WorkspacePage { UsesVisibleDomains: true })
+                                stack[i] = stack[i] with { RetainedView = null };
+                }
+            }
             if (key == "domainOrder" && _domainsItem is not null)
             {
                 var items = _domainsItem.MenuItems;
@@ -2403,7 +2509,7 @@ public sealed class MainWindow : Window
                 }
             }
 
-            if (key is "homeDimension" or "homeMedia" or "homeCategories" or "domainOrder" or "dataSavingMode" or "incognito" or "adultConfirmed")
+            if (key is "homeDimension" or "homeMedia" or "homeCategories" or "hiddenDomains" or "domainOrder" or "dataSavingMode" or "incognito" or "adultConfirmed")
                 InvalidateDiscoverCache();
 
             if (key is "themeMode" or "seedColor" or "useSystemAccent")
@@ -2560,6 +2666,7 @@ public sealed class MainWindow : Window
     private void HideToTray()
     {
         if (_hiddenToTray) return;
+        _fullScreen.Finish();
         _hiddenToTray = true;
         EnsureTray();
         NativeWindowHelper.Hide(this);
@@ -2805,6 +2912,7 @@ public sealed class MainWindow : Window
     private async Task RequestExitAsync(bool fromTray = false)
     {
         if (_closing || _allowClose || !OpenWindows.Contains(this)) return;
+        _fullScreen.Finish();
         _closing = true;
         // Keep the icon until Closed. A failed save must leave a way back in.
         if (fromTray) HideToTray();

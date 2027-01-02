@@ -5,12 +5,18 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Park.App.Services;
 using Park.Core.Localization;
+using Park.Core.Models;
 using Park.Engine.Sources;
 
 namespace Park.App.Views;
 
 internal static class SiteAccountDialog
 {
+    internal static bool IsSupported(SourceManifest manifest) =>
+        manifest.RawManifest["account"] is JsonObject &&
+        manifest.RawManifest["capabilities"] is JsonObject capabilities &&
+        capabilities["status"] is JsonValue status && status.TryGetValue<bool>(out var supported) && supported;
+
     internal static void Attach(MenuFlyout menu, FrameworkElement anchor, InstalledSourceRecord source)
     {
         var item = new MenuFlyoutItem { Text = L.Tr("站点账号"), IsEnabled = false };
@@ -26,10 +32,8 @@ internal static class SiteAccountDialog
             try
             {
                 var manifest = await AppHost.Instance.Sources.ReadPluginManifestAsync(source, CancellationToken.None);
-                var supported = manifest.RawManifest["account"] is JsonObject &&
-                    manifest.RawManifest["capabilities"]?["status"]?.GetValue<bool>() == true;
                 item.Text = L.Tr("站点账号");
-                item.Visibility = supported && source.Enabled ? Visibility.Visible : Visibility.Collapsed;
+                item.Visibility = source.Enabled && IsSupported(manifest) ? Visibility.Visible : Visibility.Collapsed;
             }
             catch
             {
@@ -81,8 +85,7 @@ internal static class SiteAccountDialog
             panel.Children.Clear();
             var manifest = await manager.ReadPluginManifestAsync(source, lifetime.Token);
             lifetime.Token.ThrowIfCancellationRequested();
-            if (manifest.RawManifest["account"] is not JsonObject form ||
-                manifest.RawManifest["capabilities"]?["status"]?.GetValue<bool>() != true)
+            if (!IsSupported(manifest) || manifest.RawManifest["account"] is not JsonObject form)
             {
                 panel.Children.Add(new TextBlock { Text = L.Tr("此站点不支持账号登录。"), TextWrapping = TextWrapping.Wrap });
                 return;

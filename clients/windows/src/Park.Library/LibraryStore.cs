@@ -484,6 +484,31 @@ public sealed class LibraryStore
         }
     }
 
+    public async Task RecordWorkVisitAsync(WorkItem item, AppSettings.PlaybackHistoryScope scope)
+    {
+        var settings = AppSettings.Instance;
+        if (!settings.MaySavePlayback(scope) || string.IsNullOrWhiteSpace(item.Id) ||
+            string.IsNullOrWhiteSpace(item.Title)) return;
+
+        // 不传正文、章节目录和临时地址。核心只更新书目和访问时间，保留上次阅读或播放的章节及位置。
+        var fields = new JsonObject { ["id"] = item.Id, ["title"] = item.Title, ["mediaKind"] = item.MediaKind };
+        foreach (var key in new[] { "contentDomain", "cover", "coverImages", "coverAspect", "coverBlurred", "uploaded",
+                     "tags", "authors", "subtitle", "singleChapterId", "voiceNodeType", "workCode", "editions", "interactionAvailable" })
+            if (item.RawJson[key] is { } value && !JsonNode.DeepEquals(value, "")) fields[key] = value.DeepClone();
+        var summary = fields.ToJsonString();
+        // 不让超出核心入口上限的插件数据阻塞后续写入。
+        if (System.Text.Encoding.UTF8.GetByteCount(summary) > 1024 * 1024) return;
+        var saved = false;
+        await EnqueueWriteAsync(async token =>
+        {
+            saved = await _db.Progress.RecordVisitAsync(item.Source, summary,
+                commit => settings.CommitPlaybackIfAllowed(scope, commit), token).ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        if (!saved) return;
+        WorkChanged?.Invoke(item.Uid);
+        CollectionChanged?.Invoke(LibraryCollection.History);
+    }
+
     public async Task RecordReadingProgressAsync(
         WorkItem item,
         string chapterId,

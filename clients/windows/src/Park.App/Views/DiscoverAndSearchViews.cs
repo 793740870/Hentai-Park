@@ -31,7 +31,7 @@ public static class DiscoverAndSearchViews
         Action<InstalledSourceRecord>? onSearchSource = null)
     {
         var c = ParkTheme.Current;
-        var page = new WorkspacePage();
+        var page = new WorkspacePage { UsesVisibleDomains = true };
         var rootScroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         ScrollAnchoring.FollowBottom(rootScroll);
         var contentStack = new StackPanel { Spacing = 12, Padding = new Thickness(0, 0, 0, 36) };
@@ -161,7 +161,8 @@ public static class DiscoverAndSearchViews
         }
         AddDomain(null, L.Tr("全部"));
 
-        var domainOrder = AppSettings.Instance.DomainOrder;
+        var hidden = AppSettings.Instance.HiddenDomains;
+        var domainOrder = AppSettings.Instance.DomainOrder.Where(id => !hidden.Contains(id)).ToList();
         var visibleDomains = FilterDomains(domainOrder, AppSettings.Instance.HomeDimension, AppSettings.Instance.HomeMedia);
         // 侧栏可以直达首页筛选范围外的分区，仍需显示当前选中的胶囊。
         foreach (var dom in domainOrder)
@@ -195,7 +196,7 @@ public static class DiscoverAndSearchViews
         }
 
         // 4. Continue Reading / Watching Shelf (from real SQLite History)
-        var continueHost = new StackPanel { Spacing = 10 };
+        var continueHost = new StackPanel { Spacing = 10, Visibility = Visibility.Collapsed };
         contentStack.Children.Add(continueHost);
 
         // 5. Domain-Grouped Source Shelves
@@ -414,7 +415,7 @@ public static class DiscoverAndSearchViews
             contentStack.Children.Add(ParkKit.EmptyState(
                 "\uE721",
                 L.Tr("没有结果"),
-                L.Tr("可切换分类，或通过站点入口浏览和搜索")));
+                L.Tr(hidden.Count > 0 ? "可在站点管理中选择要显示的分类。" : "可切换分类，或通过站点入口浏览和搜索")));
         }
 
         rootScroll.Content = contentStack;
@@ -1112,7 +1113,7 @@ public static class DiscoverAndSearchViews
                 }
                 if (!searching && settings.DataSavingLevel == "super")
                 {
-                    resultsScroll.Content = SearchPrompt(L.Tr("超级省流"));
+                    resultsScroll.Content = SearchPrompt(L.Tr("首页和站点页均不自动加载作品"));
                     completedFirstPage = true;
                     return;
                 }
@@ -2119,22 +2120,24 @@ public static class DiscoverAndSearchViews
         var scroll = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         ScrollAnchoring.FollowBottom(scroll);
         var stack = new StackPanel { Spacing = 18, Padding = new Thickness(0, 0, 0, 36) };
-        var searchPage = new WorkspacePage();
-        var title = ParkKit.SerifHeader(string.IsNullOrWhiteSpace(initialKeyword) ? L.Tr("最近搜索") : $"{L.Tr("搜索")} · {initialKeyword}", 24);
+        var searchPage = new WorkspacePage { UsesVisibleDomains = true };
+        var historyOnly = string.IsNullOrWhiteSpace(initialKeyword);
+        var title = ParkKit.SerifHeader(historyOnly ? L.Tr("最近搜索") : $"{L.Tr("搜索")} · {initialKeyword}", 24);
         title.MaxLines = 2;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         ToolTipService.SetToolTip(title, title.Text);
         var headerTools = new FlowWrapPanel { BalanceActions = true, HorizontalSpacing = 8, VerticalSpacing = 8 };
-        if (!metadataOnly && !string.IsNullOrWhiteSpace(initialKeyword))
+        if (!metadataOnly && !historyOnly)
             headerTools.Children.Add(new ScopedSearchHistory(window, category, initialKeyword, remember));
-        searchPage.SetScrollingBody(title, string.IsNullOrWhiteSpace(initialKeyword) ? null : headerTools, scroll);
-        if (!metadataOnly && string.IsNullOrWhiteSpace(initialKeyword))
+        searchPage.SetScrollingBody(title, historyOnly ? null : headerTools, scroll,
+            maxWidth: historyOnly ? 880 : double.PositiveInfinity);
+        if (!metadataOnly && historyOnly)
             stack.Children.Add(new ScopedSearchHistory(window, category, initialKeyword, remember));
 
         var resultsHost = new StackPanel { Spacing = 20 };
         stack.Children.Add(resultsHost);
         scroll.Content = stack;
-        if (string.IsNullOrWhiteSpace(initialKeyword)) return searchPage;
+        if (historyOnly) return searchPage;
 
         var titles = DiscoveryTitles.Shared;
         var searchable = SearchSuggestions.Targets(category, metadataOnly);
@@ -2177,16 +2180,28 @@ public static class DiscoverAndSearchViews
             var groupBox = new StackPanel { Spacing = 8 };
             var statusTitle = new TextBlock
             {
-                Text = $"{src.Manifest.Name} · …",
+                TextWrapping = TextWrapping.Wrap,
                 FontFamily = ParkTheme.SansFont,
                 FontSize = 15,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = c.OnSurface,
             };
+            var count = new Microsoft.UI.Xaml.Documents.Run
+                { FontSize = 13, FontWeight = FontWeights.Normal, Foreground = c.OnSurfaceVariant };
+            statusTitle.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = src.Manifest.Name });
+            statusTitle.Inlines.Add(count);
             groupBox.Children.Add(statusTitle);
+            var status = new FlowWrapPanel { MinHeight = 34, HorizontalSpacing = 8, VerticalSpacing = 8 };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+            groupBox.Children.Add(status);
+            TextBlock Notice(string text) => new()
+            {
+                Text = text, FontFamily = ParkTheme.SansFont, FontSize = 14, Foreground = c.OnSurfaceVariant,
+                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
+            };
             var rowScroll = new HorizontalShelfScroller(shelfName: src.Manifest.Name);
             groupBox.Children.Add(rowScroll);
-            var reviewHost = new Grid();
+            var reviewHost = new Grid { Visibility = Visibility.Collapsed };
             groupBox.Children.Add(reviewHost);
             resultsHost.Children.Add(groupBox);
             int index = order.Count;
@@ -2209,7 +2224,13 @@ public static class DiscoverAndSearchViews
                 if (pending != null || complete || !groupBox.IsLoaded) return;
                 using var request = new CancellationTokenSource();
                 pending = request;
-                statusTitle.Text = $"{src.Manifest.Name} · …";
+                count.Text = "";
+                rowScroll.Visibility = Visibility.Collapsed;
+                status.Visibility = Visibility.Visible;
+                status.Children.Clear();
+                if (ParkTheme.AnimationsEnabled)
+                    status.Children.Add(new ProgressRing { Width = 16, Height = 16, IsActive = true });
+                status.Children.Add(Notice(L.Tr("正在搜索")));
                 rowScroll.ShelfContent = null;
                 try
                 {
@@ -2218,7 +2239,7 @@ public static class DiscoverAndSearchViews
                     var pages = new List<(string Word, WorkPage Page)>();
                     try
                     {
-                        if (AppSettings.Instance.AggregateExcluded.Contains(src.Key))
+                        if (AppSettings.Instance.AggregateExcluded.Contains(src.Key) || AppSettings.Instance.HiddenDomains.Contains(src.Manifest.Category))
                         {
                             groupBox.Visibility = Visibility.Collapsed;
                             return;
@@ -2237,7 +2258,11 @@ public static class DiscoverAndSearchViews
                             try
                             {
                                 var result = await AppHost.Instance.Sources.SearchSourceAsync(src.Key, word, ct: request.Token, category: category,
-                                    review: (uri, token) => SiteReview.ShowAsync(reviewHost, window, uri, token),
+                                    review: (uri, token) =>
+                                    {
+                                        reviewHost.Visibility = Visibility.Visible;
+                                        return SiteReview.ShowAsync(reviewHost, window, uri, token);
+                                    },
                                     resume: word == initialKeyword ? resume : null, manualVerification: true);
                                 pages.Add((word, result));
                             }
@@ -2254,7 +2279,14 @@ public static class DiscoverAndSearchViews
                     }
                     var visible = pages.SelectMany(p => p.Page.Items.Concat(p.Page.Sections.SelectMany(section => section.Items)))
                         .DistinctBy(w => w.Uid).Where(w => !AppHost.Instance.CurrentBlockEngine.IsBlocked(w)).OrderBy(Rank).ToList();
-                    statusTitle.Text = $"{src.Manifest.Name} ({visible.Count})";
+                    status.Children.Clear();
+                    if (visible.Count == 0) status.Children.Add(Notice(L.Tr("没有结果")));
+                    else
+                    {
+                        count.Text = "\u2002" + visible.Count;
+                        rowScroll.Visibility = Visibility.Visible;
+                        status.Visibility = Visibility.Collapsed;
+                    }
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
                     var aspect = CoverLayoutHelper.ComputeBatchAspect(visible, src.Manifest.Type, src.Manifest.Category);
                     var cardActions = callbacks;
@@ -2269,11 +2301,11 @@ public static class DiscoverAndSearchViews
                     foreach (var item in visible)
                         row.Children.Add(metadataOnly
                             ? titles.Reference(item.Title, () => callbacks.OpenWork(item, false))
-                            : WorkCardBuilder.CreateCard(item, cardActions, width: CoverLayoutHelper.ComputeShelfCardWidth(rowScroll.ActualWidth, aspect), aspectRatio: aspect, bindTitle: titles.Bind));
+                            : WorkCardBuilder.CreateCard(item, cardActions, width: CoverLayoutHelper.ComputeShelfCardWidth(groupBox.ActualWidth, aspect), aspectRatio: aspect, bindTitle: titles.Bind));
                     foreach (var (word, result) in pages)
-                        row.Children.Add(ParkKit.TonalButton(pages.Count == 1 ? L.Tr("全部") : $"{L.Tr("全部")} · {word}", onClick: () =>
+                        (visible.Count == 0 ? status.Children : row.Children).Add(ParkKit.TonalButton(pages.Count == 1 ? L.Tr("全部") : $"{L.Tr("全部")} · {word}", onClick: () =>
                             window.OpenSource(src.Key, word, initialPage: result, category: category)));
-                    rowScroll.ShelfContent = row;
+                    if (visible.Count > 0) rowScroll.ShelfContent = row;
                     complete = true;
                     Place(visible.Count == 0 ? 4 : Rank(visible[0]));
                 }
@@ -2282,8 +2314,9 @@ public static class DiscoverAndSearchViews
                 {
                     // 等候用户操作期间已归还并发名额，重读只替换本组结果。
                     var verify = VerificationView.Action(error, LoadAsync);
-                    statusTitle.Text = src.Manifest.Name + " · " + (verify == null ? L.Tr("站点加载失败，请重试") : L.Tr("站点验证暂未完成"));
-                    rowScroll.ShelfContent = verify ?? ParkKit.TonalButton(L.Tr("重试"), onClick: () => _ = LoadAsync());
+                    status.Children.Clear();
+                    status.Children.Add(Notice(verify == null ? L.Tr("站点加载失败，请重试") : L.Tr("站点验证暂未完成")));
+                    status.Children.Add(verify ?? ParkKit.TonalButton(L.Tr("重试"), onClick: () => _ = LoadAsync()));
                 }
                 finally
                 {
@@ -2291,6 +2324,7 @@ public static class DiscoverAndSearchViews
                     {
                         pending = null;
                         reviewHost.Children.Clear();
+                        reviewHost.Visibility = Visibility.Collapsed;
                     }
                 }
             }
@@ -2321,17 +2355,34 @@ public static class DiscoverAndSearchViews
             if (active || !host.IsLoaded) return;
             active = true;
             library.CollectionChanged += Changed;
-            if (renderedVersion != library.Version)
+            AppSettings.Instance.Changed += PreferenceChanged;
+            ApplyVisibility();
+        }
+        void PreferenceChanged(SettingsDomain domain, string key)
+        {
+            if (key == "showContinueShelf") queue.TryEnqueue(ApplyVisibility);
+        }
+        void ApplyVisibility()
+        {
+            if (!active) return;
+            if (!AppSettings.Instance.ShowContinueShelf)
             {
-                renderedVersion = library.Version;
-                _ = RefreshAsync();
+                revision++;
+                host.Visibility = Visibility.Collapsed;
+                host.Children.Clear();
+                history = null;
+                focusAfterRemoval = null;
+                renderedVersion = -1;
+                return;
             }
+            if (renderedVersion != library.Version) _ = RefreshAsync();
         }
         void Deactivate()
         {
             if (!active) return;
             active = false;
             library.CollectionChanged -= Changed;
+            AppSettings.Instance.Changed -= PreferenceChanged;
             revision++;
             focusAfterRemoval = null;
         }
@@ -2347,14 +2398,15 @@ public static class DiscoverAndSearchViews
                 queue.TryEnqueue(() =>
                 {
                     if (!active || !host.IsLoaded) return;
-                    renderedVersion = library.Version;
                     _ = RefreshAsync();
                 });
         }
 
         async Task RefreshAsync()
         {
+            if (!active || !AppSettings.Instance.ShowContinueShelf) return;
             var current = ++revision;
+            var requestedVersion = library.Version;
             IReadOnlyList<HistoryEntry> fresh;
             try
             {
@@ -2366,10 +2418,12 @@ public static class DiscoverAndSearchViews
                 history = null;
                 focusAfterRemoval = null;
                 host.Children.Clear();
+                host.Visibility = Visibility.Visible;
                 host.Children.Add(ParkKit.TonalButton(L.Tr("历史") + " · " + L.Tr("重试"), onClick: () => _ = RefreshAsync()));
                 return;
             }
             if (current != revision || !host.IsLoaded) return;
+            renderedVersion = requestedVersion;
             var previous = history;
             history = fresh;
             var restoreFocus = focusAfterRemoval;
@@ -2379,11 +2433,12 @@ public static class DiscoverAndSearchViews
                 previous.Zip(history).All(pair => pair.First.Item.Uid == pair.Second.Item.Uid &&
                     JsonNode.DeepEquals(pair.First.Item.RawJson, pair.Second.Item.RawJson))) return;
             host.Children.Clear();
+            host.Visibility = history.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
             if (history.Count == 0) return;
             var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
             header.Children.Add(new TextBlock
             {
-                Text = L.Tr("历史"),
+                Text = L.Tr("继续看"),
                 FontFamily = ParkTheme.SansFont,
                 FontSize = 19,
                 FontWeight = FontWeights.SemiBold,
@@ -2393,7 +2448,7 @@ public static class DiscoverAndSearchViews
             header.Children.Add(ParkKit.TonalButton(L.Tr("查看全部"), onClick: openHistory));
             host.Children.Add(header);
 
-            var hScroll = new HorizontalShelfScroller(shelfName: L.Tr("历史"));
+            var hScroll = new HorizontalShelfScroller(shelfName: L.Tr("继续看"));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
             var historyActions = ShortVideoNavigation.ForList(host, callbacks, history.Select(entry => entry.Item));
             foreach (var entry in history)

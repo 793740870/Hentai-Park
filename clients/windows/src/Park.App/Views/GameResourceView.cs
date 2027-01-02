@@ -124,8 +124,20 @@ internal sealed class GameResourceView : Park.App.Controls.WorkspacePage
                 reply=channel["replyText"]!.ToString();
                 if (!AppSettings.Instance.AllowsGameReply(work.Source))
                 {
-                    var remember = new CheckBox { Content = L.Tr("这个站点不再询问"), MinWidth = 0 };
+                    var permission = L.Tr("以后在此站点解锁时直接回复");
+                    var remember = new CheckBox
+                    {
+                        Content = new TextBlock { Text = permission, TextWrapping = TextWrapping.Wrap },
+                        MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch,
+                    };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remember, permission);
                     var content = new StackPanel { Spacing = 10 };
+                    content.Children.Add(new TextBlock
+                    {
+                        Text = L.Tr("{site}要求回复后才显示下载链接。继续会用你的账号在下面的帖子里公开回复。",
+                            new Dictionary<string, object?> { ["site"] = AppHost.Instance.Sources.GetSource(work.Source)?.Manifest.Name ?? work.Source }),
+                        TextWrapping = TextWrapping.Wrap,
+                    });
                     content.Children.Add(new TextBlock { Text = work.Title, FontFamily = ParkTheme.SansFont, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
                     content.Children.Add(new TextBlock { Text = reply, FontFamily = ParkTheme.SansFont, TextWrapping = TextWrapping.Wrap });
                     content.Children.Add(remember);

@@ -33,6 +33,9 @@ internal sealed class RecycledWorkCard
     private readonly FontIcon _placeholderIcon;
     private readonly Image _image;
     private readonly PrivatePreviewSlot _preview;
+    private readonly Grid _badges;
+    private string? _badgeValue, _details;
+    private void FitBadge() => WorkCardBuilder.FitBadge(_badges, _topLeftBadge, _meta, _badgeValue, _details);
     private readonly Border _topLeftBadge;
     private readonly TextBlock _topLeftText;
     private readonly Border _favBadge;
@@ -108,7 +111,7 @@ internal sealed class RecycledWorkCard
         _topLeftText = new TextBlock
         {
             FontFamily = ParkTheme.SansFont,
-            FontSize = 10.5,
+            FontSize = 11, MaxLines = 1, TextTrimming = TextTrimming.CharacterEllipsis,
             FontWeight = FontWeights.SemiBold,
             Foreground = PillTextBrush,
         };
@@ -116,7 +119,6 @@ internal sealed class RecycledWorkCard
         {
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(7),
             Padding = new Thickness(6, 2, 6, 2),
             CornerRadius = new CornerRadius(6),
             Background = ScrimPillBrush,
@@ -128,7 +130,6 @@ internal sealed class RecycledWorkCard
         {
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(7),
             Padding = new Thickness(5, 4, 5, 4),
             CornerRadius = new CornerRadius(6),
             Background = ScrimPillBrush,
@@ -176,6 +177,7 @@ internal sealed class RecycledWorkCard
             CornerRadius = new CornerRadius(10),
         };
 
+        _badges = WorkCardBuilder.BadgeRow(_topLeftBadge, _favBadge);
         _coverHost = new Grid
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -189,8 +191,7 @@ internal sealed class RecycledWorkCard
                 _bookCopy,
                 _placeholderIcon,
                 _image,
-                _topLeftBadge,
-                _favBadge,
+                _badges,
                 _durationBadge,
                 _progressBar,
                 _hoverOverlay,
@@ -237,6 +238,7 @@ internal sealed class RecycledWorkCard
             Content = stack,
         };
 
+        _badges.SizeChanged += (_, _) => FitBadge();
         Root.PointerEntered += (_, _) =>
         {
             _hoverOverlay.Opacity = 1;
@@ -354,7 +356,7 @@ internal sealed class RecycledWorkCard
             _topLeftBadge.Background = ScrimPillBrush;
             _topLeftBadge.Padding = new Thickness(6, 2, 6, 2);
             _topLeftText.FontFamily = ParkTheme.SansFont;
-            _topLeftText.FontSize = 10.5;
+            _topLeftText.FontSize = 11;
             _topLeftText.Foreground = PillTextBrush;
             _topLeftText.Text = !string.IsNullOrEmpty(item.Language) ? item.Language.ToUpperInvariant() : item.Badge!;
             _topLeftBadge.Visibility = Visibility.Visible;
@@ -364,6 +366,8 @@ internal sealed class RecycledWorkCard
             _topLeftBadge.Visibility = Visibility.Collapsed;
         }
 
+        _badgeValue = _topLeftBadge.Visibility == Visibility.Visible ? _topLeftText.Text : null;
+        _details = null;
         _favBadge.Visibility = !isLive && isFavorite ? Visibility.Visible : Visibility.Collapsed;
 
         var showDurationOnCover = !isLive && !book && !string.IsNullOrEmpty(item.Duration);
@@ -440,7 +444,7 @@ internal sealed class RecycledWorkCard
                 _meta.FontFamily = ParkTheme.SansFont;
                 _meta.MaxLines = extended ? 2 : 1;
                 _meta.TextWrapping = extended ? TextWrapping.Wrap : TextWrapping.NoWrap;
-                _meta.Text = metaParts.Count > 0 ? string.Join(" · ", metaParts) : " ";
+                _details = metaParts.Count > 0 ? string.Join(" · ", metaParts) : " ";
                 _meta.Visibility = Visibility.Visible;
             }
             else
@@ -453,7 +457,8 @@ internal sealed class RecycledWorkCard
         }
 
         var source = WorkCardBuilder.SourceLabel(item.Source, srcManifest);
-        var cardLabel = item.Title + " · " + source;
+        FitBadge();
+        var cardLabel = item.Title + " · " + source + (_badgeValue == null ? "" : " · " + _badgeValue);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(Root, cardLabel);
         ToolTipService.SetToolTip(Root, cardLabel);
     }

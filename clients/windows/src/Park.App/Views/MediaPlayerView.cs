@@ -56,6 +56,7 @@ internal static class MediaPlayerView
         (double Volume, bool Muted, double Rate)? previousPlayback = null, bool videoOnly = false, bool startPaused = false, ShortVideoQueue? workQueue = null,
         ShortVideoPreview? preview = null, bool autoplay = true, Park.Native.Bindings.ChapterKey? bundle = null, Action<string>? articleChanged = null)
     {
+        var playerWindow = hostWindow.AppWindow;
         var voice = bundle != null || detail.Item.MediaKind == "voice";
         if (voice) timeline ??= new();
         var c = ParkTheme.Current;
@@ -128,8 +129,12 @@ internal static class MediaPlayerView
         Action<double>? layoutAudio = null;
         if (isAudio)
         {
-            // Keep the media session alive behind an opaque, theme-aware audio layout.
-            var audioInfo = new Grid { Background = c.Card, ColumnSpacing = 18, Padding = new Thickness(20, 8, 20, 104) };
+            // Audio controls can gain a second row. Reserve their measured height
+            // instead of covering the artwork with a fixed bottom inset.
+            playerSurface.RowDefinitions.Add(new RowDefinition());
+            playerSurface.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRowSpan(playerElement, 2);
+            var audioInfo = new Grid { Background = c.Card, ColumnSpacing = 18, Padding = new Thickness(20, 8, 20, 4) };
             audioInfo.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             audioInfo.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             audioInfo.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -174,9 +179,10 @@ internal static class MediaPlayerView
                 Grid.SetRow(titles, stacked ? 1 : 0);
                 Grid.SetColumnSpan(titles, stacked ? 2 : 1);
                 Grid.SetColumnSpan(artwork, stacked ? 2 : 1);
-                artwork.Width = artwork.Height = stacked ? Math.Min(height - 242, hasCover ? 244 : 144) : 84;
+                artwork.Width = artwork.Height = stacked ? Math.Min(height - 242, hasCover ? 244 : 144)
+                    : Math.Clamp(height - 156, 48, 84);
                 fallback.FontSize = stacked ? 56 : 36;
-                audioInfo.Padding = stacked ? new Thickness(32, 16, 32, 126) : new Thickness(20, 8, 20, 104);
+                audioInfo.Padding = stacked ? new Thickness(32, 16, 32, 4) : new Thickness(20, 8, 20, 4);
                 audioInfo.RowSpacing = stacked ? 16 : 0;
                 track.FontSize = stacked ? 22 : 17;
                 track.TextAlignment = album.TextAlignment = stacked ? TextAlignment.Center : TextAlignment.Start;
@@ -218,6 +224,7 @@ internal static class MediaPlayerView
         positionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         positionRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         positionRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        positionRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         var lineLabel = new TextBlock { MaxWidth = 108, TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = 14, FontWeight = FontWeights.SemiBold };
         var lineButton = new DropDownButton
@@ -243,16 +250,48 @@ internal static class MediaPlayerView
         positionRow.Children.Add(timeLabel);
         Grid.SetColumn(lineButton, 2);
         positionRow.Children.Add(lineButton);
+        static double NaturalWidth(UIElement element)
+        {
+            if (element.Visibility != Visibility.Visible) return 0;
+            element.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return element.DesiredSize.Width;
+        }
+        (bool stack, bool separate)? positionLayout = null;
         void LayoutPosition()
         {
-            var narrow = !isLive && positionRow.ActualWidth < 420 && lineButton.Visibility == Visibility.Visible;
+            var width = positionRow.ActualWidth;
+            if (width <= 0) return;
+            lineLabel.MaxWidth = width < 320 ? 66 : 108;
+            var line = NaturalWidth(lineButton);
+            var time = NaturalWidth(timeLabel);
+            var required = time + (line > 0 ? line + positionRow.ColumnSpacing : 0);
+            var narrow = !isLive && width - time - line - 2 * positionRow.ColumnSpacing < 120;
+            var separate = line > 0 && width < required;
+            if (positionLayout == (narrow, separate)) return;
+            positionLayout = (narrow, separate);
             Grid.SetColumnSpan(seekSlider, narrow ? 3 : 1);
             Grid.SetRow(timeLabel, narrow ? 1 : 0);
             Grid.SetColumn(timeLabel, narrow || isLive ? 0 : 1);
-            Grid.SetRow(lineButton, narrow ? 1 : 0);
-            lineLabel.MaxWidth = positionRow.ActualWidth < 320 ? 66 : 108;
+            Grid.SetColumnSpan(timeLabel, separate ? 3 : narrow || isLive ? 2 : 1);
+            Grid.SetRow(lineButton, (narrow ? 1 : 0) + (separate ? 1 : 0));
+            Grid.SetColumn(lineButton, separate ? 0 : 2);
+            Grid.SetColumnSpan(lineButton, separate ? 3 : 1);
+            timeLabel.TextWrapping = separate || narrow ? TextWrapping.Wrap : TextWrapping.NoWrap;
         }
-        positionRow.SizeChanged += (_, _) => LayoutPosition();
+        bool positionPending = false;
+        void QueuePosition()
+        {
+            if (positionPending) return;
+            positionPending = positionRow.DispatcherQueue.TryEnqueue(() =>
+            {
+                positionPending = false;
+                if (positionRow.IsLoaded) LayoutPosition();
+            });
+        }
+        positionRow.Loaded += (_, _) => QueuePosition();
+        positionRow.SizeChanged += (_, _) => QueuePosition();
+        timeLabel.SizeChanged += (_, _) => QueuePosition();
+        lineButton.SizeChanged += (_, _) => QueuePosition();
         overlay.Children.Add(positionRow);
         var actionRow = new Grid { ColumnSpacing = 4 };
         actionRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -299,6 +338,14 @@ internal static class MediaPlayerView
             }
             else audio.Play();
         }
+        var adjustment = new AdjustmentHint();
+        string VolumeLabel(int percent) =>
+            L.Tr("音量 {percent}%", new Dictionary<string, object?> { ["percent"] = percent });
+        void ShowVolume()
+        {
+            var player = audio.Player;
+            adjustment.Show(player.IsMuted ? L.Tr("静音") : VolumeLabel((int)Math.Round(player.Volume * 100)));
+        }
         void ToggleMute()
         {
             if (audio.Player.Volume == 0)
@@ -307,6 +354,7 @@ internal static class MediaPlayerView
                 audio.Player.IsMuted = false;
             }
             else audio.Player.IsMuted = !audio.Player.IsMuted;
+            ShowVolume();
         }
         var playButton = MediaIconButton("\uE768", L.Tr("播放"), TogglePlayback);
         var windowButton = MediaIconButton("\uE922", L.Tr("窗口内全屏"));
@@ -340,6 +388,7 @@ internal static class MediaPlayerView
                 if (syncingVolume) return;
                 audio.Player.IsMuted = false;
                 audio.Player.Volume = args.NewValue / 100;
+                ShowVolume();
             };
             return slider;
         }
@@ -370,7 +419,7 @@ internal static class MediaPlayerView
             syncingVolume = true;
             compactVolume.Value = volumeSlider.Value = percent;
             syncingVolume = false;
-            var label = L.Tr("音量 {percent}%", new Dictionary<string, object?> { ["percent"] = percent });
+            var label = VolumeLabel(percent);
             var command = L.Tr(muted ? "取消静音" : "静音");
             compactVolume.Header = label;
             ParkKit.SetTonalButtonLabel(compactMute, command);
@@ -381,6 +430,7 @@ internal static class MediaPlayerView
         var skipButtons = new List<Button>(2);
         if (isAudio)
         {
+            playButton.ClearValue(Control.BackgroundProperty);
             playButton.Style = ParkTheme.SharedStyle("ParkPrimaryButtonStyle");
             playButton.Width = playButton.Height = 48;
             playButton.MinWidth = 48;
@@ -407,11 +457,14 @@ internal static class MediaPlayerView
         long lastInput = Environment.TickCount64;
         TextBlock? speedLabel = null;
         double displayedRate = 0;
-        bool choosingRate = false;
+        bool choosingRate = false, choosingMore = false;
+        Button? speedButton = null;
         if (!isLive)
         {
             var speed = MediaIconButton("", L.Tr("播放速度"));
-            speed.Width = 52;
+            speedButton = speed;
+            speed.MinWidth = 52;
+            speed.Width = double.NaN;
             speedLabel = new TextBlock
             {
                 Text = "1×",
@@ -444,33 +497,11 @@ internal static class MediaPlayerView
             var inset = e.NewSize.Width < 300 ? 6 : 16;
             overlay.Padding = new Thickness(inset, 0, inset, 12);
         };
-        actionRow.SizeChanged += (_, e) =>
-        {
-            // Allow space for transport (140) and both gaps (8) in audio mode,
-            // or play, mute, rate and the four view commands in video mode.
-            var width = e.NewSize.Width;
-            var available = isAudio ? (width - 148) / 2 - 44 : width - 320;
-            var compact = available < 56;
-            compactVolumeLayout = compact;
-            if (!compact && choosingVolume) volumeFlyout.Hide();
-            muteButton.Flyout = compact ? volumeFlyout : null;
-            if (compact && volumeSlider.FocusState == FocusState.Keyboard) muteButton.Focus(FocusState.Keyboard);
-            volumeSlider.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
-            volumeSlider.Width = Math.Clamp(available, 56, 110);
-            var stack = width < (isAudio ? 252 : 304);
-            Grid.SetRow(leading, stack && isAudio ? 1 : 0);
-            Grid.SetColumnSpan(leading, stack && !isAudio ? 3 : 1);
-            Grid.SetColumn(transport, stack ? 0 : 1);
-            Grid.SetColumnSpan(transport, stack ? 3 : 1);
-            transport.HorizontalAlignment = HorizontalAlignment.Center;
-            Grid.SetRow(secondary, stack ? 1 : 0);
-            Grid.SetColumn(secondary, stack && !isAudio ? 0 : 2);
-            Grid.SetColumnSpan(secondary, stack && !isAudio ? 3 : 1);
-            SyncVolume();
-        };
         overlay.Children.Add(actionRow);
         playerSurface.Children.Add(prompt);
+        if (isAudio) Grid.SetRow(overlay, 1);
         playerSurface.Children.Add(overlay);
+        playerSurface.Children.Add(adjustment);
         var videoFrame = new Border
         {
             Background = isAudio ? c.Card : new SolidColorBrush(Microsoft.UI.Colors.Black),
@@ -559,7 +590,7 @@ internal static class MediaPlayerView
                 timeLabel.Text = total > 0 ? $"{elapsed} / {PlaybackClock.FormatTime(total)}" : elapsed;
             }
             SyncVolume();
-            if (!isAudio && playing && prompt.Child == null && !choosingRate && !choosingVolume && !choosingLine && !changingLine && !pointerOverControls && !seekSlider.Previewing &&
+            if (!isAudio && playing && prompt.Child == null && !choosingMore && !choosingRate && !choosingVolume && !choosingLine && !changingLine && !pointerOverControls && !seekSlider.Previewing &&
                 Environment.TickCount64 - lastInput > 2800 &&
                 FocusManager.GetFocusedElement(rootGrid.XamlRoot) is not Control { FocusState: FocusState.Keyboard })
                 backButton.Visibility = playerScrim.Visibility = overlay.Visibility = Visibility.Collapsed;
@@ -630,6 +661,102 @@ internal static class MediaPlayerView
             secondary.Children.Add(rootGrid.FullScreenTranslation(hostWindow));
             secondary.Children.Add(windowButton);
             secondary.Children.Add(fullButton);
+        }
+        var more = MediaIconButton("\uE712", L.Tr("更多"));
+        var overflow = new StackPanel { Spacing = 4, RequestedTheme = isAudio ? ElementTheme.Default : ElementTheme.Dark };
+        var moreMenu = new Flyout { Content = overflow };
+        more.Flyout = moreMenu;
+        moreMenu.Opening += (_, _) => choosingMore = true;
+        moreMenu.Closed += (_, _) => { choosingMore = false; ShowControls(); };
+        var actions = secondary.Children.ToArray();
+        more.Visibility = Visibility.Collapsed;
+        secondary.Children.Add(more);
+        void LabelOverflow()
+        {
+            var rateOnly = speedButton != null && more.Flyout == speedButton.Flyout;
+            ParkKit.SetButtonGlyph(more, rateOnly ? "\uEC4A" : "\uE712");
+            NameControl(more, L.Tr(rateOnly ? "播放速度" : "更多"));
+        }
+        static double GroupWidth(IEnumerable<UIElement> children, double gap)
+        {
+            double size = 0;
+            foreach (var child in children)
+                if (NaturalWidth(child) is > 0 and var width) size += width + (size > 0 ? gap : 0);
+            return size;
+        }
+        void ArrangeActions()
+        {
+            var width = actionRow.ActualWidth;
+            if (width <= 0) return;
+            var left = GroupWidth(leading.Children.Where(child => child != volumeSlider), leading.Spacing);
+            var middle = GroupWidth(transport.Children, transport.Spacing);
+            var right = GroupWidth(actions, secondary.Spacing);
+            var room = width - middle - 2 * actionRow.ColumnSpacing;
+            var stack = isAudio ? room < 2 * Math.Max(left, right) : room < left + right;
+            var available = (isAudio ? room / 2 : room - right) - left - leading.Spacing;
+            var moved = new List<UIElement>();
+            if (!isAudio && stack && right > width)
+            {
+                foreach (var candidate in new Button?[] { theaterBtn, pipBtn, speedButton, cleanBtn })
+                {
+                    if (candidate?.Visibility != Visibility.Visible || !actions.Contains(candidate)) continue;
+                    moved.Add(candidate);
+                    if (GroupWidth(actions.Except(moved), secondary.Spacing) + 40 + secondary.Spacing <= width) break;
+                }
+                // Only the wider text rate button saves space when replaced by a single icon.
+                if (moved.Count == 1 && moved[0] != speedButton) moved.Clear();
+            }
+            if (!overflow.Children.SequenceEqual(moved))
+            {
+                if (choosingMore) moreMenu.Hide();
+                if (choosingRate) speedButton?.Flyout?.Hide();
+                foreach (var child in moved)
+                    if (secondary.Children.Contains(child)) secondary.Children.Remove(child);
+                overflow.Children.Clear();
+                foreach (var child in moved) overflow.Children.Add(child);
+                int index = 0;
+                foreach (var child in actions.Except(moved))
+                {
+                    if (!secondary.Children.Contains(child)) secondary.Children.Insert(index, child);
+                    index++;
+                }
+                more.Flyout = moved.Count == 1 ? speedButton!.Flyout : moreMenu;
+                LabelOverflow();
+                more.Visibility = moved.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            var compact = available < 56;
+            compactVolumeLayout = compact;
+            if (!compact && choosingVolume) volumeFlyout.Hide();
+            muteButton.Flyout = compact ? volumeFlyout : null;
+            if (compact && volumeSlider.FocusState == FocusState.Keyboard) muteButton.Focus(FocusState.Keyboard);
+            volumeSlider.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+            volumeSlider.Width = Math.Clamp(available, 56, 110);
+            Grid.SetRow(leading, stack && isAudio ? 1 : 0);
+            Grid.SetColumnSpan(leading, stack && !isAudio ? 3 : 1);
+            Grid.SetColumn(transport, stack ? 0 : 1);
+            Grid.SetColumnSpan(transport, stack ? 3 : 1);
+            transport.HorizontalAlignment = HorizontalAlignment.Center;
+            Grid.SetRow(secondary, stack ? 1 : 0);
+            Grid.SetColumn(secondary, stack && !isAudio ? 0 : 2);
+            Grid.SetColumnSpan(secondary, stack && !isAudio ? 3 : 1);
+            SyncVolume();
+        }
+        bool arranging = false;
+        void QueueArrangement()
+        {
+            if (arranging) return;
+            arranging = actionRow.DispatcherQueue.TryEnqueue(() =>
+            {
+                arranging = false;
+                if (actionRow.IsLoaded) ArrangeActions();
+            });
+        }
+        actionRow.Loaded += (_, _) => QueueArrangement();
+        actionRow.SizeChanged += (_, _) => QueueArrangement();
+        foreach (var action in actions)
+        {
+            action.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueArrangement());
+            if (action is FrameworkElement item) item.SizeChanged += (_, _) => QueueArrangement();
         }
         Grid.SetRow(captionSlot, 1);
         stageCol.Children.Add(captionSlot);
@@ -763,10 +890,12 @@ internal static class MediaPlayerView
         rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         void ArrangeEpisodes()
         {
-            var narrow = rootGrid.ActualWidth < 840;
+            var slot = Microsoft.UI.Xaml.Controls.Primitives.LayoutInformation.GetLayoutSlot(rootGrid);
+            var available = slot.Height > 0 ? slot.Height : rootGrid.ActualHeight;
+            var narrow = (slot.Width > 0 ? slot.Width : rootGrid.ActualWidth) < 840;
             var full = !isAudio && hostWindow.ContentMode != MainWindow.DisplayMode.Normal;
             UpdateBackButton();
-            var compact = hostWindow.AppWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.CompactOverlay;
+            var compact = playerWindow.Presenter.Kind == Microsoft.UI.Windowing.AppWindowPresenterKind.CompactOverlay;
             windowButton.Visibility = fullButton.Visibility = compact || isAudio ? Visibility.Collapsed : Visibility.Visible;
             if (portraitLayer != null) portraitLayer.Visibility = clean || compact ? Visibility.Collapsed : Visibility.Visible;
             controlsBar.Visibility = captionSlot.Visibility = full || immersive ? Visibility.Collapsed : Visibility.Visible;
@@ -780,39 +909,46 @@ internal static class MediaPlayerView
             theaterBtn.Visibility = immersive || compact || full || clean || isAudio || isLive || episodes.Count < 2 ? Visibility.Collapsed : Visibility.Visible;
             pipBtn.Visibility = compact || full || clean || isAudio ? Visibility.Collapsed : Visibility.Visible;
             rootGrid.ColumnSpacing = narrow || !showSide ? 0 : 18;
-            rootGrid.ColumnDefinitions[1].Width = new GridLength(narrow || !showSide ? 0 : isAudio ? Math.Min(480, rootGrid.ActualWidth * .40) : showChatSidebar ? 320 : 280);
+            // Deriving an absolute column from ActualWidth feeds pixel rounding
+            // back into the next measure pass at fractional display scales.
+            var audioSplit = !narrow && showSide && isAudio;
+            rootGrid.ColumnDefinitions[0].Width = new GridLength(audioSplit ? 3 : 1, GridUnitType.Star);
+            rootGrid.ColumnDefinitions[1].MaxWidth = audioSplit ? 480 : double.PositiveInfinity;
+            rootGrid.ColumnDefinitions[1].Width = audioSplit ? new GridLength(2, GridUnitType.Star)
+                : new GridLength(narrow || !showSide ? 0 : showChatSidebar ? 320 : 280);
             if (liveChatSidebar != null)
             {
                 Grid.SetRow(liveChatSidebar, narrow ? 1 : 0);
                 Grid.SetColumn(liveChatSidebar, narrow ? 0 : 1);
                 liveChatSidebar.Margin = narrow ? new Thickness(0, 8, 0, 0) : new Thickness(0);
-                liveChatSidebar.MaxHeight = narrow ? rootGrid.ActualHeight * .32 : Math.Max(0, rootGrid.ActualHeight - 34);
+                liveChatSidebar.MaxHeight = narrow ? available * .32 : Math.Max(0, available - 34);
                 liveChatSidebar.Visibility = showChatSidebar ? Visibility.Visible : Visibility.Collapsed;
             }
             Grid.SetRow(epSidebar, narrow ? 1 : 0);
             Grid.SetColumn(epSidebar, narrow ? 0 : 1);
             if (isAudio)
             {
-                // Reserve room for the joined timeline and captions, and the queue when it sits below.
-                var available = rootGrid.ActualHeight;
+                // Let the episode list scroll inside the remaining height.
+                var queueBelow = narrow && !hideEpisodes;
+                rootGrid.RowDefinitions[0].Height = queueBelow ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+                rootGrid.RowDefinitions[1].Height = queueBelow ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
                 videoFrame.Height = (!narrow || hideEpisodes) && available >= 620
                     ? Math.Clamp(available - 208, 400, 536)
                     : Math.Clamp(available * .38, 218, 296);
                 layoutAudio?.Invoke(videoFrame.Height);
             }
             epSidebar.Margin = narrow ? new Thickness(0, 8, 0, 0) : new Thickness(0);
-            epSidebar.MaxHeight = narrow ? rootGrid.ActualHeight * (isAudio ? .42 : .32) :
-                Math.Max(0, rootGrid.ActualHeight - 34);
+            epSidebar.MaxHeight = narrow && !isAudio ? available * .32 : double.PositiveInfinity;
             epSidebar.Visibility = hideEpisodes ? Visibility.Collapsed : Visibility.Visible;
         }
         rootGrid.SizeChanged += (_, _) => ArrangeEpisodes();
         playerSurface.Loaded += (_, _) => ArrangeEpisodes();
-        rootGrid.Loaded += (_, _) => hostWindow.AppWindow.Changed += OnWindowChanged;
+        rootGrid.Loaded += (_, _) => playerWindow.Changed += OnWindowChanged;
         void OnWindowChanged(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
         {
             if (args.DidPresenterChange && rootGrid.IsLoaded) ArrangeEpisodes();
         }
-        rootGrid.Unloaded += (_, _) => hostWindow.AppWindow.Changed -= OnWindowChanged;
+        rootGrid.Unloaded += (_, _) => playerWindow.Changed -= OnWindowChanged;
         var labelFullScreen = isAudio ? null : rootGrid.BindDisplayModes(hostWindow, windowButton, fullButton, () =>
         {
             ShowControls();
@@ -829,6 +965,8 @@ internal static class MediaPlayerView
             ParkKit.SetTonalButtonLabel(cleanBtn, L.Tr(clean ? "带信息" : "仅视频"));
             NameControl(pipBtn, L.Tr("置顶画中画"));
             NameControl(theaterBtn, L.Tr("剧场宽屏"));
+            if (speedButton != null) NameControl(speedButton, L.Tr("播放速度"));
+            LabelOverflow();
             RefreshLine();
             LabelEpisodes();
         };
@@ -841,12 +979,13 @@ internal static class MediaPlayerView
             if (!opened || isLive || !session.CanSeek || session.NaturalDuration <= TimeSpan.Zero) return;
             var target = Math.Clamp(session.Position.TotalSeconds + seconds, 0, session.NaturalDuration.TotalSeconds);
             session.Position = TimeSpan.FromSeconds(target);
+            adjustment.Show($"{PlaybackClock.FormatTime(target)} / {PlaybackClock.FormatTime(session.NaturalDuration.TotalSeconds)}");
             SavePosition(target: target);
         }
         void MoveShort(int direction)
         {
             if (episodeIndex < 0 || !OnPicture(playerSurface) || seekSlider.Previewing || speedPointer != null ||
-                choosingRate || choosingVolume || choosingLine) return;
+                choosingMore || choosingRate || choosingVolume || choosingLine) return;
             pictureClick.Stop();
             if (workQueue is { IsDrama: true } && workIndex >= 0)
                 _ = SelectEpisode(workIndex + direction, changeDrama: true, direction: direction);
@@ -873,6 +1012,7 @@ internal static class MediaPlayerView
                 case VirtualKey.Up or VirtualKey.Down:
                     mp.IsMuted = false;
                     mp.Volume = Math.Clamp(mp.Volume + (e.Key == VirtualKey.Up ? .05 : -.05), 0, 1);
+                    ShowVolume();
                     break;
                 case VirtualKey.M:
                     if (first) ToggleMute();
@@ -930,6 +1070,7 @@ internal static class MediaPlayerView
         {
             if (speedPointer is null) return;
             speedPointer = null;
+            adjustment.Hold(null);
             if (playerElement.MediaPlayer is { } mp) mp.PlaybackSession.PlaybackRate = savedPlaybackRate;
             videoFrame.ReleasePointerCaptures();
         }
@@ -942,6 +1083,7 @@ internal static class MediaPlayerView
                 speedPointer = e.Pointer.PointerId;
                 savedPlaybackRate = mp.PlaybackSession.PlaybackRate;
                 mp.PlaybackSession.PlaybackRate = AppSettings.Instance.VideoLongPressSpeed;
+                adjustment.Hold($"{mp.PlaybackSession.PlaybackRate:0.##}×");
                 e.Handled = true;
             }
         }),true);
@@ -1146,7 +1288,7 @@ internal static class MediaPlayerView
                 lineButton.IsEnabled = opened && !changingLine && !changingRecording;
                 lineButton.Visibility = Visibility.Visible;
             }
-            LayoutPosition();
+            QueuePosition();
         }
 
         void BindLines(Park.Native.VideoPlayback active)

@@ -13,6 +13,8 @@ public static partial class NativeWindowHelper
 {
     private const uint WDA_NONE = 0x00000000;
     private const uint WDA_EXCLUDEFROMCAPTURE = 0x00000011;
+    private const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
+    private const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     private const uint WM_SETTINGCHANGE = 0x001A;
     private const uint WM_NCDESTROY = 0x0082;
@@ -26,6 +28,50 @@ public static partial class NativeWindowHelper
 
     [LibraryImport("dwmapi.dll")]
     private static partial int DwmSetWindowAttribute(nint hWnd, int attribute, ref int value, int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal readonly record struct Frame(int Left, int Top, int Right, int Bottom);
+
+    [LibraryImport("dwmapi.dll")]
+    private static partial int DwmGetWindowAttribute(nint hwnd, int attribute, out Frame frame, int size);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial nint CreateRectRgn(int left, int top, int right, int bottom);
+
+    [LibraryImport("gdi32.dll")]
+    private static partial int DeleteObject(nint handle);
+
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowRgn(nint hwnd, nint region, int redraw);
+
+    // Exclude invisible resize borders, especially the overhang of a maximized window.
+    internal static Frame VisibleFrame(nint hwnd) =>
+        DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out var frame, Marshal.SizeOf<Frame>()) == 0
+            ? frame : default;
+
+    internal static bool ClipWindow(nint hwnd, Frame frame)
+    {
+        var region = CreateRectRgn(frame.Left, frame.Top, frame.Right, frame.Bottom);
+        if (region == 0) return false;
+        if (SetWindowRgn(hwnd, region, 1) != 0) return true; // Windows owns the region on success.
+        DeleteObject(region);
+        return false;
+    }
+
+    internal static void ClearWindowClip(nint hwnd) => SetWindowRgn(hwnd, 0, 1);
+
+    internal static void SetFullScreen(nint hwnd, AppWindow window, bool full)
+    {
+        // Reapplying the default presenter can trigger a second, outward maximize animation.
+        // This DWM attribute is write-only. Limit it to the synchronous presenter switch.
+        int disable = 1, enable = 0;
+        var applied = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref disable, sizeof(int)) == 0;
+        try { window.SetPresenter(full ? AppWindowPresenterKind.FullScreen : AppWindowPresenterKind.Default); }
+        finally
+        {
+            if (applied) DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, ref enable, sizeof(int));
+        }
+    }
 
     [DllImport("comctl32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -44,7 +44,7 @@ public sealed class AppSettings
             [
                 "themeMode", "seedColor", "useSystemAccent", "language", "refreshRate",
                 "gridColumns", "previewColumns", "albumColumns", "albumCollapsed", "desktopScale",
-                "domainOrder", "homeCategories", "homeDimension", "homeMedia", "homePreferLatest",
+                "domainOrder", "hiddenDomains", "homeCategories", "homeDimension", "homeMedia", "homePreferLatest",
                 "homeSources", "homeSourceOrder", "homeExpandedDomains", "homeHiddenSources",
             ],
             [SettingsDomain.Reader] =
@@ -79,7 +79,7 @@ public sealed class AppSettings
             [SettingsDomain.Library] =
             [
                 "askCategoryOnFavorite", "librarySort", "librarySortAsc",
-                "libraryDisplay", "historyDisplay", "downloadDisplay",
+                "libraryDisplay", "historyDisplay", "downloadDisplay", "showContinueShelf",
                 "libraryFilterDownloaded", "libraryFilterUnread", "libraryFilterSources",
                 "libraryFilterKind", "badgeUnread", "badgeDownloaded", "badgeSource",
                 "libraryUpdateHours", "lastLibraryUpdate", "updateOnlyMultiChapter",
@@ -355,6 +355,12 @@ public sealed class AppSettings
     public long LastLibraryUpdate => GetInt64("lastLibraryUpdate", 0);
 
     public void MarkLibraryChecked() => Set("lastLibraryUpdate", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
+    public bool ShowContinueShelf
+    {
+        get => GetBool("showContinueShelf", true);
+        set => Set("showContinueShelf", value);
+    }
 
     public bool HistoryGrid
     {
@@ -846,6 +852,13 @@ public sealed class AppSettings
             return result;
         }
         set => SetNode("domainOrder", new JsonArray(value.Select(v => JsonValue.Create(v)).ToArray()));
+    }
+
+    public IReadOnlySet<string> HiddenDomains
+    {
+        get => GetStringList("hiddenDomains").ToHashSet(StringComparer.Ordinal);
+        set => SetNode("hiddenDomains", new JsonArray(value.Order(StringComparer.Ordinal)
+            .Select(v => JsonValue.Create(v)).ToArray()));
     }
 
     public IReadOnlyList<string> HomeCategories

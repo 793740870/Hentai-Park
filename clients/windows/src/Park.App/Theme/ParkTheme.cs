@@ -754,18 +754,6 @@ public static partial class ParkKit
         DefaultButton = defaultButton,
     };
 
-    public static Button RemovalMenu(string label, Action remove)
-    {
-        var more = TonalButton(L.Tr("更多"), "\uE712");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, L.Tr("更多"));
-        var flyout = new MenuFlyout();
-        var item = new MenuFlyoutItem { Text = label, Icon = new SymbolIcon(Symbol.Delete), Foreground = ParkTheme.Current.Error };
-        item.Click += (_, _) => remove();
-        flyout.Items.Add(item);
-        more.Flyout = flyout;
-        return more;
-    }
-
     // Move a tool group to the next line as a unit. Only wrap inside it if it cannot
     // fit on an empty line, e.g. with long translations or large text.
     public static FlowWrapPanel ToolGroup(double spacing, params UIElement[] controls)

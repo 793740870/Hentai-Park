@@ -7,6 +7,7 @@ namespace Park.App.Controls;
 // The shell mounts the active tab's navigation beside the page title.
 internal class WorkspacePage : Grid
 {
+    internal bool UsesVisibleDomains { get; set; }
     internal Border HistoryHost { get; } = new() { VerticalAlignment = VerticalAlignment.Center };
 
     internal Grid WithHistory(FrameworkElement header)
@@ -67,7 +68,9 @@ internal class WorkspacePage : Grid
                 control.Padding = new Thickness(inset, 0, inset, 0);
             else if (body is Panel)
                 body.Margin = new Thickness(inset, 0, inset, 0);
-            if (!double.IsInfinity(maxWidth)) body.MaxWidth = maxWidth + 2 * inset;
+            // Only padding is inside the width cap. A panel's margin is already outside it.
+            if (!double.IsInfinity(maxWidth))
+                body.MaxWidth = body is Control and not ListViewBase ? maxWidth + 2 * inset : maxWidth;
         }
         ApplyMargins(ActualWidth);
         SizeChanged += (_, args) => ApplyMargins(args.NewSize.Width);

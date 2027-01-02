@@ -36,14 +36,14 @@ internal static class PresetRules
                 }
                 var on = Flag("已启用", "on");
                 var title = Flag("同时匹配标题", "title");
-                var strong = Flag("强力模式", "strong");
+                var strong = Flag("匹配更宽泛的关键词", "strong");
                 var fields = new List<(TextBox Rule, TextBox Aliases, string Section)>();
                 foreach (var section in new[] { "entries", "strongEntries" })
                 {
                     var block = new StackPanel { Spacing = 6 };
                     pane.Children.Add(new TextBlock
                     {
-                        Text = L.Tr(section == "entries" ? "普通规则" : "扩大范围规则"),
+                        Text = L.Tr(section == "entries" ? "普通规则" : "宽泛关键词"),
                         FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                         Foreground = colors.OnSurface,
                         Margin = new Thickness(0, 6, 0, 0),
@@ -120,7 +120,7 @@ internal static class PresetRules
         }
         return new Expander
         {
-            Header = L.Tr("预设屏蔽"),
+            Header = L.Tr("预设屏蔽规则"),
             Content = groups,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,

@@ -119,6 +119,19 @@ public sealed class WindowProgress : IAsyncDisposable
     public Task<string> ApplyFavoriteDetailAsync(HostFavoriteCheck batch, int index, string detail, CancellationToken ct) =>
         Run(request => batch.ApplyDetail((ulong)index, detail, request), ct);
 
+    public Task<bool> RecordVisitAsync(string source, string summary, Action<Action> authorize, CancellationToken ct) =>
+        Run(_ =>
+        {
+            var saved = false;
+            authorize(() =>
+            {
+                ct.ThrowIfCancellationRequested();
+                store.SaveWorkSummary(source, summary, null);
+                saved = true;
+            });
+            return saved;
+        }, ct);
+
     public Task RemoveHistoryAsync(HistoryPosition[] entries, CancellationToken ct) =>
         Run(_ => { store.RemoveHistoryPositions(entries); return true; }, ct);
 

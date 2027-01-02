@@ -155,7 +155,8 @@ public sealed partial class SourceManager
                 cacheDirty = true;
             }
 
-            if (!IsCompatible(manifest))
+            if ((entry.TryGetProperty("apiVersion", out var declared) && declared.GetInt32() != PublicContract.ApiVersion) ||
+                !IsCompatible(manifest))
             {
                 _bundledOrder.Remove(key);
                 continue;
@@ -263,7 +264,8 @@ public sealed partial class SourceManager
         var trimmed = query.Trim();
         if (string.IsNullOrEmpty(trimmed)) return null;
 
-        foreach (var rec in AllSources.Where(r => r.Enabled))
+        var hidden = AppSettings.Instance.HiddenDomains;
+        foreach (var rec in AllSources.Where(r => r.Enabled && !hidden.Contains(r.Manifest.Category)))
         {
             foreach (var pat in rec.Manifest.LinkPatterns)
             {
@@ -658,6 +660,9 @@ public sealed partial class SourceManager
     {
         res["id"] ??= workId;
         var item = WorkItem.FromJson(sourceKey, res, manifest.Type);
+        item.RawJson["contentDomain"] ??= manifest.Category;
+        // 正文只留在本次 WorkDetail.Blocks 中，播放和收藏也会用作品快照写入书库。
+        if (item.MediaKind == "article") item.RawJson.Remove("blocks");
         var url = res["url"]?.GetValue<string>() ?? manifest.Homepage;
         var desc = res["description"]?.GetValue<string>() ?? string.Empty;
         var singleChId = res["singleChapterId"]?.GetValue<string>() ?? "_";
@@ -1069,9 +1074,12 @@ public sealed partial class SourceManager
 
     private static bool IsCompatible(SourceManifest manifest)
     {
-        if (!Version.TryParse(manifest.MinAppVersion, out var minimum) || minimum > Version.Parse(PublicContract.AppVersion)) return false;
-        if (manifest.MaxAppVersion is null) return true;
-        return Version.TryParse(manifest.MaxAppVersion, out var maximum) && maximum > minimum && Version.Parse(PublicContract.AppVersion) < maximum;
+        try
+        {
+            var api = manifest.RawManifest["apiVersion"]?.GetValue<int>() ?? PublicContract.ApiVersion;
+            return Restriction(api, manifest.MinAppVersion, manifest.MaxAppVersion) == null;
+        }
+        catch (InvalidDataException) { return false; }
     }
 
     // 插件初始化可能改变图片设置。优先使用当前运行时的结果，不用它覆盖设置页的独立探测清单。
@@ -1129,6 +1137,13 @@ public sealed partial class SourceManager
                 p.Key == "managedAccount" && probe.Manifest.RawManifest["account"]?["managedAccount"]?.GetValue<bool>() == true ||
                 !probe.Manifest.Settings.Any(option => option.Key == p.Key)))
             throw new SourceError("CONFIG", "站点脚本已更改，请重新打开资源");
+        if (changes["siteEndpointOrder"]?.ToString() is { Length: > 0 } savedOrder &&
+            probe.Manifest.RawManifest["network"]?["endpoints"] is JsonArray endpoints)
+        {
+            var keys = savedOrder.Split(',');
+            if (keys.Distinct().Count() != keys.Length || keys.Any(id=>!endpoints.Any(e=>e?["key"]?.ToString()==id)))
+                throw new SourceError("CONFIG", "站点设置无效");
+        }
         var settings = PluginSettings(source.Key);
         foreach (var (key, value) in changes) settings[key] = value?.DeepClone();
         SiteRequests.Headers(settings);
@@ -1256,6 +1271,13 @@ public sealed partial class SourceManager
         catch (SourceError error) { return JsonSerializer.Serialize(new {ok = false, error = new { code = error.Code }}); }
     }
 
+    public async Task<JsonArray> DiagnoseAsync(string key, object options, CancellationToken ct)
+    {
+        var record = RequireSource(key);
+        return (await InvokeRawAsync(record, "diagnose", [options], ct, expectedScript: record.ScriptSha256)
+            .ConfigureAwait(false))?.AsArray() ?? new JsonArray();
+    }
+
     private async Task<JsonNode?> InvokeRawAsync(InstalledSourceRecord rec, string method, object?[] args, CancellationToken ct, Action<SourceManifest>? loaded = null, ReviewSitePage? review = null, string? expectedScript = null,
         SiteVerification? resume = null, bool manualVerification = false, Action<JsonArray>? firstBatch = null)
     {
@@ -1289,6 +1311,7 @@ public sealed partial class SourceManager
             _scriptCache[rec.ScriptPath] = (expectedScript, code);
         }
         var pluginOptions = PluginSettings(rec.Key);
+        if (!string.IsNullOrWhiteSpace(pluginOptions["siteRequestHeaders"]?.ToString())) pluginOptions["__siteHeaders"] = true;
         pluginOptions.Remove("siteRequestHeaders");
         pluginOptions.Remove("siteUserAgent");
         var state = new JsonObject

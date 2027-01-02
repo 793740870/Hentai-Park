@@ -248,6 +248,7 @@ internal static class ComicReaderView
         chromeBar.Child = new StackPanel { Children = { chromeStack, chapterError } };
         root.Children.Add(topBar);
         root.Children.Add(chromeBar);
+        root.Children.Add(zoom.Hint);
 
         var counter = new TextBlock { Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
         var counterFrame = new Border
@@ -882,7 +883,7 @@ internal static class ComicReaderView
             var spreads = new ComboBox { Header = L.Tr("双页显示"), HorizontalAlignment = HorizontalAlignment.Stretch };
             foreach (var label in new[] { "关", "横屏时", "总是" }) spreads.Items.Add(L.Tr(label));
             spreads.SelectedIndex = Array.IndexOf(policies, prefs.ReaderDual);
-            var cover = new CheckBox { Content = L.Tr("首页单独显示"), IsChecked = prefs.ReaderCoverSingle, IsEnabled = prefs.ReaderDual != "off", MinWidth = 0 };
+            var cover = new CheckBox { Content = L.Tr("双页模式下单独显示第一页"), IsChecked = prefs.ReaderCoverSingle, IsEnabled = prefs.ReaderDual != "off", MinWidth = 0 };
             spreads.SelectionChanged += (_, _) =>
             {
                 if (spreads.SelectedIndex < 0) return;
@@ -925,21 +926,21 @@ internal static class ComicReaderView
         }
         AddSlider("页间距", prefs.ReaderGap, 32, value => prefs.ReaderGap = value, 1);
         AddToggle("裁剪白边", prefs.ReaderCrop, value => prefs.ReaderCrop = value);
-        AddToggle("拆分宽页", prefs.ReaderSplitWide, value => prefs.ReaderSplitWide = value);
+        AddToggle("将宽图拆成左右两页", prefs.ReaderSplitWide, value => prefs.ReaderSplitWide = value);
         fields.Children.Add(ParkKit.Divider());
         var tap = AddToggle("点击翻页", prefs.TapToPage, value => prefs.TapToPage = value);
-        var zones = new ComboBox { Header = L.Tr("点击区域"), IsEnabled = prefs.TapToPage, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var zones = new ComboBox { Header = L.Tr("点击翻页区域"), IsEnabled = prefs.TapToPage, HorizontalAlignment = HorizontalAlignment.Stretch };
         foreach (var label in new[] { "自动（随阅读模式）", "左右分区", "L 形", "Kindle 式", "边缘", "已关闭" })
             zones.Items.Add(L.Tr(label));
         zones.SelectedIndex = prefs.ReaderTapLayout;
         zones.SelectionChanged += (_, _) => { if (zones.SelectedIndex >= 0) prefs.ReaderTapLayout = zones.SelectedIndex; };
         fields.Children.Add(zones);
-        var invertH = AddToggle("左右反转点击区域", prefs.ReaderTapInvertH, value => prefs.ReaderTapInvertH = value);
-        var invertV = AddToggle("上下反转点击区域", prefs.ReaderTapInvertV, value => prefs.ReaderTapInvertV = value);
+        var invertH = AddToggle("左右对调翻页区域", prefs.ReaderTapInvertH, value => prefs.ReaderTapInvertH = value);
+        var invertV = AddToggle("上下对调翻页区域", prefs.ReaderTapInvertV, value => prefs.ReaderTapInvertV = value);
         invertH.IsEnabled = invertV.IsEnabled = prefs.TapToPage;
         tap.Click += (_, _) => zones.IsEnabled = invertH.IsEnabled = invertV.IsEnabled = prefs.TapToPage;
-        dimSlider = AddSlider("调暗", prefs.ReaderDim, 0.75, value => prefs.ReaderDim = value);
-        warmSlider = AddSlider("护眼（暖色）", prefs.ReaderWarm, 0.6, value => prefs.ReaderWarm = value);
+        dimSlider = AddSlider("画面调暗程度", prefs.ReaderDim, 0.75, value => prefs.ReaderDim = value);
+        warmSlider = AddSlider("暖色滤镜强度", prefs.ReaderWarm, 0.6, value => prefs.ReaderWarm = value);
         var numbers = new CheckBox { Content = L.Tr("显示页码"), IsChecked = prefs.ReaderShowPageNumber, MinWidth = 0 };
         numbers.Click += (_, _) => prefs.ReaderShowPageNumber = numbers.IsChecked == true;
         fields.Children.Add(numbers);

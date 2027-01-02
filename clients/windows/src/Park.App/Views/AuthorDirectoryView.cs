@@ -59,6 +59,7 @@ internal static class AuthorDirectoryView
             Text = $"UID {author.Id}",
             FontFamily = ParkTheme.MonoFont,
             FlowDirection = FlowDirection.LeftToRight,
+            TextAlignment = L.IsRtl ? TextAlignment.Right : TextAlignment.Left,
             Foreground = ParkTheme.Current.OnSurfaceVariant,
             FontSize = 12,
         });
@@ -73,25 +74,57 @@ internal static class AuthorDirectoryView
         var root = new WorkspacePage();
         var input = new AutoSuggestBox
         {
-            PlaceholderText = L.Tr("作者昵称、UID 或主页链接"),
+            PlaceholderText = L.Tr("搜索作者"),
             QueryIcon = new SymbolIcon(Symbol.Find),
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         root.Tag = new MainWindow.LocalSearchPage(() => input.Focus(FocusState.Keyboard));
         AutomationProperties.SetName(input, input.PlaceholderText);
-        var inputWrap = new Grid();
-        inputWrap.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = 640 });
-        inputWrap.Children.Add(input);
-
-        var candidates = new FlowWrapPanel { HorizontalSpacing = 10, VerticalSpacing = 10 };
-        var actions = new FlowWrapPanel { BalanceActions = true, HorizontalSpacing = 8, VerticalSpacing = 8 };
-        var bodyStack = new StackPanel { Spacing = 14, Padding = new Thickness(0, 0, 0, 36), Children = { inputWrap, candidates, actions } };
-        var results = new ScrollViewer
+        var actions = new FlowWrapPanel
         {
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = bodyStack,
+            BalanceActions = true, HorizontalSpacing = 8, VerticalSpacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 0, 16), Visibility = Visibility.Collapsed,
         };
-        root.SetScrollingBody(ParkKit.SerifHeader($"{source.Manifest.Name} · {L.Tr("作者")}", 26), null, results);
+        var candidates = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true,
+            Visibility = Visibility.Collapsed,
+        };
+        AutomationProperties.SetName(candidates, L.Tr("作者"));
+        candidates.ContainerContentChanging += (_, args) =>
+        {
+            if (args.InRecycleQueue || args.Item is not SourceAuthor author) return;
+            var row = args.ItemContainer;
+            row.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            row.Padding = new Thickness(12, 10, 12, 10);
+            row.ContentTemplate = null;
+            row.Content = Identity(source.Manifest, author);
+            AutomationProperties.SetName(row, $"{author.Name} · UID {author.Id}");
+            args.Handled = true;
+        };
+        candidates.ItemClick += (_, args) =>
+        {
+            if (args.ClickedItem is SourceAuthor author)
+                window.OpenSource(source.Key, link: author.Url, returnView: root);
+        };
+        var prompt = ParkKit.EmptyState("\uE77B", L.Tr("搜索作者"), L.Tr("输入昵称、UID 或主页链接后按 Enter。"));
+        var noMatch = ParkKit.EmptyState("\uE721", L.Tr("没有找到匹配的作者"));
+        noMatch.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetLiveSetting(noMatch, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        var body = new Grid { RowSpacing = 12 };
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        body.RowDefinitions.Add(new());
+        body.RowDefinitions.Add(new() { Height = GridLength.Auto });
+        body.Children.Add(input);
+        Grid.SetRow(prompt, 1);
+        Grid.SetRow(candidates, 1);
+        Grid.SetRow(noMatch, 1);
+        body.Children.Add(prompt);
+        body.Children.Add(noMatch);
+        body.Children.Add(candidates);
+        body.Children.Add(actions);
+        root.SetContentBody(ParkKit.SerifHeader($"{source.Manifest.Name} · {L.Tr("作者")}", 26), null, body, maxWidth: 760);
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var stalledPages = 0;
         var sources = AppHost.Instance.Sources;
@@ -113,9 +146,11 @@ internal static class AuthorDirectoryView
             pending = null;
             ids.Clear();
             stalledPages = 0;
-            candidates.Children.Clear();
+            candidates.Items.Clear();
             actions.Children.Clear();
-            results.ChangeView(null, 0, null, true);
+            actions.Visibility = noMatch.Visibility = Visibility.Collapsed;
+            prompt.Visibility = Visibility.Visible;
+            candidates.Visibility = Visibility.Collapsed;
         }
 
         async Task Search(string keyword, int page)
@@ -124,6 +159,9 @@ internal static class AuthorDirectoryView
             if (keyword.Length == 0 || pending != null) return;
             using var request = new CancellationTokenSource();
             pending = request;
+            prompt.Visibility = Visibility.Collapsed;
+            Grid.SetRow(actions, ids.Count == 0 ? 1 : 2);
+            actions.Visibility = Visibility.Visible;
             actions.Children.Clear();
             actions.Children.Add(ParkKit.PageLoading());
             try
@@ -139,6 +177,7 @@ internal static class AuthorDirectoryView
                         if (target.Kind == "search")
                         {
                             actions.Children.Clear();
+                            prompt.Visibility = Visibility.Visible;
                             window.OpenSource(source.Key, link: target.Target, returnView: root);
                             return;
                         }
@@ -155,22 +194,18 @@ internal static class AuthorDirectoryView
                 foreach (var author in result.Items)
                 {
                     if (!ids.Add(author.Id)) continue;
-                    var button = new Button
-                    {
-                        Style = ParkTheme.SharedStyle("ParkListRowButtonStyle"),
-                        Content = Identity(source.Manifest, author),
-                        Padding = new Thickness(12, 10, 12, 10),
-                        Width = 280,
-                        HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                    };
-                    AutomationProperties.SetName(button, $"{author.Name} · UID {author.Id}");
-                    button.Click += (_, _) => window.OpenSource(source.Key, link: author.Url, returnView: root);
-                    candidates.Children.Add(button);
+                    candidates.Items.Add(author);
                 }
                 stalledPages = ids.Count > previous ? 0 : stalledPages + 1;
                 if (result.HasNext && stalledPages < 3 && (result.Total is null || ids.Count < result.Total))
                     actions.Children.Add(ParkKit.TonalButton(L.Tr("加载更多"), onClick: () => _ = Search(keyword, page + 1)));
-                else if (ids.Count == 0) Notice(L.Tr("没有找到匹配的作者"));
+                else if (ids.Count == 0) noMatch.Visibility = Visibility.Visible;
+                if (ids.Count > 0)
+                {
+                    candidates.Visibility = Visibility.Visible;
+                    Grid.SetRow(actions, 2);
+                    if (page == 1) candidates.ScrollIntoView(candidates.Items[0], ScrollIntoViewAlignment.Leading);
+                }
             }
             catch (Exception) when (request.IsCancellationRequested)
             {
@@ -201,7 +236,11 @@ internal static class AuthorDirectoryView
             }
             finally
             {
-                if (pending == request) pending = null;
+                if (pending == request)
+                {
+                    pending = null;
+                    if (actions.Children.Count == 0) actions.Visibility = Visibility.Collapsed;
+                }
             }
         }
 

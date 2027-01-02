@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Park.App.Controls;
 using Park.App.Theme;
+using Park.App.Shell;
 using Park.App.Services;
 using Park.Core.Configuration;
 using Park.Core.Localization;
@@ -125,6 +126,26 @@ public static partial class LibraryAndSettingsViews
         tools.Children.Add(add);
         tools.Children.Add(check);
         tools.Children.Add(batch);
+        var pausedList = new StackPanel { Spacing = 4 };
+        tools.Children.Add(pausedList);
+        void RefreshPaused()
+        {
+            pausedList.Children.Clear();
+            var paused = manager.PausedPlugins;
+            foreach (var item in paused)
+                pausedList.Children.Add(new TextBlock { Text = $"{item.Name} · {L.Tr("已暂停使用")} · {PluginReason(item.Restriction!)}",
+                    TextWrapping = TextWrapping.Wrap });
+            if (paused.Any(item => item.Restriction?.Kind == "minimum"))
+            {
+                var upgrade = ParkKit.TonalButton(L.Tr("检查软件更新"));
+                upgrade.Click += async (_, _) => {
+                    if (MainWindow.OwnerOf(tools) is { } owner) await CheckSoftware(owner, tools, false);
+                };
+                pausedList.Children.Add(upgrade);
+            }
+            pausedList.Visibility = paused.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+        RefreshPaused();
         async Task RunAction(Func<Task> run)
         {
             if (!tools.IsLoaded || !add.IsEnabled) return;
@@ -136,7 +157,7 @@ public static partial class LibraryAndSettingsViews
             finally
             {
                 add.IsEnabled = check.IsEnabled = batch.IsEnabled = true;
-                if (tools.IsLoaded) refresh();
+                if (tools.IsLoaded) { RefreshPaused(); refresh(); }
             }
         }
         void UpdateAction(string label, string glyph, Func<Task> run)
@@ -167,7 +188,7 @@ public static partial class LibraryAndSettingsViews
                 timeout.CancelAfter(TimeSpan.FromSeconds(20));
                 try
                 {
-                    var candidates = await manager.CheckRepositoryAsync(url, timeout.Token);
+                    var candidates = await manager.CheckRepositoryAsync(url, timeout.Token, includeRestricted: true);
                     entries.AddRange(candidates.Where(item => newIndex != null || manager.IsRegistered(item.Key)));
                 }
                 catch when (!lifetime.IsCancellationRequested) { failures = true; }
@@ -199,6 +220,7 @@ public static partial class LibraryAndSettingsViews
                 L.Tr(newIndex == null ? "第三方站点更新" : "选择要安装的站点"),
                 content,
                 primary: L.Tr(newIndex == null ? "更新全部" : "安装"),
+                secondary: entries.Any(item => item.Restriction?.Kind == "minimum") ? L.Tr("检查软件更新") : null,
                 close: L.Tr("取消"));
             static string TypeLabel(string? type) => type switch
             {
@@ -241,9 +263,10 @@ public static partial class LibraryAndSettingsViews
                         TextTrimming = TextTrimming.CharacterEllipsis
                     });
                 }
-                var initial = newIndex == null || !manager.IsRegistered(item.Key);
-                if (!initial) box.Children.Add(new TextBlock { Text = L.Tr("已安装") });
-                var check = new CheckBox { Content = box, IsChecked = initial, MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+                var initial = item.Restriction == null && (newIndex == null || !manager.IsRegistered(item.Key));
+                if (item.Restriction is { } reason) box.Children.Add(new TextBlock { Text = PluginReason(reason), TextWrapping = TextWrapping.Wrap });
+                else if (!initial) box.Children.Add(new TextBlock { Text = L.Tr("已安装") });
+                var check = new CheckBox { Content = box, IsEnabled = item.Restriction == null, IsChecked = initial, MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
                 check.Click += (_, _) => Sync();
                 rows.Add((item, check, initial));
                 items.Children.Add(check);
@@ -279,16 +302,26 @@ public static partial class LibraryAndSettingsViews
             };
             ApplyFilter();
             Sync();
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            var selected = rows.Where(r => r.Check.IsChecked == true).Select(r => r.Item).ToList();
+            var action = await dialog.ShowAsync();
+            if (action == ContentDialogResult.Secondary && MainWindow.OwnerOf(tools) is { } window)
+                await CheckSoftware(window, tools, false);
+            if (action != ContentDialogResult.Primary) return;
+            var selected = rows.Where(r => r.Item.Restriction == null && r.Check.IsChecked == true).Select(r => r.Item).ToList();
+            var incompatible = new List<string>();
             foreach (var item in selected)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(30));
                 try { await manager.InstallAsync(item, timeout.Token); }
+                catch (PluginVersionException error) { incompatible.Add(item.Name + " · " + PluginReason(error.Reason)); }
                 catch when (!lifetime.IsCancellationRequested) { failures = true; }
             }
             if (failures) ShowStatus("部分站点更新失败");
+            if (incompatible.Count > 0 && !lifetime.IsCancellationRequested)
+            {
+                status.Text = string.Join("\n", incompatible);
+                status.Visibility = Visibility.Visible;
+            }
             if (selected.Count > 0) await CountUpdates();
         }
         add.Click += async (_, _) => await RunAction(async () =>

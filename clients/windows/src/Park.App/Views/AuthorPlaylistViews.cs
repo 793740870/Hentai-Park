@@ -28,32 +28,64 @@ internal static class AuthorPlaylistViews
         root.SetScrollingBody(ParkKit.SerifHeader(title,26),null,new ScrollViewer{Content=p},maxWidth:960);
         return(root,p,s);
     }
-    public static FrameworkElement Author(MainWindow w,string source,string url,string author)
+    public static void ShowMenu(MainWindow window, Grid detail, Button anchor, StackPanel panel, TextBlock status,
+        string source, string url, string author)
     {
-        var (root,p,status)=Stage(author);
-        var reviewHost=new Grid();p.Children.Add(reviewHost);
-        var cancel=ParkKit.TonalButton(L.Tr("取消"));var load=ParkKit.PrimaryButton(L.Tr("播放全部"),"\uE768");
-        var browse=ParkKit.TonalButton(L.Tr("在线浏览"),"\uE774",onClick:()=>w.OpenSource(source,link:url,returnView:root));
-        cancel.Visibility=Visibility.Collapsed;
-        var actionBar=new FlowWrapPanel{HorizontalSpacing=8,VerticalSpacing=8,Children={load,cancel,browse}};
-        p.Children.Add(actionBar);
-        CancellationTokenSource? pending=null;
-        root.Unloaded+=(_,_)=>pending?.Cancel();cancel.Click+=(_,_)=>pending?.Cancel();
-        load.Click+=async(_,_)=>{
-            if(pending!=null)return;
-            using var current=new CancellationTokenSource();pending=current;var ct=current.Token;
-            var scope=AppSettings.Instance.BeginPlaybackHistory();load.IsEnabled=false;cancel.Visibility=Visibility.Visible;status.Text="";
-            try{
-                var old=(await Store.LoadAsync(ct)).FirstOrDefault(x=>x.Source==source&&x.Url==url);
-                var list=(await AuthorPlaylistStore.CollectAsync(source,url,author,old?.Current,(page,cursor,token)=>
-                    Host.Sources.SearchLinkAsync(source,url,page,cursor,token,(u, t)=>SiteReview.ShowAsync(reviewHost,w,u,t)),ct)).Visible(Blocked);
-                if(list==null){status.Text=L.Tr("没有视频");return;}
-                await Store.SaveAsync(list,scope,false,ct);ct.ThrowIfCancellationRequested();
-                w.NavigatePrimary(()=>Queue(w,list,scope),true,root);
-            }catch(Exception) when(ct.IsCancellationRequested){}catch{status.Text=L.Tr("站点加载失败，请重试");}
-            finally{pending=null;load.IsEnabled=true;cancel.Visibility=Visibility.Collapsed;}
+        if (!window.OwnsActivePage(anchor)) return;
+        var menu = new MenuFlyout();
+        var play = new MenuFlyoutItem { Text = L.Tr("播放全部"), Icon = new SymbolIcon(Symbol.Play) };
+        var browse = new MenuFlyoutItem { Text = L.Tr("在线浏览"), Icon = new FontIcon { Glyph = "\uE774" } };
+        menu.Items.Add(play);
+        menu.Items.Add(browse);
+        browse.Click += (_, _) =>
+        {
+            if (window.OwnsActivePage(anchor)) window.OpenSource(source, link: url, returnView: detail);
         };
-        return root;
+        play.Click += async (_, _) =>
+        {
+            if (!window.OwnsActivePage(anchor) || !anchor.IsEnabled) return;
+            using var current = new CancellationTokenSource();
+            var ct = current.Token;
+            var scope = AppSettings.Instance.BeginPlaybackHistory();
+            void Leave(object sender, RoutedEventArgs args) => current.Cancel();
+            var cancel = ParkKit.TonalButton(L.Tr("取消"), onClick: current.Cancel);
+            var progress = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 4 };
+            progress.Children.Add(new ProgressRing { IsActive = true, Width = 20, Height = 20 });
+            progress.Children.Add(cancel);
+            anchor.Unloaded += Leave;
+            anchor.IsEnabled = false;
+            panel.Children.Add(progress);
+            try
+            {
+                var old = (await Store.LoadAsync(ct)).FirstOrDefault(x => x.Source == source && x.Url == url);
+                var list = (await AuthorPlaylistStore.CollectAsync(source, url, author, old?.Current, (page, cursor, token) =>
+                    Host.Sources.SearchLinkAsync(source, url, page, cursor, token,
+                        (u, t) => SiteReview.ShowAsync(detail, window, u, t)), ct)).Visible(Blocked);
+                if (ct.IsCancellationRequested || !window.OwnsActivePage(anchor)) return;
+                if (list == null)
+                {
+                    status.Text = L.Tr("没有视频");
+                    status.Visibility = Visibility.Visible;
+                    return;
+                }
+                await Store.SaveAsync(list, scope, false, ct);
+                if (!ct.IsCancellationRequested && window.OwnsActivePage(anchor))
+                    window.NavigatePrimary(() => Queue(window, list, scope), true, detail);
+            }
+            catch (Exception) when (ct.IsCancellationRequested) { }
+            catch
+            {
+                status.Text = L.Tr("站点加载失败，请重试");
+                status.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                anchor.Unloaded -= Leave;
+                anchor.IsEnabled = true;
+                panel.Children.Remove(progress);
+            }
+        };
+        menu.ShowAt(anchor);
     }
     public static FrameworkElement Shelf(MainWindow w)
     {

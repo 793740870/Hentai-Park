@@ -40,10 +40,6 @@ internal static class VerticalPlayback
         var item = detail.Item;
         var layer = new Grid { Padding = new Thickness(14) };
         var menu = new MenuFlyout();
-        var more = ParkKit.DropDownButton(L.Tr("更多"), menu, "\uE712");
-        more.HorizontalAlignment = HorizontalAlignment.Right;
-        more.VerticalAlignment = VerticalAlignment.Top;
-        layer.Children.Add(more);
         void Entry(string label, Action action)
         {
             var row = new MenuFlyoutItem { Text = L.Tr(label) };
@@ -53,9 +49,19 @@ internal static class VerticalPlayback
         if (!offline && source?.Capabilities.Videos == true && detail.EffectiveChapters.Count > 0)
             Entry("下载", async () => await ChapterDirectory.ChooseAsync(window, detail, true, false, () => Task.CompletedTask));
         if (drama && !offline) Entry("作品详情", () => window.OpenWork(item));
-        var advance = new ToggleMenuFlyoutItem { Text = L.Tr("自动连播"), IsChecked = auto };
-        advance.Click += (_, _) => setAuto(advance.IsChecked);
-        menu.Items.Add(advance);
+        FrameworkElement commands;
+        if (menu.Items.Count == 0)
+            commands = ParkKit.TonalToggleButton(L.Tr("自动连播"), isChecked: auto, onChanged: setAuto);
+        else
+        {
+            var advance = new ToggleMenuFlyoutItem { Text = L.Tr("自动连播"), IsChecked = auto };
+            advance.Click += (_, _) => setAuto(advance.IsChecked);
+            menu.Items.Add(advance);
+            commands = ParkKit.DropDownButton(L.Tr("更多"), menu, "\uE712");
+        }
+        commands.HorizontalAlignment = HorizontalAlignment.Right;
+        commands.VerticalAlignment = VerticalAlignment.Top;
+        layer.Children.Add(commands);
 
         var rail = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center, Spacing = 10 };

@@ -33,22 +33,26 @@ internal static class WorkInformation
                     board, work.RawJson["url"]?.ToString());
                 request.Token.ThrowIfCancellationRequested();
                 var c = ParkTheme.Current;
-                var outer = new StackPanel { Spacing = 20, MaxWidth = 1120, Padding = new Thickness(24, 18, 24, 32), HorizontalAlignment = HorizontalAlignment.Center };
-                host.SizeChanged += (_, sizeArgs) =>
+                var outer = new StackPanel { Spacing = 20 };
+                void FitContent(double width)
                 {
-                    var inset = sizeArgs.NewSize.Width < 720 ? 16 : 24;
+                    var inset = width < 720 ? 16 : 24;
+                    outer.Width = Math.Min(1120, width);
                     outer.Padding = new Thickness(inset, 18, inset, 32);
-                };
-                var aspect = CoverLayoutHelper.ItemAspect(work, source.Category);
-                var hero = new DetailHeroPanel
+                }
+                FitContent(host.ActualWidth);
+                var rightCol = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+                var cover = data["cover"]?.ToString();
+                if (!string.IsNullOrWhiteSpace(cover))
                 {
-                    CoverWidth = aspect > 1.15 ? 320 : 220,
-                    Aspect = aspect,
-                    ColumnSpacing = 22,
-                    StackedRowSpacing = 16,
-                };
-                if (data["cover"]?.ToString() is { Length: > 0 } cover)
-                {
+                    var aspect = CoverLayoutHelper.ItemAspect(work, source.Category);
+                    var hero = new DetailHeroPanel
+                    {
+                        CoverWidth = aspect > 1.15 ? 320 : 220,
+                        Aspect = aspect,
+                        ColumnSpacing = 22,
+                        StackedRowSpacing = 16,
+                    };
                     var image = new Image { Stretch = Stretch.Uniform };
                     var coverBox = new Grid
                     {
@@ -61,12 +65,12 @@ internal static class WorkInformation
                     };
                     WorkCardBuilder.BindCover(source, cover, image, forced: work.CoverBlurred);
                     hero.Children.Add(coverBox);
+                    hero.Children.Add(rightCol);
+                    outer.Children.Add(hero);
                 }
-                var rightCol = new StackPanel { Spacing = 12, VerticalAlignment = VerticalAlignment.Center };
+                else outer.Children.Add(rightCol);
                 var titles = DiscoveryTitles.Shared;
-                var title = ParkKit.SerifHeader(data["title"]!.ToString(), 26);
-                titles.BindText(title);
-                rightCol.Children.Add(title);
+                rightCol.Children.Add(WorkHeading.Create(data["title"]!.ToString(), data["subtitle"]?.ToString()));
                 var code = data["code"]?.ToString() ?? "";
                 if (!string.IsNullOrWhiteSpace(code))
                     rightCol.Children.Add(new TextBlock
@@ -105,9 +109,6 @@ internal static class WorkInformation
                     }
                     rightCol.Children.Add(actions);
                 }
-                hero.Children.Add(rightCol);
-                outer.Children.Add(hero);
-
                 var infoStack = new StackPanel { Spacing = 14 };
                 if (data["description"]?.ToString() is { Length: > 0 } description)
                 {
@@ -191,7 +192,8 @@ internal static class WorkInformation
                         Child = infoStack,
                     });
                 host.Children.Clear();
-                var scroll = new ScrollViewer { Content = outer, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+                var scroll = new ScrollViewer { Content = outer, HorizontalContentAlignment = HorizontalAlignment.Center };
+                scroll.SizeChanged += (_, args) => FitContent(args.NewSize.Width);
                 host.Children.Add(scroll);
                 ParkKit.EnterView(scroll, durationMs: 110, fromOpacity: 0.65f, offsetY: 6f);
                 loaded = true;

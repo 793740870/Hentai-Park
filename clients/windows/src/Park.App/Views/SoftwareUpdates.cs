@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Park.App.Services;
+using Park.Engine.Sources;
 using Park.App.Shell;
 using Park.App.Theme;
 using Park.Core;
@@ -50,6 +51,13 @@ public static partial class LibraryAndSettingsViews
         return controls;
     }
 
+    private static string PluginReason(PluginRestriction reason) => reason.Kind switch
+    {
+        "minimum" => L.Tr("此插件需要 HentaiPark {version} 或更高版本").Replace("{version}", reason.Version),
+        "maximum" => L.Tr("此插件仅支持低于 {version} 的 HentaiPark 版本").Replace("{version}", reason.Version),
+        _ => L.Tr("下载的站点 API 与当前应用不兼容")
+    };
+
     private static async Task ReviewOfficialUpdates(FrameworkElement owner, bool automatic, CancellationToken token, Action<string> notify)
     {
         if (checkingPlugins) return;
@@ -68,34 +76,53 @@ public static partial class LibraryAndSettingsViews
                 return;
             }
             var list = new StackPanel { Spacing = 6 };
-            list.Children.Add(new TextBlock { Text = L.Tr("确认后下载并安装以下官方插件，保留登录状态与设置。"), TextWrapping = TextWrapping.Wrap });
+            var blocked = items.Where(item => item.Restriction != null).ToArray();
+            items.RemoveAll(item => item.Restriction != null);
+            if (items.Count > 0) list.Children.Add(new TextBlock { Text = L.Tr("确认后下载并安装以下官方插件，保留登录状态与设置。"), TextWrapping = TextWrapping.Wrap });
             var rows = items.Select(item => (item, box: new CheckBox {
                 Content = new TextBlock { Text = $"{item.Name}   {manager.GetSource(item.Key)?.Manifest.Version} → {item.Version}", TextWrapping = TextWrapping.Wrap },
                 IsChecked = true, MinWidth = 0
             })).ToArray();
             foreach (var row in rows) list.Children.Add(row.box);
+            var blockedTitle = L.Tr("{count} 个插件更新与当前版本不兼容").Replace("{count}", blocked.Length.ToString());
+            if (blocked.Length > 0 && items.Count > 0) list.Children.Add(new TextBlock { Text = blockedTitle, TextWrapping = TextWrapping.Wrap });
+            foreach (var item in blocked)
+                list.Children.Add(new TextBlock { Text = $"{item.Name} · {item.Version} · {PluginReason(item.Restriction!)}", TextWrapping = TextWrapping.Wrap });
             var review = ParkKit.CreateDialog(owner.XamlRoot,
-                L.Tr("发现 {count} 个插件更新").Replace("{count}", items.Count.ToString()),
+                items.Count == 0 ? blockedTitle : L.Tr("发现 {count} 个插件更新").Replace("{count}", items.Count.ToString()),
                 new ScrollViewer { MaxHeight = 380, Content = list },
                 primary: L.Tr("确认升级"), secondary: L.Tr("不再提醒"), close: L.Tr("稍后"));
+            review.IsPrimaryButtonEnabled = items.Count != 0;
+            var upgrade = false;
+            if (blocked.Any(item => item.Restriction?.Kind == "minimum"))
+            {
+                var check = ParkKit.TonalButton(L.Tr("检查软件更新"));
+                check.Click += (_, _) => { upgrade = true; review.Hide(); };
+                list.Children.Add(check);
+            }
             var action = await window.ShowPromptAsync(review, () => owner.IsLoaded &&
                 (automatic ? AppSettings.Instance.AutoSourceUpdates && !AppSettings.Instance.Incognito
                            : window.OwnsActivePage(owner)), token);
+            if (upgrade && owner.IsLoaded && !token.IsCancellationRequested) { await CheckSoftware(window, owner, false); return; }
             if (action == ContentDialogResult.Secondary)
             {
                 foreach (var (item, box) in rows) if (box.IsChecked == true) skipped[item.Key] = item.Version;
+                foreach (var item in blocked) skipped[item.Key] = item.Version;
                 AppSettings.Instance.IgnoredSourceUpdates = skipped;
                 return;
             }
             if (action != ContentDialogResult.Primary || !rows.Any(row => row.box.IsChecked == true)) return;
+            var incompatible = new List<string>();
             foreach (var (item, box) in rows)
             {
                 if (box.IsChecked != true) continue;
                 token.ThrowIfCancellationRequested();
                 try { await manager.InstallAsync(item, token); }
+                catch (PluginVersionException error) { incompatible.Add(item.Name + " · " + PluginReason(error.Reason)); }
                 catch when (!token.IsCancellationRequested) { incomplete = true; }
             }
-            notify(incomplete ? "部分站点更新失败" : "已更新");
+            if (incompatible.Count > 0) window.ShowToast(string.Join("\n", incompatible));
+            else notify(incomplete ? "部分站点更新失败" : "已更新");
         }
         catch (OperationCanceledException) { }
         catch { if (!automatic) notify("无法检查官方插件更新，请检查网络后重试"); }

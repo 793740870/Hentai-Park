@@ -70,6 +70,10 @@ internal static class FavoriteUpdatesView
         };
         Grid.SetRow(list, 1);
         grid.Children.Add(list);
+        var empty = ParkKit.EmptyState("\uE895", L.Tr("暂无更新"));
+        empty.Visibility = Visibility.Collapsed;
+        Grid.SetRow(empty, 1);
+        grid.Children.Add(empty);
         page.SetContentBody(ParkKit.SerifHeader(L.Tr("书库更新"), 26), null, grid, maxWidth: 1080);
         CancellationTokenSource? lifetime = null;
         bool busy = false;
@@ -95,6 +99,7 @@ internal static class FavoriteUpdatesView
 
         async Task Refresh(CancellationToken token)
         {
+            empty.Visibility = Visibility.Collapsed;
             if (categories.Items.Count == 0)
             {
                 var all = await library.GetCategoriesAsync(token);
@@ -118,7 +123,8 @@ internal static class FavoriteUpdatesView
                 var read = (bool?)row["read"] == true ? "✓ " : "";
                 return new Row(key, title, $"{title} · {row["title"]}", read, when);
             }).ToArray();
-            if (entries.Count == 0) status.Text = L.Tr("没有结果");
+            list.Visibility = entries.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            empty.Visibility = entries.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
         async Task OpenRowAsync(Row row, CancellationToken token)
         {

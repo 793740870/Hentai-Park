@@ -3,7 +3,6 @@ using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -38,9 +37,9 @@ internal sealed class ReverseImageSearchView : WorkspacePage
     private readonly DiscoveryTitles _titles = DiscoveryTitles.Shared;
     private readonly TextBlock _status = Label("");
     private readonly StackPanel _results = new() { Spacing = 12 };
-    private readonly List<(InstalledSourceRecord Source, ToggleButton Choice)> _services = [];
+    private readonly List<(InstalledSourceRecord Source, CheckBox Choice)> _services = [];
     private readonly List<ReverseCandidates> _queries = [];
-    private readonly StackPanel _placeholder = new() { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly StackPanel _placeholder = new() { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly List<Action> _updateGroups = [];
     private readonly Button _search;
     private readonly Button _remove;
@@ -138,7 +137,7 @@ internal sealed class ReverseImageSearchView : WorkspacePage
             Children = { history, manageBtn },
         };
 
-        var groups = new StackPanel { Spacing = 12 };
+        var groups = new StackPanel { Spacing = 8 };
         var notice = Label(L.Tr("点击搜索后，图片会上传至所选服务；请勿上传私人或敏感图片"));
         notice.FontSize = 12;
         notice.Foreground = colors.OnSurfaceVariant;
@@ -146,24 +145,25 @@ internal sealed class ReverseImageSearchView : WorkspacePage
         var leftPane = new StackPanel { Spacing = 14 };
         leftPane.Children.Add(input);
         leftPane.Children.Add(tools);
-        leftPane.Children.Add(groups);
-        leftPane.Children.Add(notice);
+        var rightPane = new StackPanel { Spacing = 12 };
+        rightPane.Children.Add(groups);
+        rightPane.Children.Add(notice);
         _search = ParkKit.PrimaryButton(L.Tr("开始反搜"), "\uE721", onClick: async () => await SearchAsync());
         _cancel = ParkKit.TonalButton(L.Tr("取消"), onClick: InvalidateQuery);
         var submitRow = new FlowWrapPanel { BalanceActions = true, HorizontalSpacing = 8, VerticalSpacing = 8 };
         submitRow.Children.Add(_search);
         submitRow.Children.Add(_cancel);
-        leftPane.Children.Add(submitRow);
+        rightPane.Children.Add(submitRow);
 
-        var rightPane = new StackPanel { Spacing = 12 };
         _status.Foreground = colors.OnSurfaceVariant;
+        AutomationProperties.SetLiveSetting(_status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         _status.Visibility = Visibility.Collapsed;
         _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             _status.Visibility = string.IsNullOrWhiteSpace(_status.Text) ? Visibility.Collapsed : Visibility.Visible);
         rightPane.Children.Add(_status);
-        rightPane.Children.Add(_results);
 
-        var workspaceGrid = new Grid { ColumnSpacing = 24, RowSpacing = 18 };
+        const double previewWidth = 440, columnGap = 24, minServiceWidth = 456;
+        var workspaceGrid = new Grid { RowSpacing = 18 };
         var leftCol = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
         var rightCol = new ColumnDefinition { Width = new GridLength(0) };
         workspaceGrid.ColumnDefinitions.Add(leftCol);
@@ -171,17 +171,26 @@ internal sealed class ReverseImageSearchView : WorkspacePage
         workspaceGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         workspaceGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         workspaceGrid.Children.Add(leftPane);
+        Grid.SetRow(rightPane, 1);
         workspaceGrid.Children.Add(rightPane);
+        bool? wide = null;
         void ArrangeWorkspace(double width)
         {
-            var twoCol = width >= 920;
-            leftCol.Width = twoCol ? new GridLength(440) : new GridLength(1, GridUnitType.Star);
+            var twoCol = width >= previewWidth + columnGap + minServiceWidth * Math.Max(1, ParkTheme.TextScaleFactor);
+            if (wide == twoCol) return;
+            wide = twoCol;
+            workspaceGrid.ColumnSpacing = twoCol ? columnGap : 0;
+            workspaceGrid.RowSpacing = twoCol ? 0 : 18;
+            input.MinHeight = twoCol ? 288 : 168;
+            _preview.Height = twoCol ? 256 : 220;
+            leftCol.Width = twoCol ? new GridLength(previewWidth) : new GridLength(1, GridUnitType.Star);
             rightCol.Width = twoCol ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
             Grid.SetRow(rightPane, twoCol ? 0 : 1);
             Grid.SetColumn(rightPane, twoCol ? 1 : 0);
         }
         workspaceGrid.SizeChanged += (_, e) => ArrangeWorkspace(e.NewSize.Width);
         root.Children.Add(workspaceGrid);
+        root.Children.Add(_results);
 
         void RefreshServices()
         {
@@ -194,6 +203,7 @@ internal sealed class ReverseImageSearchView : WorkspacePage
             void Heading(string label, InstalledSourceRecord[] members, bool primary = false)
             {
                 var row = new Grid { ColumnSpacing = 8 };
+                if (!primary) row.HorizontalAlignment = HorizontalAlignment.Left;
                 row.ColumnDefinitions.Add(new ColumnDefinition());
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 var title = Label(label);
@@ -202,6 +212,9 @@ internal sealed class ReverseImageSearchView : WorkspacePage
                 title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
                 title.Foreground = primary ? colors.OnSurface : colors.OnSurfaceVariant;
                 title.VerticalAlignment = VerticalAlignment.Center;
+                AutomationProperties.SetHeadingLevel(title, primary
+                    ? Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2
+                    : Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level3);
                 row.Children.Add(title);
                 var all = ParkKit.QuietButton(L.Tr("全选"));
                 all.Background = colors.Transparent;
@@ -209,7 +222,12 @@ internal sealed class ReverseImageSearchView : WorkspacePage
                 var keys = members.Select(site => site.Key).ToHashSet();
                 var choices = _services.Where(pair => keys.Contains(pair.Source.Key)).Select(pair => pair.Choice);
                 bool Complete() => choices.All(choice => choice.IsChecked == true);
-                _updateGroups.Add(() => ParkKit.SetTonalButtonLabel(all, L.Tr(Complete() ? "取消全选" : "全选")));
+                _updateGroups.Add(() =>
+                {
+                    var action = L.Tr(Complete() ? "取消全选" : "全选");
+                    ParkKit.SetTonalButtonLabel(all, action);
+                    AutomationProperties.SetName(all, $"{label} · {action}");
+                });
                 all.Click += (_, _) =>
                 {
                     var next = !Complete();
@@ -225,16 +243,20 @@ internal sealed class ReverseImageSearchView : WorkspacePage
                 var members = sources.Where(s => s.ReverseSearchCategory == group).ToArray();
                 if (members.Length == 0) continue;
                 Heading(L.Tr(group switch { "anime" => "里番", "gallery" => "本子", "jav" => "JAV", _ => "通用" }), members);
-                var options = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
+                var options = new FlowWrapPanel { HorizontalSpacing = 16, VerticalSpacing = 4 };
                 foreach (var source in members)
                 {
                     var manifest = source.Manifest;
-                    var choice = ParkKit.TonalToggleButton(manifest.Name, isChecked: selected.Contains(source.Key), pill: true);
+                    var choice = new CheckBox
+                    {
+                        Content = Label(manifest.Name), IsChecked = selected.Contains(source.Key), MinWidth = 0,
+                    };
                     AutomationProperties.SetName(choice, manifest.Name);
                     var note = L.TranslatePlugin(manifest.I18n, manifest.Description);
                     if (manifest.VpnHint) note = (note + "\n" + L.Tr("在中国大陆访问可能需要 VPN 或代理")).Trim();
                     if (note.Length > 0)
                     {
+                        AutomationProperties.SetHelpText(choice, note);
                         ToolTipService.SetToolTip(choice, note);
                         choice.ContextFlyout = new Flyout { Content = Label(note) };
                     }

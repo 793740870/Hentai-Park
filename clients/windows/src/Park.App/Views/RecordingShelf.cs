@@ -123,7 +123,7 @@ internal static class RecordingShelf
             Child = rightStack,
         };
 
-        var split = new Grid { ColumnSpacing = 16, RowSpacing = 12 };
+        var split = new Grid { ColumnSpacing = 16, Visibility = Visibility.Collapsed };
         var leftCol = new ColumnDefinition { Width = new GridLength(1.4, GridUnitType.Star) };
         var rightCol = new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) };
         split.ColumnDefinitions.Add(leftCol);
@@ -140,9 +140,15 @@ internal static class RecordingShelf
         bodyGrid.Children.Add(message);
         Grid.SetRow(split, 1);
         bodyGrid.Children.Add(split);
+        var empty = ParkKit.EmptyState("\uE714", L.Tr("暂无录制"), L.Tr("在直播播放器中开始录制后，可在这里查看分卷。"));
+        empty.Visibility = Visibility.Collapsed;
+        Grid.SetRow(empty, 1);
+        bodyGrid.Children.Add(empty);
         split.SizeChanged += (_, e) =>
         {
             var stacked = e.NewSize.Width < 720;
+            split.ColumnSpacing = stacked ? 0 : 16;
+            split.RowSpacing = stacked ? 12 : 0;
             leftCol.Width = stacked ? new GridLength(1, GridUnitType.Star) : new GridLength(1.4, GridUnitType.Star);
             rightCol.Width = stacked ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             Grid.SetRow(rightCard, stacked ? 1 : 0);
@@ -156,6 +162,7 @@ internal static class RecordingShelf
         {
             var row = rows.SelectedItem as RecordingRow;
             bool running = row != null && AppHost.Instance.LiveCaptures.IsActive(row.Id);
+            playBtn.Visibility = deleteBtn.Visibility = rows.Items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             stopBtn.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             stopBtn.IsEnabled = running && !busy && row?.Status != "stopping";
             parts.IsEnabled = !running && row?.CanPlay == true;
@@ -182,6 +189,7 @@ internal static class RecordingShelf
             var ct = lifetime.Token;
             busy = true;
             UpdateActions();
+            empty.Visibility = Visibility.Collapsed;
             message.Text = L.Tr("加载中…");
             try
             {
@@ -192,7 +200,9 @@ internal static class RecordingShelf
                 rows.ItemsSource = updated;
                 rows.SelectedItem = selected == null ? updated.FirstOrDefault() : updated.FirstOrDefault(r => r.Id == selected);
                 if (rows.SelectedItem == null) Rebind();
-                message.Text = updated.Length == 0 ? L.Tr("没有结果") : "";
+                message.Text = "";
+                split.Visibility = updated.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                empty.Visibility = updated.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
             catch { if (!ct.IsCancellationRequested) message.Text = L.Tr("无法读取录制文件"); }

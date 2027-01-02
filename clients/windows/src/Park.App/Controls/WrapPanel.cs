@@ -21,6 +21,7 @@ public sealed class FlowWrapPanel : Panel
     // every child aligns against the full height of its final line.
     private readonly List<int> _breaks = [];
     private readonly List<double> _lineHeights = [];
+    internal int MeasuredRows => _lineHeights.Count;
 
     protected override Size MeasureOverride(Size availableSize)
     {

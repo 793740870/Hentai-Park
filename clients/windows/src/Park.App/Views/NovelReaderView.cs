@@ -170,7 +170,7 @@ internal static class NovelReaderView
         var ttsAudioHost = new MediaPlayerElement { Width = 0, Height = 0 };
         var speechAudio = new DesktopAudio(ttsAudioHost, hostWindow);
 
-        var outer = new ReaderSurface { IsTabStop = true, Padding = new Thickness(28, 16, 28, 20), RowSpacing = 14 };
+        var outer = new ReaderSurface { IsTabStop = true, Padding = new Thickness(24, 16, 24, 20), RowSpacing = 14 };
         outer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         outer.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
@@ -233,11 +233,8 @@ internal static class NovelReaderView
         headingRow.Children.Add(backButton);
         Grid.SetColumn(chapterHeading, 1);
         headingRow.Children.Add(chapterHeading);
-        outer.Children.Add(new StackPanel
-        {
-            Spacing = 10,
-            Children = { headingRow, toolbar },
-        });
+        var header = new StackPanel { Spacing = 10, Children = { headingRow, toolbar } };
+        outer.Children.Add(header);
         SyncBackVisibility();
 
         var bodyHost = new Border
@@ -250,6 +247,21 @@ internal static class NovelReaderView
         };
         Grid.SetRow(bodyHost, 1);
         outer.Children.Add(bodyHost);
+        void ApplyMargins()
+        {
+            var margin = AppSettings.Instance.NovelMargin;
+            var vertical = outer.ActualHeight is > 0 and < 600 ? 12 : 26;
+            bodyHost.Padding = new Thickness(margin, vertical, margin, vertical);
+        }
+        outer.SizeChanged += (_, e) =>
+        {
+            var inset = e.NewSize.Width < 720 ? 16 : 24;
+            var shortWindow = e.NewSize.Height < 600;
+            outer.Padding = new Thickness(inset, shortWindow ? 8 : 16, inset, shortWindow ? 8 : 20);
+            header.Spacing = shortWindow ? 6 : 10;
+            outer.RowSpacing = shortWindow ? 8 : 14;
+            ApplyMargins();
+        };
 
         TextChapterData? loadedText = null;
         var lifetime = new CancellationTokenSource();
@@ -432,10 +444,9 @@ internal static class NovelReaderView
             originalItem.IsChecked = translation.Original;
             originalItem.Visibility = bilingual == null && (translation.Enabled || translation.Original)
                 ? Visibility.Visible : Visibility.Collapsed;
-            var margin = AppSettings.Instance.NovelMargin;
             var paper = ParkTheme.NovelPaper();
             bodyHost.Background = paper.Background;
-            bodyHost.Padding = new Thickness(margin, 26, margin, 26);
+            ApplyMargins();
             var length = loadedText.FullText.Length;
             var active = presentation;
             NovelTextView? view = null;
@@ -518,7 +529,23 @@ internal static class NovelReaderView
             var match = await ChooseNovelLocationAsync(outer, "本章搜索", "搜索正文", false, Matches);
             if (match is int at && outer.IsLoaded) await SeekNovel(at);
         }
-        directoryBtn.Click += async (_, _) => await OpenDirectoryDialogAsync();
+        var directoryMenu = new MenuFlyout();
+        MenuFlyoutItem Entry(MenuFlyout menu, string text, Action click)
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => click();
+            menu.Items.Add(item);
+            return item;
+        }
+        var openDirectory = Entry(directoryMenu, L.Tr("章节目录"), () => _ = OpenDirectoryDialogAsync());
+        var previous = Entry(directoryMenu, L.Tr("上一章"), () => OpenNovel(chapterIndex - 1));
+        var next = Entry(directoryMenu, L.Tr("下一章"), () => OpenNovel(chapterIndex + 1));
+        previous.IsEnabled = prevChBtn.IsEnabled;
+        next.IsEnabled = nextChBtn.IsEnabled;
+        directoryBtn.Click += async (_, _) =>
+        {
+            if (directoryBtn.Flyout == null) await OpenDirectoryDialogAsync();
+        };
         prevChBtn.Click += (_, _) => OpenNovel(chapterIndex - 1);
         nextChBtn.Click += (_, _) => OpenNovel(chapterIndex + 1);
         searchBtn.Click += async (_, _) => await OpenChapterSearchAsync();
@@ -627,20 +654,21 @@ internal static class NovelReaderView
             try { await AppSettings.Instance.FlushAsync(); } catch { }
         };
         typeButton.Flyout = typeFlyout;
-        colToggle.Click += (_, _) =>
+        colToggle.Click += (_, _) => ToggleMode();
+        void ToggleMode()
         {
             twoCol = !twoCol;
             AppSettings.Instance.NovelTwoColumn = twoCol;
             ParkKit.SetTonalButtonLabel(colToggle, L.Tr(twoCol ? "翻页阅读" : "滚动阅读"));
             RenderNovel();
-        };
+        }
 
-        void AddSpeed(string label, double[] speeds, Func<double> current, Action<double> save)
+        void AddSpeed(string label, string unit, double[] speeds, Func<double> current, Action<double> save)
         {
             var menu = new MenuFlyoutSubItem { Text = L.Tr(label) };
             foreach (var speed in speeds)
             {
-                var option = new ToggleMenuFlyoutItem { Text = speed.ToString("0.##") };
+                var option = new ToggleMenuFlyoutItem { Text = speed.ToString("0.##") + unit };
                 option.IsChecked = Math.Abs(speed - current()) < .001;
                 option.Click += (_, _) =>
                 {
@@ -661,8 +689,8 @@ internal static class NovelReaderView
             CompositionTarget.Rendering += AdvanceScroll;
         };
         chapterMenu.Items.Add(autoItem);
-        AddSpeed("自动滚动速度", [10, 20, 30, 50, 75, 100], () => AppSettings.Instance.NovelAutoScroll, v => AppSettings.Instance.NovelAutoScroll = (int)v);
-        AddSpeed("朗读速度", [.4, .6, .8, 1, 1.2, 1.4, 1.6], () => AppSettings.Instance.NovelSpeechRate * 2, v =>
+        AddSpeed("自动滚动速度", " px/s", [10, 20, 30, 50, 75, 100], () => AppSettings.Instance.NovelAutoScroll, v => AppSettings.Instance.NovelAutoScroll = (int)v);
+        AddSpeed("朗读速度", "×", [.4, .6, .8, 1, 1.2, 1.4, 1.6], () => AppSettings.Instance.NovelSpeechRate * 2, v =>
         {
             AppSettings.Instance.NovelSpeechRate = v / 2;
             if (synth != null) speechAudio.Player.PlaybackSession.PlaybackRate = v;
@@ -749,7 +777,8 @@ internal static class NovelReaderView
             var owner = synth;
             outer.DispatcherQueue.TryEnqueue(() => { if (owner == synth && owner != null) _ = SpeakNext(); });
         };
-        ttsBtn.Click += async (_, _) =>
+        ttsBtn.Click += async (_, _) => await ToggleSpeech();
+        async Task ToggleSpeech()
         {
             if (loadedText == null) return;
             if (synth != null) { StopSpeech(); return; }
@@ -759,7 +788,62 @@ internal static class NovelReaderView
             synth = new SpeechSynthesizer();
             ParkKit.SetTonalButtonLabel(ttsBtn, L.Tr("停止朗读"));
             await SpeakNext();
-        };
+        }
+
+        var speechEntry = Entry(chapterMenu, L.Tr("朗读本章"), () => _ = ToggleSpeech());
+        var notesEntry = Entry(chapterMenu, L.Tr("书签与标注"), () => _ = OpenNotesDialogAsync());
+        var modeEntry = Entry(chapterMenu, "", ToggleMode);
+        var overflow = new[] { (ttsBtn, speechEntry), (notesBtn, notesEntry), (colToggle, modeEntry) };
+        void ArrangeTools()
+        {
+            if (toolbar.ActualWidth <= 0 || !toolbar.IsLoaded) return;
+            openDirectory.Text = L.Tr("章节目录");
+            previous.Text = L.Tr("上一章");
+            next.Text = L.Tr("下一章");
+            prevChBtn.Visibility = nextChBtn.Visibility = Visibility.Visible;
+            foreach (var (button, item) in overflow)
+            {
+                button.Visibility = Visibility.Visible;
+                item.Visibility = Visibility.Collapsed;
+                item.Text = ((StackPanel)button.Content).Children.OfType<TextBlock>().Single().Text;
+            }
+            bool Fits()
+            {
+                toolbar.Measure(new Windows.Foundation.Size(toolbar.ActualWidth, double.PositiveInfinity));
+                return toolbar.MeasuredRows + toolbar.Children.OfType<FlowWrapPanel>()
+                    .Sum(group => Math.Max(0, group.MeasuredRows - 1)) <= 2;
+            }
+            foreach (var (button, item) in overflow)
+            {
+                if (Fits()) break;
+                if (button == ttsBtn && synth != null) continue;
+                button.Visibility = Visibility.Collapsed;
+                item.Visibility = Visibility.Visible;
+            }
+            var hideAdjacent = !Fits();
+            if (hideAdjacent) prevChBtn.Visibility = nextChBtn.Visibility = Visibility.Collapsed;
+            directoryBtn.Flyout = hideAdjacent ? directoryMenu : null;
+        }
+        bool queued = false;
+        void QueueLayout()
+        {
+            if (queued) return;
+            queued = outer.DispatcherQueue.TryEnqueue(() => { queued = false; ArrangeTools(); });
+        }
+        toolbar.Loaded += (_, _) => QueueLayout();
+        toolbar.SizeChanged += (_, e) => { if (e.NewSize.Width != e.PreviousSize.Width) QueueLayout(); };
+        foreach (var group in toolbar.Children.OfType<FlowWrapPanel>())
+            foreach (var button in group.Children)
+            {
+                if (button != prevChBtn && button != nextChBtn && !overflow.Any(pair => pair.Item1 == button))
+                    button.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueLayout());
+                if (button is Button { Content: StackPanel content })
+                    foreach (var text in content.Children.OfType<TextBlock>())
+                    {
+                        text.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => QueueLayout());
+                        text.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => QueueLayout());
+                    }
+            }
         outer.Unloaded += (_, _) =>
         {
             hostWindow.Activated -= NovelActivation;

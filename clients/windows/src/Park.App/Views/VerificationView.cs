@@ -5,7 +5,6 @@ using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
-// 取当前窗口句柄，为独立浏览器控制器提供正确的父窗口。
 using Park.App.Interop;
 // 获取站点注册信息、会话仓库及共享 WebView2 环境。
 using Park.App.Services;
@@ -145,13 +144,14 @@ internal static class VerificationView
         root.Children.Add(panel);
         cancel.Focus(FocusState.Programmatic);
 
+        WebViewHost? host = null;
         CoreWebView2Controller? controller = null;
         var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         void Stop()
         {
             // 原生窗口和 XAML 分别隐藏，避免锁屏时仍在等待异步清理的面板遮挡解锁页。
             panel.Visibility = Visibility.Collapsed;
-            if (controller != null) controller.IsVisible = false;
+            host?.Hide();
             lifetime.Cancel();
         }
         void CheckSource()
@@ -167,18 +167,21 @@ internal static class VerificationView
         }
         void Layout(object? sender, object e)
         {
-            if (controller == null || viewport.XamlRoot == null || token.IsCancellationRequested) return;
+            if (host == null || controller == null || token.IsCancellationRequested) return;
+            if (window.IsGated || viewport.XamlRoot == null || viewport.ActualWidth <= 0 || viewport.ActualHeight <= 0)
+            {
+                host.Hide();
+                return;
+            }
             var rect = viewport.TransformToVisual(root).TransformBounds(
                 new Windows.Foundation.Rect(0, 0, viewport.ActualWidth, viewport.ActualHeight));
             var scale = viewport.XamlRoot.RasterizationScale;
-            controller.Bounds = new System.Drawing.Rectangle((int)(rect.X * scale), (int)(rect.Y * scale),
-                (int)(rect.Width * scale), (int)(rect.Height * scale));
-            controller.IsVisible = rect.Width > 0 && rect.Height > 0 && !window.IsGated;
+            int Pixels(double value) => (int)Math.Round(value * scale);
+            host.Show(controller, new(Pixels(rect.X), Pixels(rect.Y), Pixels(rect.Width), Pixels(rect.Height)));
         }
         cancel.Click += (_, _) => Stop();
         window.StopVerification += Stop;
         app.Sources.SourcesChanged += CheckSource;
-        viewport.LayoutUpdated += Layout;
         using var registration = token.Register(() => completed.TrySetCanceled(token));
         try
         {
@@ -196,7 +199,8 @@ internal static class VerificationView
             var options = env.CreateCoreWebView2ControllerOptions();
             options.ProfileName = "verify_" + Guid.NewGuid().ToString("N");
             options.IsInPrivateModeEnabled = true;
-            controller = await PrivateBrowser.CreateAsync(env, NativeWindowHelper.GetHwnd(window), options, token);
+            host = new WebViewHost(window);
+            controller = await PrivateBrowser.CreateAsync(env, host.Handle, options, token);
             controller.IsVisible = false;
             token.ThrowIfCancellationRequested();
             var web = controller.CoreWebView2;
@@ -309,6 +313,7 @@ internal static class VerificationView
                 }
             };
             Layout(null, EventArgs.Empty);
+            viewport.LayoutUpdated += Layout;
             web.Navigate(page.AbsoluteUri);
             return await completed.Task;
         }
@@ -326,6 +331,7 @@ internal static class VerificationView
             app.Sources.SourcesChanged -= CheckSource;
             viewport.LayoutUpdated -= Layout;
             controller?.Close();
+            host?.Dispose();
             root.Children.Remove(panel);
         }
     }

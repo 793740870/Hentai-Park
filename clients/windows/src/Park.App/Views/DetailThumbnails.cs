@@ -35,14 +35,14 @@ internal static class DetailThumbnails
         heading.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(heading);
         var columns = new ComboBox { ItemsSource = Enumerable.Range(2, 7).ToArray(), SelectedItem = settings.PreviewColumns, VerticalAlignment = VerticalAlignment.Center };
-        AutomationProperties.SetName(columns, L.Tr("每行预览数"));
-        ToolTipService.SetToolTip(columns, L.Tr("每行预览数"));
+        AutomationProperties.SetName(columns, L.Tr("详情页每行预览图数"));
+        ToolTipService.SetToolTip(columns, L.Tr("详情页每行预览图数"));
         var columnBar = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center,
             Children =
             {
-                new TextBlock { Text = L.Tr("每行预览数"), FontSize = 12.5, Foreground = ParkTheme.Current.OnSurfaceVariant, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = L.Tr("详情页每行预览图数"), FontSize = 12.5, Foreground = ParkTheme.Current.OnSurfaceVariant, VerticalAlignment = VerticalAlignment.Center },
                 columns,
             },
         };

@@ -253,7 +253,7 @@ internal static class FolderShelf
         };
         var next = ParkKit.TonalButton(L.Tr("下一页"), "\uE76C");
         var dual = new CheckBox { Content = L.Tr("双页显示"), MinWidth = 0, IsChecked = prefs.ReaderDual == "always" };
-        var split = new CheckBox { Content = L.Tr("拆分宽页"), MinWidth = 0, IsChecked = prefs.ReaderSplitWide };
+        var split = new CheckBox { Content = L.Tr("将宽图拆成左右两页"), MinWidth = 0, IsChecked = prefs.ReaderSplitWide };
         var gray = new CheckBox { Content = L.Tr("灰度"), MinWidth = 0, IsChecked = prefs.ReaderGrayscale };
         var invert = new CheckBox { Content = L.Tr("反色"), MinWidth = 0, IsChecked = prefs.ReaderInvert };
         var windowBtn = ParkKit.TonalButton(L.Tr("窗口内全屏"), "\uE922");

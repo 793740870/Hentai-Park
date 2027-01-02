@@ -1033,7 +1033,7 @@ internal static class TavernSessionView
             catch { modelStatus.Foreground = colors.Error; modelStatus.Text = L.Tr("获取模型失败，请检查接口地址和密钥"); }
             finally { endpoint.IsEnabled = loadModels.IsEnabled = key.IsEnabled = clear.IsEnabled = true; }
         };
-        var temperature = new NumberBox { Header = L.Tr("温度"), Value = AppSettings.Instance.TavernTemperature, Minimum = 0, Maximum = 2, SmallChange = 0.1, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var temperature = new NumberBox { Header = L.Tr("回答随机性（温度）"), Value = AppSettings.Instance.TavernTemperature, Minimum = 0, Maximum = 2, SmallChange = 0.1, HorizontalAlignment = HorizontalAlignment.Stretch };
         var maxTokens = new NumberBox { Header = L.Tr("最大输出 Token 数"), Value = AppSettings.Instance.TavernMaxTokens, Minimum = 1, Maximum = 32768, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact, HorizontalAlignment = HorizontalAlignment.Stretch };
         var modelPickerRow = ParkKit.SectionHeading(L.Tr("模型名称"), loadModels);
         model.Header = null;

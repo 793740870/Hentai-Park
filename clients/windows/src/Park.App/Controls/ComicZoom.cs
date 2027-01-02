@@ -12,6 +12,7 @@ namespace Park.App.Controls;
 internal sealed class ComicZoom : StackPanel
 {
     private const float Minimum = 0.5f, Maximum = 4f;
+    internal AdjustmentHint Hint { get; } = new() { Margin = new Thickness(12, 68, 12, 0) };
     private readonly Button smaller = ParkKit.CompactIconButton("\uE738", L.Tr("缩小"));
     private readonly Button larger = ParkKit.CompactIconButton("\uE710", L.Tr("放大"));
     private readonly Button reset = new()
@@ -58,6 +59,7 @@ internal sealed class ComicZoom : StackPanel
         if (viewport != view)
         {
             if (viewport != null) viewport.ViewChanged -= OnViewChanged;
+            Hint.Clear();
             viewport = view;
             pending = null;
             view.MinZoomFactor = Minimum;
@@ -78,10 +80,13 @@ internal sealed class ComicZoom : StackPanel
     {
         if (viewport == null || displayed == viewport.ZoomFactor) return;
         UpdateButtons();
+        ShowScale();
         if (pending is not { } target) return;
         pending = null;
         if (target != displayed) SetZoom(target, pendingFocus);
     }
+
+    private void ShowScale() => Hint.Show($"{L.Tr("缩放")} {reset.Content}");
 
     private void UpdateButtons()
     {
@@ -123,7 +128,12 @@ internal sealed class ComicZoom : StackPanel
         if (!DispatcherQueue.TryEnqueue(() =>
         {
             if (viewport != view || pending is not { } target) return;
-            if (view.ZoomFactor == target || !ApplyZoom(view, target, pendingFocus)) pending = null;
+            if (view.ZoomFactor == target)
+            {
+                pending = null;
+                ShowScale();
+            }
+            else if (!ApplyZoom(view, target, pendingFocus)) pending = null;
         })) pending = null;
     }
 

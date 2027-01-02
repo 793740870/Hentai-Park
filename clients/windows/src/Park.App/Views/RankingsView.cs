@@ -82,7 +82,10 @@ internal sealed class RankingsView : WorkspacePage
     internal RankingsView(MainWindow window, string? initialDomain = null, RankingBoard? initialBoard = null)
     {
         _window = window;
+        UsesVisibleDomains = true;
+        var hidden = AppSettings.Instance.HiddenDomains;
         _allBoards = AppHost.Instance.Sources.RankingBoards()
+            .Where(b => !hidden.Contains(b.Category) && !hidden.Contains(b.Source.Category))
             .Where(b => SectionOrder.Contains(b.Section) && KindOrder.Contains(b.Kind))
             .ToList();
         var domainOrder = AppSettings.Instance.DomainOrder;
@@ -1119,7 +1122,7 @@ internal sealed class RankingsView : WorkspacePage
 
     private List<InstalledSourceRecord> DetailSitesFor(string category, string? origin) =>
         AppHost.Instance.Sources.AllSources.Where(s =>
-            s.Enabled &&
+            s.Enabled && !AppSettings.Instance.HiddenDomains.Contains(s.Manifest.Category) &&
             (s.Manifest.Category == category || _allBoards.Any(b => b.Source.Key == s.Key && b.Category == category)) &&
             ((s.Manifest.Capabilities.MetadataDetail && (s.Manifest.Capabilities.MetadataSearch || s.Key == origin)) ||
              (!s.Manifest.Capabilities.RankingOnly && s.Manifest.Capabilities.Search && s.Manifest.Capabilities.Detail)))
@@ -1127,7 +1130,7 @@ internal sealed class RankingsView : WorkspacePage
 
     private static List<InstalledSourceRecord> SearchSitesFor(string category) =>
         AppHost.Instance.Sources.AllSources.Where(s =>
-            s.Enabled &&
+            s.Enabled && !AppSettings.Instance.HiddenDomains.Contains(s.Manifest.Category) &&
             s.Manifest.Category == category &&
             s.Manifest.Capabilities is { Search: true, MetadataOnly: false, RankingOnly: false } &&
             !(s.Manifest.RawManifest["reverseSearchOnly"] is JsonValue rv && rv.TryGetValue<bool>(out var only) && only))

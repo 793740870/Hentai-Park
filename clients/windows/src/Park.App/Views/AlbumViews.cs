@@ -53,7 +53,7 @@ internal static class AlbumViews
         filters.Children.Add(range);
         filters.Children.Add(clear);
         var columns = new ComboBox { Header = L.Tr("相册列数"), ItemsSource = Enumerable.Range(1,6).ToArray(), SelectedItem = settings.AlbumColumns };
-        var collapse = new CheckBox { Content = L.Tr("收起同一作品的媒体"), IsChecked = settings.AlbumCollapsed, MinWidth = 0, VerticalAlignment = VerticalAlignment.Bottom };
+        var collapse = new CheckBox { Content = L.Tr("默认收起同一作品的图片和视频"), IsChecked = settings.AlbumCollapsed, MinWidth = 0, VerticalAlignment = VerticalAlignment.Bottom };
         filters.Children.Add(columns); filters.Children.Add(collapse);
 
         var bodyHost = new Grid { RowSpacing = 12 };

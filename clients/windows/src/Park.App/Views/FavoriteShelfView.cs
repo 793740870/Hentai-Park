@@ -59,12 +59,12 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         Action? updateSelection = null;
         var inlineSearch = new TextBox
         {
-            PlaceholderText = L.Tr("搜索"),
+            PlaceholderText = history ? L.Tr("搜索历史") : L.Tr("搜索书架"),
             MinWidth = 210,
             MaxWidth = 320,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(inlineSearch, L.Tr("搜索"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(inlineSearch, inlineSearch.PlaceholderText);
         var inlineCategory = new ComboBox { MinWidth = 132, VerticalAlignment = VerticalAlignment.Center };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(inlineCategory, L.Tr("分类"));
         var inlineSort = new ComboBox { MinWidth = 124, VerticalAlignment = VerticalAlignment.Center };
@@ -78,6 +78,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         var inlineUnread = new CheckBox { Content = L.Tr("有未读"), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         var inlineDownloaded = new CheckBox { Content = L.Tr("已下载"), MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
         bool syncingInline = false;
+        bool composing = false;
         var sortKeys = new[] { "added", "title", "read", "updated" };
         var sortTitles = new[] { "添加时间", "标题", "最近阅读", "最近更新" };
         foreach (var title in sortTitles) inlineSort.Items.Add(L.Tr(title));
@@ -184,9 +185,11 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         layout.Children.Add(footerBar);
 
         page.SetContentBody(tabs, headerTools, stage, wheelBody: () => scroll);
-        inlineSearch.TextChanged += (_, _) =>
+        filterStrip.SizeChanged += (_, e) => inlineSearch.MinWidth = Math.Min(210, e.NewSize.Width);
+        bool compositionHistory = history;
+        void ApplyQuery()
         {
-            if (syncingInline || editing) return;
+            if (syncingInline || editing || composing || !SectionLifecycle.IsActive(page)) return;
             var text = inlineSearch.Text.Trim();
             if (history)
             {
@@ -202,7 +205,19 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                 keyword = text;
                 _ = Refresh();
             }
+        }
+        inlineSearch.TextCompositionStarted += (_, _) =>
+        {
+            composing = true;
+            compositionHistory = history;
         };
+        inlineSearch.TextCompositionEnded += (_, _) =>
+        {
+            composing = false;
+            if (history == compositionHistory) ApplyQuery();
+            else inlineSearch.Text = history ? historyKeyword : keyword;
+        };
+        inlineSearch.TextChanged += (_, _) => ApplyQuery();
         inlineCategory.SelectionChanged += (_, _) =>
         {
             if (syncingInline || editing || history) return;
@@ -363,6 +378,11 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                 {
                     filterStrip.Visibility = Visibility.Collapsed;
                     history = isHistory;
+                    syncingInline = true;
+                    try { inlineSearch.Text = history ? historyKeyword : keyword; }
+                    finally { syncingInline = false; }
+                    inlineSearch.PlaceholderText = history ? L.Tr("搜索历史") : L.Tr("搜索书架");
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(inlineSearch, inlineSearch.PlaceholderText);
                     historyPages.Clear();
                     historySelection.Clear();
                     selected.Clear();
@@ -399,7 +419,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                         syncingInline = true;
                         try
                         {
-                            if (inlineSearch.Text.Trim() != historyKeyword) inlineSearch.Text = historyKeyword;
+                            if (!composing && inlineSearch.Text.Trim() != historyKeyword) inlineSearch.Text = historyKeyword;
                             inlineSource.Items.Clear();
                             inlineSource.Items.Add(new ComboBoxItem { Content = L.Tr("全部") });
                             inlineSource.SelectedIndex = 0;
@@ -487,7 +507,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                                 host.Tag = null;
                                 var card = !historyGridMode
                                     ? WorkCardBuilder.CreateListRow(work, rowActions, bindTitle: translations.Bind)
-                                    : WorkCardBuilder.CreateCard(work, rowActions, historyCardWidth, bindTitle: translations.Bind, aspectRatio: 0.7);
+                                    : WorkCardBuilder.CreateCard(work, rowActions, historyCardWidth, bindTitle: translations.Bind, aspectRatio: 0.7, reserveSelection: true);
                                 host.Child = Selectable(card, work, historySelection.ContainsKey(work.Uid), value =>
                                 {
                                     if (value) historySelection[work.Uid] = entry;
@@ -622,7 +642,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                     syncingInline = true;
                     try
                     {
-                        if (inlineSearch.Text.Trim() != keyword) inlineSearch.Text = keyword;
+                        if (!composing && inlineSearch.Text.Trim() != keyword) inlineSearch.Text = keyword;
                         inlineCategory.Items.Clear();
                         inlineCategory.Items.Add(L.Tr("全部分类"));
                         foreach (var g in favGroups) inlineCategory.Items.Add(g.Name);
@@ -685,7 +705,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                             host.Tag = null;
                             var card = !grid
                                 ? WorkCardBuilder.CreateListRow(work, rowActions, Settings.BadgeSource, summary, bindTitle: translations.Bind)
-                                : WorkCardBuilder.CreateCard(work, rowActions, cardWidth, Settings.BadgeSource, summary, bindTitle: translations.Bind, aspectRatio: 0.7);
+                                : WorkCardBuilder.CreateCard(work, rowActions, cardWidth, Settings.BadgeSource, summary, bindTitle: translations.Bind, aspectRatio: 0.7, reserveSelection: true);
                             host.Child = Selectable(card, work, selected.Contains(work.Uid), value =>
                             {
                                 if (value) selected.Add(work.Uid);
@@ -779,6 +799,8 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             card.ContextFlyout = null;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(card, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
             var name = HistoryRemovalDialog.Label(work);
+            var statusText = Microsoft.UI.Xaml.Automation.AutomationProperties.GetHelpText(card);
+            if (!string.IsNullOrEmpty(statusText)) name += " · " + statusText;
             var check = new CheckBox
             {
                 IsChecked = initial,
@@ -1068,9 +1090,10 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
                 for (int count = 1; count <= 10; count++) columns.Items.Add(count.ToString());
                 columns.SelectedIndex = Settings.GridColumns;
                 fields.Children.Add(columns);
-                var badgeUnread = new CheckBox { Content = L.Tr("未读数徽标"), IsChecked = Settings.BadgeUnread };
-                var badgeDownloaded = new CheckBox { Content = L.Tr("已下载徽标"), IsChecked = Settings.BadgeDownloaded };
-                var badgeSource = new CheckBox { Content = L.Tr("站点图标"), IsChecked = Settings.BadgeSource };
+                var badgeUnread = new CheckBox { Content = L.Tr("显示未读章节数"), IsChecked = Settings.BadgeUnread };
+                var badgeDownloaded = new CheckBox { Content = L.Tr("显示已下载标记"), IsChecked = Settings.BadgeDownloaded };
+                ToolTipService.SetToolTip(badgeDownloaded, L.Tr("只下载了部分章节的作品也会显示此标记。"));
+                var badgeSource = new CheckBox { Content = L.Tr("显示来源站点"), IsChecked = Settings.BadgeSource };
                 foreach (var field in new[] { badgeUnread, badgeDownloaded, badgeSource }) fields.Children.Add(field);
                 if (await Dialog("视图设置", fields, "保存") != ContentDialogResult.Primary) return;
                 Settings.GridColumns = columns.SelectedIndex;
@@ -1224,8 +1247,13 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         var site = new ComboBox { ItemsSource = sources.Select(s => s.Manifest.Name).ToList(), PlaceholderText = L.Tr("选择站点"), SelectedIndex = -1, MinWidth = 160 };
         var folder = new ComboBox { Visibility = Visibility.Collapsed, MinWidth = 140 };
         var search = new TextBox { PlaceholderText = L.Tr("搜索已加载的收藏"), MinWidth = 220 };
-        page.Tag = new MainWindow.LocalSearchPage(() => search.Focus(FocusState.Keyboard));
-        var tools = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8 };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(site, site.PlaceholderText);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(folder, L.Tr("选择原站收藏夹"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(search, search.PlaceholderText);
+        page.Tag = new MainWindow.LocalSearchPage(() => search.Focus(FocusState.Keyboard), () => site.SelectedIndex >= 0);
+        var prompt = ParkKit.EmptyState("\uE774", L.Tr("选择站点以查看原站收藏"));
+        prompt.Padding = new Thickness(0, 32, 0, 0);
+        var tools = new FlowWrapPanel { HorizontalSpacing = 8, VerticalSpacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
         var status = new TextBlock { FontFamily = ParkTheme.SansFont, Foreground = ParkTheme.Current.OnSurfaceVariant, TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => status.Visibility = string.IsNullOrWhiteSpace(status.Text) ? Visibility.Collapsed : Visibility.Visible);
         var cards = new FluidCardGridPanel
@@ -1246,7 +1274,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             if (page.XamlRoot is { } xaml && site.SelectedIndex >= 0)
                 await SiteAccountDialog.ShowAsync(xaml, sources[site.SelectedIndex]);
         };
-        search.IsEnabled = false;
+        search.Visibility = Visibility.Collapsed;
         var works = new List<WorkItem>();
         var folders = new List<(string Id, string Name)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -1321,7 +1349,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             finally { if (pending == request) { more.IsEnabled = true; pending = null; } }
         }
         var refresh = ParkKit.TonalButton(L.Tr("刷新"), "\uE72C", onClick: () => _ = Load(true));
-        refresh.IsEnabled = false;
+        refresh.Visibility = Visibility.Collapsed;
         Button layoutBtn = null!;
         layoutBtn = ParkKit.TonalButton(L.Tr(Settings.LibraryGrid ? "列表" : "网格"),
             Settings.LibraryGrid ? "\uE8FD" : "\uF0E2", onClick: () =>
@@ -1331,9 +1359,13 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
             ParkKit.SetButtonGlyph(layoutBtn, Settings.LibraryGrid ? "\uE8FD" : "\uF0E2");
             Render();
         });
+        layoutBtn.Visibility = Visibility.Collapsed;
         site.SelectionChanged += (_, _) =>
         {
-            refresh.IsEnabled = search.IsEnabled = site.SelectedIndex >= 0;
+            if (site.SelectedIndex < 0) return;
+            prompt.Visibility = Visibility.Collapsed;
+            tools.HorizontalAlignment = HorizontalAlignment.Stretch;
+            layoutBtn.Visibility = refresh.Visibility = search.Visibility = Visibility.Visible;
             resetting = true;
             folder.SelectedIndex = -1;
             resetting = false;
@@ -1349,6 +1381,7 @@ internal sealed class FavoriteShelfView(bool showHistory = false, HistoryDomainS
         tools.Children.Add(layoutBtn);
         tools.Children.Add(refresh);
         tools.Children.Add(login);
+        root.Children.Add(prompt);
         root.Children.Add(tools);
         root.Children.Add(cards);
         root.Children.Add(list);

@@ -18,9 +18,10 @@ internal static class SearchSuggestions
 {
     internal static List<InstalledSourceRecord> Targets(string? category, bool metadataOnly, bool all = false)
     {
+        var hidden = AppSettings.Instance.HiddenDomains;
         var excluded = AppSettings.Instance.AggregateExcluded.ToHashSet(StringComparer.Ordinal);
         return AppHost.Instance.Sources.AllSources
-            .Where(s => s.Enabled && s.Manifest.Capabilities.MetadataOnly == metadataOnly && !s.Manifest.Capabilities.RankingOnly
+            .Where(s => s.Enabled && !hidden.Contains(s.Manifest.Category) && s.Manifest.Capabilities.MetadataOnly == metadataOnly && !s.Manifest.Capabilities.RankingOnly
                 && (s.Manifest.Capabilities.Search || metadataOnly && s.Manifest.Capabilities.MetadataSearch))
             .Where(s => (category == null || s.Manifest.Category == category) && (all || !excluded.Contains(s.Key)))
             .ToList();
@@ -92,7 +93,10 @@ internal static class SearchSuggestions
     internal static bool OpenSelection(AutoSuggestBox box, AutoSuggestBoxQuerySubmittedEventArgs query)
     {
         if (query.ChosenSuggestion is not SearchSuggestionItem row || MainWindow.OwnerOf(box) is not { } window) return false;
-        if (!AppSettings.Instance.AggregateExcluded.Contains(row.Source)) window.OpenSource(row.Source, row.Keyword);
+        if (!AppSettings.Instance.AggregateExcluded.Contains(row.Source) &&
+            AppHost.Instance.Sources.GetSource(row.Source) is { } site &&
+            !AppSettings.Instance.HiddenDomains.Contains(site.Manifest.Category))
+            window.OpenSource(row.Source, row.Keyword);
         return true;
     }
 
@@ -137,7 +141,7 @@ internal static class SearchSuggestions
         }
         void Changed(SettingsDomain domain, string key)
         {
-            if (key is "incognito" or "aggregateExcluded" or "onlineSearchSuggestions")
+            if (key is "incognito" or "aggregateExcluded" or "hiddenDomains" or "onlineSearchSuggestions")
                 box.DispatcherQueue.TryEnqueue(Cancel);
         }
         void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args) { composing = true; Cancel(); }
