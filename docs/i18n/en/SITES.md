@@ -8,6 +8,8 @@
 
 Reading, playback, comments, subscriptions and downloads vary by site. Check what the app offers for each site. Site updates may require an app upgrade.
 
+Incompatible updates appear separately and are excluded from Update all. If the app is too old, you can see the minimum version and check for software updates. Installed plugins that become incompatible are paused with settings and sign-in data preserved.
+
 Update checks ask before removing withdrawn official plugins, their settings, login sessions and stored files. Downloaded content is retained, and personal plugins are unaffected.
 
 Enable **Remember filters** and apply your selection to reuse it the next time you open the same site search or feed. Dates include both endpoints and exclude works without a recognizable date. itch.io search can filter by author and genre. KUN Galgame search can filter by resource platform and language. E-Hentai lets you filter by a minimum rating of 0–5 stars.
@@ -23,6 +25,10 @@ On Apple devices, sign in and open Site favorites in the library to browse saved
 In site settings, you can set the User-Agent and headers for HTTPS requests the plugin sends to that site. Enter headers as a JSON object, for example `{"Accept-Language":"en"}`. To import cookies, enter `name=value; theme=dark`. Saving merges them into the homepage host’s (or the declared site origin’s, for an external landing page) cookies, updating entries with the same name and root path (`/`). Backups containing site accounts or cookies require encryption.
 
 When you sign in to PicACG (哔咔漫画) manually, the app keeps a session token and discards your password. Sign in again when the token expires. Only the optional managed account stores encrypted credentials for automatic sign-in.
+
+## Domain priority and site diagnostics
+
+In site settings, save the domains in priority order or reset to the plugin defaults. Run diagnostics for one site or a batch of enabled sites. One action measures response times and checks every supported page type on all declared domains. You can cancel the run or retry failed sites. Full checks use more data. Web uses the server network. Resolving a URL does not verify playback. Checks never reorder domains, disable sites or upload images automatically.
 
 ## Supported sites
 

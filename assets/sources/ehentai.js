@@ -90,7 +90,7 @@ Park.register({
   },
   key: 'ehentai',
   name: 'E-Hentai',
-  version: '0.0.30', minAppVersion: '0.13.6',
+  version: '0.0.31', minAppVersion: '0.13.6',
   type: 'comic',
   category: 'doujin',
   color: '#9C2A2A',
@@ -103,7 +103,8 @@ Park.register({
   idPattern: '^(\\d+)[_/ ]([0-9a-f]{10})/?$',
   idExample: '2345678/abcdef1234',
   imageHeaders: { Referer: 'https://e-hentai.org/' },
-  network: { vpnHint: true },
+  diagnostics: {checks: {auto: true}},
+  network: {endpoints: [{key: 'primary', origin: 'https://e-hentai.org'}], vpnHint: true },
 
   settings: [
     {
@@ -406,6 +407,7 @@ Park.register({
   },
 
   async ensureNoWarning(base) {
+    if (this.network.pinned) return; // A probe must leave the site's cookie preferences intact.
     if (!(this.nwSet instanceof Set)) this.nwSet = new Set();
     if (this.nwSet.has(base)) return;
     await this.cookies.set(base, { nw: '1' });

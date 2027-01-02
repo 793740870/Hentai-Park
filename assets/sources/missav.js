@@ -11,7 +11,7 @@ Park.register({
   },
   key: 'missav',
   name: 'MissAV',
-  version: '0.0.22', minAppVersion: '0.13.6',
+  version: '0.0.23', minAppVersion: '0.13.6',
   type: 'video',
   category: 'jav',
   color: '#EF4444',
@@ -23,7 +23,11 @@ Park.register({
   idPattern: '^[a-z0-9][a-z0-9-]{1,120}$',
   idExample: 'bank-250',
   imageHeaders: {Referer: 'https://missav.live/'},
-  network: {mode: 'browser', origin: 'https://missav.live', vpnHint: true},
+  diagnostics: {checks: {auto: true}},
+  network: {endpoints: [
+    {key: 'primary', origin: 'https://missav.live'},
+    {key: 'alternate', origin: 'https://missav.ai'},
+  ], legacySetting: 'browseDomain', fallback: 'readonly', mode: 'browser', origin: 'https://missav.live', vpnHint: true},
   media: {mode: 'browser', scope: 'session', origin: 'https://missav.live'},
   settings: [{key: 'quality', type: 'select', label: '默认清晰度', default: '1080', options: [
     {value: '1080', label: '1080P'}, {value: '720', label: '720P'}, {value: '480', label: '480P'},
@@ -235,7 +239,9 @@ Park.register({
       return {response, origin: site};
     };
     if (pinned) return read(pinned);
+    if (this.network.pinned) return read(this.network.origin);
     const first = preferBackup ? this.BACKUP : this.BASE;
+    if (this.network.allowFallback === false) return read(first);
     const fallback = preferBackup ? this.BASE : this.BACKUP;
     try {
       const result = await read(first);
@@ -253,7 +259,8 @@ Park.register({
   },
 
   async getPage(path, params, pinned, account = false) {
-    const preferBackup = !account && this.config?.browseDomain === 'missav.ai';
+    const preferBackup = !account && (this.network.allowFallback !== undefined
+      ? this.network.origin === this.BACKUP : this.config?.browseDomain === 'missav.ai');
     const {response, origin} = await this.siteGet(path, {params, document: true}, pinned, preferBackup);
     if (response.status === 404) throw Park.error('NOT_FOUND', '影片不存在');
     if (!response.ok) throw Park.error('HTTP', 'MissAV 返回 HTTP {value0}', { params: {value0: response.status},status: response.status});

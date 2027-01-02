@@ -274,7 +274,7 @@ async filterOptions({scope, feed, filter, keyword, values}) {
   同源公开 HTML 页面可标注 `document: true`。Windows 在 `auto` 或 `browser` 模式下可用隔离的无脚本文档读取 HTTPS 443 文本 GET。请求不能带自定义头、请求体或指定连接地址，且需允许重定向。其他宿主沿用原策略。该选项不授予额外域名或验证后重读权限。
 
 - `network.vpnHint: true`：在中国大陆可能需要 VPN 或代理的站点声明它，等待超过 8 秒和失败时提示“可能需要 VPN 或代理”。不要把所有错误都归因于 VPN。
-- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android 和 Windows 根据声明的确认层、正文和必要 Cookie 判断就绪。用户确认成年后，框架可在隔离页面内执行声明的同源确认动作，仍需交互时提供原站页面。文档和地址稳定至少 500 毫秒后，仅允许原始只读请求恢复一次。跨源跳转、会话失效或取消均不授权重读。
+- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android、Apple、Windows、Linux 和 Web 根据声明的确认层、正文和必要 Cookie 判断就绪。用户确认成年后，框架可在隔离页面内执行声明的同源确认动作，仍需交互时提供原站页面。文档和地址稳定至少 500 毫秒后，仅允许原始只读请求恢复一次。跨源跳转、会话失效或取消均不授权重读。同一次确认流程中，声明的生日表单至多提交一次。JSON 回执只触发原页复查，不作为成功凭据。
 - 网络异常附带安全的 `diagnostics` 字段 `host`、`transport`、`reason`，区分 TLS 证书、握手、DNS、连接和超时。框架在调用失败时自动记录站点、方法名、错误代码、HTTP 状态和这些字段；错误消息只有在属于插件 `i18n` 或应用文案键时才以模板形式记录，占位符的值不进日志。`reason: 'TLS_HANDSHAKE_TERMINATED'` 仅表示原生 `HandshakeException.message` 恰好是 `Connection terminated during handshake`（握手完成前连接中断，不是证书校验失败）；原生无请求体的 GET / HEAD，以及源显式声明 `readOnly: true` 的文本 POST 查询，在临时连接故障、连接/响应超时、握手中断或 HTTP 502/503/504 时最多重试两次，等待 300/600 毫秒；证书错误、认证失败、取消和普通写操作不重试。`readOnly` 只能用于已确认无副作用的查询，不能用于登录、评分、回复、上传或下载计数接口；它不改变浏览器回退及重定向限制。
 
 ### 图片
@@ -783,6 +783,7 @@ async ranking(board, { page = 1, offset = 0, cursor, options = {} }) {
 ### 版本与更新规则
 
 - 插件必须声明 `minAppVersion`（如 `0.9.1`），也可声明排他的 `maxAppVersion`。本体版本必须满足 `minAppVersion <= appVersion < maxAppVersion`，上限缺失表示没有上限。官方清单与脚本声明必须一致。当前协议为 `apiVersion: 2`。官方更新与手动 URL 安装均在替换旧插件前校验，不满足要求时保留旧插件。发布器不允许缺失、格式错误或 `maxAppVersion <= minAppVersion` 的声明。
+- 只有依赖新运行时能力时才提高最低版本。域名与诊断声明可由旧本体忽略。达到版本上限或 API 不匹配时，客户端说明具体原因，不提示升级即可解决。
 - 自动提示分别显示可直接更新的插件数量，以及按版本范围受限的插件数量。只有兼容的插件参与安装，已安装但超出范围的插件保留数据并暂停运行。
 - 本体与插件更新均可选择“不再提醒”，只忽略当前提示中的版本，重启后保留；后续新版本重新提示，手动检查不受影响。
 
@@ -900,3 +901,35 @@ liveChatEvent(state, event) {
 酒馆源声明 `type: 'tavern', category: 'tavern'`，列表作品填写 `mediaKind: 'tavern'` 和 `tavernKind: 'character' | 'lorebook'`。实现 `tavernAsset(id)` 后运行时自动导出同名能力：返回 `{kind, format: 'json', data}`（完整 JSON 对象），或 `{kind: 'character', format: 'png', url}`（含标准卡片元数据的 PNG）。下载地址及每次重定向必须属于声明域的无凭据公网 HTTPS；资源上限 12 MiB。不要返回只有封面的图片或执行外部脚本。
 
 共享 Rust 客户端和 Web 服务端还支持角色卡 `{kind: 'character', format: 'charx', url}`。客户端从包内根目录读取 `card.json`，按 JSON 角色卡保存。客户端将最多 192 MiB 的压缩包写入临时文件。解压后的角色卡上限为 12 MiB。
+
+## 域名优先级与站点诊断
+
+官方脚本在注册头部声明以下字段，第三方旧脚本可省略。缺省时仅尝试现有 HTTPS 入口和基础读取。示例为注册对象片段。
+
+```js
+({
+  domains: ['example.com'],
+  network: {
+    purpose: 'browse', fallback: 'manual',
+    endpoints: [
+      {key: 'main', origin: 'https://example.com'},
+      {key: 'east', origin: 'https://east.example.com', diagnostics: {exclude: ['search']}}
+    ]
+  },
+  diagnostics: {
+    speed: {method: 'feed', feed: 'recent'},
+    checks: {auto: true, search: {samples: ['workCode', 'tag', 'author', 'title']}, comments: false}
+  }
+})
+```
+
+- `network.endpoints` 按默认顺序列出 1 至 16 个唯一 HTTPS 源，仅含小写主机名，不带路径、端口、凭据或查询参数。`key` 为 1 至 64 个英文字母、数字、下划线或连字符，升级时保持稳定。入口必须在既有网络授权内。不要把图片、媒体、认证或跳转白名单直接变成候选。声明 `network.origin` 时也须在列表中。
+- `purpose` 默认 `browse`，独立接口使用 `api`。多入口时框架生成 `siteEndpointOrder`，值为逗号分隔的键，空串恢复默认。读取时忽略已删除的键，按声明顺序补齐新增项。按 `this.network.origin` 构造请求，`this.network.endpoints` 提供有效顺序。`ordered` 表示用户指定过顺序，`pinned` 要求固定本次入口。不要重写登录地址或把已有凭据转发给其他域名。
+- `fallback` 默认 `manual`。只有插件已实现安全的只读切换才声明 `readonly`，此时框架生成 `siteEndpointFallback` 开关。切换前检查 `this.network.allowFallback`。取消、证书错误、写请求及需要用户确认的操作不得换域重放。诊断固定到被测入口，用户自定义请求头可能使备用入口返回 `CONFIG`。
+- `diagnostics.checks.auto` 从已声明的方法和内容类型推导检查项。布尔值逐项覆盖，入口的 `diagnostics.exclude` 只可收窄。支持 `feed ranking page2 search filters detail cover comments article comic novel media game offers card magnets subscription reverse`。搜索样本来自当前公开列表或详情，最多尝试三个不同词。仅选择下游项时会先取必要样本，缺少依赖时跳过。
+- `diagnostics.feed` 可指定现有公开列表作为诊断入口。未指定时优先使用匿名默认列表。
+- `speed.method` 默认为基础入口，可选已支持的 `feed`、`ranking` 或 `search`。订阅或反搜专用站保留原入口。响应时间包含插件解析耗时。相同操作一次完成测速和页面检查。宿主保留 `diagnose` 调用，插件不能注入检查回调、任意测试 URL 或上传数据。
+- 客户端一键检查所有可选域名，执行测速和该域名支持的全部检查项，保留各入口的排除规则。开发验证脚本仍可单独指定域名和检查项。
+- 每条结果包含入口键、来源和步骤。步骤只返回名称、状态和可选毫秒数。`SKIPPED` 表示未执行，`NO_SAMPLE` 表示没有样本，`UPLOAD_REQUIRED` 表示需手动上传。Android、Apple、Linux 的共享服务会尝试解码封面和首张漫画图，检查直连媒体首段响应或 HLS 首片。Windows、Web 及仅能解析地址的项目显示 `RESOLVED`。检查结果不能证明实际播放或完整下载。
+
+对声明 `account.required` 的站点，诊断先在隔离环境调用 `account.status()`，认证耗时不计入测速。插件应先读取本地凭证，缺失时直接返回 `{configured:false, loggedIn:false}`，界面显示 `NO_CREDENTIALS` 并跳过页面检查和失败复查。有有效登录态时返回 `loggedIn:true` 并继续。凭证已被拒绝时返回 `{configured:true, loggedIn:false}`，或在读取时报告登录失效，显示 `INVALID_CREDENTIALS`。只有配置、尚未验证时应同时返回 `verified:false`，显示 `AUTH_UNVERIFIED`。网络和验证页错误保留原有分类。诊断不会自动注册或登录。

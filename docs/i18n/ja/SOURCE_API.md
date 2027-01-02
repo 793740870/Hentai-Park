@@ -236,7 +236,7 @@ async filterOptions({scope, feed, filter, keyword, values}) {
   同一オリジンの公開 HTML ページには `document: true` を指定できます。Windows の `auto` または `browser` モードでは、HTTPS 443 のテキスト GET をスクリプト無効の隔離文書で読み込めます。リダイレクトを許可し、カスタムヘッダー、本文、接続先アドレスの指定を省いてください。他のホストの動作は変わりません。許可ドメインや認証後の再読み込み権限は増えません。
 
 - `network.vpnHint: true`：中国本土で VPN やプロキシが必要かもしれないサイトに宣言します。8 秒を超える待機や失敗時に「VPN またはプロキシが必要な場合があります」と表示します。すべてのエラーを VPN のせいにしないでください。
-- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android と Windows は確認画面、本文、必要な Cookie を確認します。成人であることを確認した後、隔離ページで宣言済みの同一オリジンの確認操作を実行できます。サイト上での手動操作も可能です。文書と URL が 500 ミリ秒以上安定した後、元の読み取りだけを一度再試行できます。別オリジンへの転送、セッション失効、キャンセル時は再試行しません。
+- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android、Apple、Windows、Linux、Web は確認画面、本文、必要な Cookie を確認します。成人であることを確認した後、隔離ページで宣言済みの同一オリジンの確認操作を実行できます。サイト上での手動操作も可能です。文書と URL が 500 ミリ秒以上安定した後、元の読み取りだけを一度再試行できます。別オリジンへの転送、セッション失効、キャンセル時は再試行しません。宣言された生年月日フォームの送信は確認処理ごとに 1 回までです。JSON 応答を受け取った場合は元のページを再確認し、応答だけで成功と判定しません。
 - ネットワークエラーには安全な `diagnostics` フィールド `host`、`transport`、`reason` が付き、TLS 証明書、ハンドシェイク、DNS、接続、タイムアウトを区別します。自動ログにはこれらの許可されたフィールドだけを記録します。`reason: 'TLS_HANDSHAKE_TERMINATED'` はネイティブの `HandshakeException.message` が `Connection terminated during handshake` と完全一致した場合だけで（ハンドシェイク完了前の切断であり、証明書の失敗ではありません）、本文のない HTTPS の GET / HEAD だけが 1 回再試行され、ほかは再試行しません。
 
 ### 画像
@@ -667,6 +667,7 @@ Park.register({
 ### バージョンと更新の規則
 
 - プラグインは minAppVersion（例：0.9.2）を宣言し、公式インデックスと一致させる必要があります。現在の apiVersion は 2 で、HentaiPark 0.9.2 以降が必要です。更新と URL インストールは置き換え前に互換性を確認し、非対応の場合は既存プラグインを保持します。自動通知では更新可能なものとアプリ更新が必要なものを分けます。「このバージョンを通知しない」は表示中のアプリ・プラグインのバージョンだけに適用され、再起動後も保持されます。手動確認には影響しません。
+- `minAppVersion <= appVersion < maxAppVersion`. 新しい実行環境の機能が必須の場合にのみ最低バージョンを上げます。旧版はドメインと診断の宣言を無視できます。上限に達した場合や API が異なる場合は、更新で解決できると案内せず、原因を表示します。
 
 - バージョンはドット区切りで先頭ゼロのない 3 つの非負整数（例：`0.0.1`）で、各部分を数値で比較します。欠けた部分、余分な部分、プレリリースの接尾辞は受け付けません。
 - 公式の更新ではスクリプトの UTF-8 原文の `sha256`（空白の除去や改行の変換をしない）が必要で、スクリプトが宣言した `key`、`version` はインデックスと一致する必要があります。`apiVersion` は現在のアプリのランタイムと完全に一致しなければ更新を拒否します。
@@ -803,3 +804,28 @@ liveChatEvent(state, event) {
 酒場ソースは `type: 'tavern', category: 'tavern'` を宣言し、一覧項目に `mediaKind: 'tavern'` と `tavernKind: 'character' | 'lorebook'` を設定します。`tavernAsset(id)` の実装で能力が自動公開されます。完全な JSON は `{kind, format: 'json', data}`、標準カード情報を含む PNG は `{kind: 'character', format: 'png', url}` を返します。URL と全リダイレクトは宣言ドメイン内の認証情報を含まない公開 HTTPS に限り、上限は 12 MiB です。表紙のみの画像や外部スクリプトを使わないでください。
 
 共通 Rust サービスを使うクライアントと Web サーバーは `{kind: 'character', format: 'charx', url}` にも対応します。アーカイブ直下の `card.json` を JSON キャラクターカードとして保存します。アーカイブは一時ファイルに書き込み、上限は 192 MiB です。展開後のカードの上限は 12 MiB です。
+
+## ドメインの優先順位とサイト診断
+
+公式プラグインは登録時に以下の項目を宣言します。旧形式では既存の HTTPS 入口のみを確認します。各候補は `domains` の権限内に限定し、`this.network.origin` を使います。`this.network.pinned` が有効な間は切り替えません。`auto` は実装済みの読み取りだけを選びます。
+
+```js
+({
+  domains: ['example.com'],
+  network: {
+    purpose: 'browse', fallback: 'manual',
+    endpoints: [
+      {key: 'main', origin: 'https://example.com'},
+      {key: 'east', origin: 'https://east.example.com', diagnostics: {exclude: ['search']}}
+    ]
+  },
+  diagnostics: {
+    speed: {method: 'feed', feed: 'recent'},
+    checks: {auto: true, search: {samples: ['workCode', 'tag', 'author', 'title']}, comments: false}
+  }
+})
+```
+
+サイト設定でドメインの優先順位を保存したり、初期値に戻したりできます。単一サイトまたは有効なサイトをまとめて診断できます。1 回の操作ですべてのドメインの応答時間を測定し、対応する各ページへの接続を確認します。診断の中止や失敗したサイトの再確認も可能です。完全な確認では通信量が増えます。Web ではサーバーの回線を使います。URL の取得だけでは再生を確認できません。診断時に並べ替え、無効化、画像アップロードを自動実行することはありません。
+
+`account.required` の診断では先に `account.status()` を呼びます。認証情報が未設定ならスキップし、無効なら再ログインを案内します。有効な場合は続行し、未確認なら `verified:false` を返します。通信エラーは区別し、自動ログインや登録は行いません。

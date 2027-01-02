@@ -6,9 +6,10 @@ export const preferenceDefinitions = {
   rememberedFilters: {default: {}},
   seedColor:{default:0xFFC96442,min:0,max:0xffffffff},gridColumns:{default:0,choices:[0,2,3,4]},previewColumns:{default:0,choices:[0,2,3,4,5,6,7,8]},albumColumns:{default:3,choices:[1,2,3,4,5,6]},albumCollapsed:{default:false},
   homePreferLatest:{default:false},
+  showContinueShelf:{default:true},showHistoryTab:{default:false},
   homeDimension:{default:'all',choices:['all','twoD','threeD','2d','3d']},homeMedia:{default:'all',choices:['all','image','video','voice','other']},
   homeSourceDomains:{default:{} as Record<string,string>},
-  domainOrder:{default:[] as string[]},homeCategories:{default:[] as string[]},homeExpandedDomains:{default:[] as string[]},
+  domainOrder:{default:[] as string[]},hiddenDomains:{default:[] as string[]},homeCategories:{default:[] as string[]},homeExpandedDomains:{default:[] as string[]},
   searchHistory:{default:[] as string[]},searchHistories:{default:{} as Record<string,string[]>},onlineSearchSuggestions:{default:false},onboardingCompleted:{default:false},
   askCategoryOnFavorite:{default:false},libraryView:{default:'favorites',choices:['favorites','updates']},libraryFilterCategory:{default:''},librarySort:{default:'added',choices:['added','read','title','updated']},librarySortAsc:{default:false},libraryDisplay:{default:'grid',choices:['grid','list']},historyDisplay:{default:'list',choices:['grid','list']},downloadDisplay:{default:'list',choices:['grid','list']},libraryFilterKind:{default:'all',choices:['all',...sourceProtocol.mediaKinds]},libraryFilterSources:{default:[] as string[]},libraryFilterDownloaded:{default:false},libraryFilterUnread:{default:false},badgeUnread:{default:true},badgeDownloaded:{default:true},badgeSource:{default:true},
   libraryUpdateHours:{default:0,choices:[0,6,12,24,48,168]},updateOnlyMultiChapter:{default:true},updateSkipUnread:{default:false},updateSkipNotStarted:{default:false},autoDownloadNew:{default:false},deleteAfterRead:{default:false},autoSourceUpdates:{default:true},autoBackupHours:{default:24,choices:[0,12,24,72,168]},autoBackupKeep:{default:3,choices:[1,2,3,5,10]},
@@ -79,7 +80,7 @@ export function validatePreferences(values:Record<string,unknown>):void {
       }
       continue;
     }
-    if(Array.isArray(definition.default)){if(!Array.isArray(value)||value.length>1000||value.some(v=>typeof v!=='string'||!v.trim()||v.length>1024)||new Set(value).size!==value.length)throw new Error('Invalid preference: '+key);const allowed=key==='translateTargets'?Object.values(languages).map(item=>item.translationId):['domainOrder','homeCategories','homeExpandedDomains'].includes(key)?domainOrder:undefined;if(allowed&&(value as string[]).some(v=>!allowed.includes(v as never)))throw new Error('Invalid preference: '+key);continue;}
+    if(Array.isArray(definition.default)){if(!Array.isArray(value)||value.length>1000||value.some(v=>typeof v!=='string'||!v.trim()||v.length>1024)||new Set(value).size!==value.length)throw new Error('Invalid preference: '+key);const allowed=key==='translateTargets'?Object.values(languages).map(item=>item.translationId):['domainOrder','hiddenDomains','homeCategories','homeExpandedDomains'].includes(key)?domainOrder:undefined;if(allowed&&(value as string[]).some(v=>!allowed.includes(v as never)))throw new Error('Invalid preference: '+key);continue;}
     if(key==='blockedTagAliases'||key==='blockPresets'||key==='blockedAuthorWorks'){
       const fail=()=>{throw new Error('Invalid preference: '+key);};const list=(v:unknown)=>{if(!Array.isArray(v)||v.length>1000||v.some(x=>typeof x!=='string'||!x.trim()||x.length>256))fail();};
       const map=(v:unknown)=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length>1000)fail();return v as Record<string,unknown>;};

@@ -225,7 +225,7 @@ async filterOptions({scope, feed, filter, keyword, values}) {
   同源公開 HTML 頁面可標註 `document: true`。Windows 在 `auto` 或 `browser` 模式下可用隔離的無指令碼文件讀取 HTTPS 443 文字 GET。請求不能包含自訂標頭、本文或指定連線位址，且須允許重新導向。其他宿主沿用原策略。此選項不授予額外網域或驗證後重讀權限。
 
 - `network.vpnHint: true`：在中國大陸可能需要 VPN 或代理的站點宣告它，等待超過 8 秒和失敗時提示「可能需要 VPN 或代理」。不要把所有錯誤都歸因於 VPN。
-- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android 和 Windows 依據確認視窗、內容和必要 Cookie 判斷就緒。使用者確認成年後，隔離頁面可執行宣告的同源確認動作，仍可在原站手動操作。文件和網址穩定至少 500 毫秒後，僅允許重試一次原始唯讀請求。跨來源重新導向、工作階段失效或取消均禁止重試。
+- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android、Apple、Windows、Linux 和 Web 依據確認視窗、內容和必要 Cookie 判斷就緒。使用者確認成年後，隔離頁面可執行宣告的同源確認動作，仍可在原站手動操作。文件和網址穩定至少 500 毫秒後，僅允許重試一次原始唯讀請求。跨來源重新導向、工作階段失效或取消均禁止重試。同一次確認流程中，宣告的生日表單最多提交一次。收到 JSON 回應後會重新檢查原頁，不能僅憑回應判定成功。
 - 網路異常附帶安全的 `diagnostics` 欄位 `host`、`transport`、`reason`，區分 TLS 證書、握手、DNS、連線和超時；自動日誌只記錄這幾個白名單欄位。`reason: 'TLS_HANDSHAKE_TERMINATED'` 僅表示原生 `HandshakeException.message` 恰好是 `Connection terminated during handshake`（握手完成前連線中斷，不是證書校驗失敗）；只有 HTTPS、無請求體的 GET / HEAD 遇到它時自動重試一次，其他錯誤都不重試。
 
 ### 圖片
@@ -656,6 +656,7 @@ Park.register({
 ### 版本與更新規則
 
 - 外掛必須宣告 minAppVersion（例如 0.9.2），並與官方清單一致。目前 apiVersion 為 2，需要 HentaiPark 0.9.2 或更新版本。更新與網址安裝均在替換前檢查相容性；不相容時保留已安裝外掛。自動提示會區分可更新外掛與需要新版應用程式的外掛。「不再提醒」僅忽略目前列出的應用程式或外掛版本，重新啟動後保留，手動檢查不受影響。
+- `minAppVersion <= appVersion < maxAppVersion`. 只有依賴新版執行環境時才提高最低版本。舊版可忽略網域和診斷宣告。達到版本上限或 API 不符時，應說明原因，避免暗示升級就能解決。
 
 - 版本必須是三段、點分隔、無前導零的非負整數（如 `0.0.1`），逐段按數字比較；不接受缺段、多段或預發布字尾。
 - 官方更新必須提供指令碼 UTF-8 原文的 `sha256`（不修剪空白、不轉換換行），指令碼宣告的 `key`、`version` 必須與索引一致；`apiVersion` 必須與當前應用執行時完全一致，否則拒絕更新。
@@ -792,3 +793,28 @@ liveChatEvent(state, event) {
 酒館來源宣告 `type: 'tavern', category: 'tavern'`，列表作品填寫 `mediaKind: 'tavern'` 和 `tavernKind: 'character' | 'lorebook'`。實作 `tavernAsset(id)` 會自動匯出同名能力：回傳完整 JSON 物件 `{kind, format: 'json', data}`，或含標準卡片中繼資料的 PNG `{kind: 'character', format: 'png', url}`。下載位址與每次重新導向必須是宣告域內無憑據的公開 HTTPS；資源上限 12 MiB。不可回傳只有封面的圖片或執行外部腳本。
 
 共用 Rust 服務的用戶端和 Web 服務端也接受角色卡 `{kind: 'character', format: 'charx', url}`。用戶端讀取封裝根目錄的 `card.json`，並存為 JSON 角色卡。用戶端將最多 192 MiB 的封裝寫入暫存檔。解壓後的角色卡上限為 12 MiB。
+
+## 網域優先順序與站點診斷
+
+官方外掛在註冊時宣告以下欄位。舊外掛預設只測試原有 HTTPS 入口。網域不得超出 `domains` 授權。透過 `this.network.origin` 使用指定入口。檢查期間禁止切換入口，`auto` 只會選擇已實作的讀取能力。
+
+```js
+({
+  domains: ['example.com'],
+  network: {
+    purpose: 'browse', fallback: 'manual',
+    endpoints: [
+      {key: 'main', origin: 'https://example.com'},
+      {key: 'east', origin: 'https://east.example.com', diagnostics: {exclude: ['search']}}
+    ]
+  },
+  diagnostics: {
+    speed: {method: 'feed', feed: 'recent'},
+    checks: {auto: true, search: {samples: ['workCode', 'tag', 'author', 'title']}, comments: false}
+  }
+})
+```
+
+在站點設定調整外掛提供的網域順序，儲存後優先使用第一項。還原預設會清除手動排序。可檢查單站或批次檢查已啟用的站點。一鍵測量所有網域的回應時間並檢查外掛支援的頁面，可取消或重試失敗的站點。完整檢查會增加流量，Web 使用伺服器網路。解析網址不代表已播放。檢查不會自動排序、停用站點或上傳圖片。
+
+宣告 `account.required` 時，診斷先呼叫 `account.status()`。未設定憑證時跳過檢查，憑證失效時提示重新登入，登入有效時繼續。已設定但尚未驗證時回傳 `verified:false`。網路錯誤另行顯示。診斷不會自動登入或註冊。

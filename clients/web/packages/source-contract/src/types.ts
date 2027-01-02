@@ -5,6 +5,7 @@ export type BrowseLayout = 'list' | 'grid';
 export type NetworkMode = 'auto' | 'browser' | 'native';
 export type MediaMode = 'browser' | 'native';
 export type CapabilityName =
+  | 'diagnose'
   | 'feed'
   | 'search'
   | 'searchSuggestions'
@@ -126,6 +127,11 @@ export interface NetworkConfirmation {
   message?: string;
 }
 export interface NetworkPermissions {
+  endpoints?: Array<{key: string; origin: string; diagnostics?: {exclude?: string[]}}>;
+  fallback?: 'manual' | 'readonly';
+  legacySetting?: string;
+  legacyIndex?: string;
+  purpose?: 'browse' | 'api';
   mode?: NetworkMode;
   headers?: StringMap;
   origin?: string;
@@ -234,6 +240,7 @@ export interface PluginManifest {
   navigationDomains?: string[];
   frameDomains?: string[];
   network?: NetworkPermissions;
+  diagnostics?: {checks: string[]; entry: string; speed: string; feed?: string; speedFeed?: string};
   imageHeaders?: StringMap;
   postShortVideos?: boolean;
   reverseSearchCategory?: ReverseSearchCategory;
@@ -307,6 +314,7 @@ export const PLUGIN_ERROR_CODES: readonly PluginErrorCode[] = [
   'CONFIRM_REQUIRED',
 ];
 export const CAPABILITY_NAMES: readonly CapabilityName[] = [
+  'diagnose',
   'feed',
   'search',
   'searchSuggestions',

@@ -28,7 +28,12 @@ pub fn view(db: &Connection, category: Option<i64>) -> rusqlite::Result<Value> {
         "title":r.get::<_,String>(2)?,"chapter":r.get::<_,String>(3)?,"label":r.get::<_,String>(4)?,
         "read":r.get::<_,bool>(5)?,"page":r.get::<_,i64>(6)?,"pages":r.get::<_,i64>(7)?,"fetched":r.get::<_,i64>(8)?,"media":r.get::<_,Option<String>>(9)?})))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(json!({"categories":groups,"items":rows}))
+    let has_favorites = !rows.is_empty() || db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM works WHERE favorite=1)",
+        [],
+        |row| row.get::<_, bool>(0),
+    )?;
+    Ok(json!({"categories":groups,"items":rows,"hasFavorites":has_favorites}))
 }
 
 pub fn targets(

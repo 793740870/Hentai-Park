@@ -262,9 +262,10 @@
     "NudeCosplay": "NudeCosplay"
   }
 },
-    key: SITE.key, name: SITE.name, version: '0.0.9', minAppVersion: '0.9.2', type: 'comic', category: 'gallery',
+    key: SITE.key, name: SITE.name, version: '0.0.10', minAppVersion: '0.9.2', type: 'comic', category: 'gallery',
     color: SITE.color, description: SITE.description, homepage: SITE.home, domains: [SITE.domain], language: SITE.language,
-    network: {mode: 'native', vpnHint: true}, imageHeaders: {Referer: SITE.home + '/'},
+    diagnostics: {checks: {auto: true}},
+    network: {endpoints: [{key: 'primary', origin: SITE.home}], mode: 'native', vpnHint: true}, imageHeaders: {Referer: SITE.home + '/'},
     linkPatterns: [SITE.domain.replace(/\./g, '\\.') + '/([^/?#]+)(?:/|[?#]|$)'], idPattern: '^[1-9]\\d{0,14}$',
     defaultFeed: SITE.key === 'pixibb' ? 'recommend' : 'popular',
     feeds: [

@@ -225,7 +225,7 @@ async filterOptions({scope, feed, filter, keyword, values}) {
   동일 출처의 공개 HTML 페이지에 `document: true`를 지정할 수 있습니다. Windows의 `auto` 또는 `browser` 모드에서는 스크립트를 끈 격리 문서에서 HTTPS 443 텍스트 GET을 읽을 수 있습니다. 리디렉션을 허용하고 사용자 지정 헤더, 본문 및 연결 주소 재지정을 생략해야 합니다. 다른 호스트의 동작은 유지됩니다. 도메인 및 인증 후 재요청 권한은 확장되지 않습니다.
 
 - `network.vpnHint: true`: 중국 본토에서 VPN이나 프록시가 필요할 수 있는 사이트에 선언합니다. 8초 넘게 기다리거나 실패하면 'VPN 또는 프록시가 필요할 수 있습니다'라고 안내합니다. 모든 오류를 VPN 탓으로 돌리지 마세요.
-- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android와 Windows는 확인 화면, 본문과 필수 쿠키를 확인합니다. 사용자가 성인임을 확인하면 격리된 페이지에서 선언된 동일 출처 확인 동작을 수행할 수 있습니다. 사이트에서 직접 조작할 수도 있습니다. 문서와 URL이 500ms 이상 안정되면 원래 읽기 요청을 한 번만 재시도합니다. 다른 출처로 이동하거나 세션이 만료되거나 취소하면 재시도하지 않습니다.
+- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android, Apple, Windows, Linux 및 Web은 확인 화면, 본문과 필수 쿠키를 확인합니다. 사용자가 성인임을 확인하면 격리된 페이지에서 선언된 동일 출처 확인 동작을 수행할 수 있습니다. 사이트에서 직접 조작할 수도 있습니다. 문서와 URL이 500ms 이상 안정되면 원래 읽기 요청을 한 번만 재시도합니다. 다른 출처로 이동하거나 세션이 만료되거나 취소하면 재시도하지 않습니다. 선언된 생년월일 양식은 확인 절차마다 한 번만 제출할 수 있습니다. JSON 응답을 받으면 원래 페이지를 다시 확인하며 응답만으로 성공을 판단하지 않습니다.
 - 네트워크 오류에는 안전한 `diagnostics` 필드 `host`, `transport`, `reason`이 붙어 TLS 인증서, 핸드셰이크, DNS, 연결, 시간 초과를 구분합니다. 자동 로그에는 이 허용된 필드만 기록합니다. `reason: 'TLS_HANDSHAKE_TERMINATED'`는 네이티브 `HandshakeException.message`가 정확히 `Connection terminated during handshake`일 때만이며 (핸드셰이크 완료 전에 연결이 끊긴 것으로 인증서 실패가 아님), 본문이 없는 HTTPS GET / HEAD만 한 번 다시 시도하고 나머지는 다시 시도하지 않습니다.
 
 ### 이미지
@@ -656,6 +656,7 @@ Park.register({
 ### 버전과 업데이트 규칙
 
 - 플러그인은 공식 목록과 일치하는 minAppVersion(예: 0.9.2)을 선언해야 합니다. 현재 apiVersion은 2이며 HentaiPark 0.9.2 이상이 필요합니다. 업데이트와 URL 설치는 교체 전에 호환성을 확인하며, 호환되지 않으면 기존 플러그인을 유지합니다. 자동 알림은 바로 업데이트할 수 있는 항목과 앱 업데이트가 필요한 항목을 구분합니다. 이 버전 알림 끄기는 표시된 앱 또는 플러그인 버전에만 적용되며 재시작 후에도 유지됩니다. 수동 확인에는 영향을 주지 않습니다.
+- `minAppVersion <= appVersion < maxAppVersion`. 새 런타임 기능이 꼭 필요할 때만 최소 버전을 올리세요. 이전 버전은 도메인 및 진단 선언을 무시할 수 있습니다. 버전 상한에 도달하거나 API가 다르면 앱 업데이트로 해결된다고 안내하지 않고 원인을 표시합니다.
 
 - 버전은 점으로 구분하고 앞에 0이 없는 음이 아닌 정수 세 개 (예: `0.0.1`)이며 부분마다 숫자로 비교합니다. 빠진 부분, 남는 부분, 프리릴리스 접미사는 받지 않습니다.
 - 공식 업데이트에는 스크립트 UTF-8 원문의 `sha256` (공백 정리나 줄바꿈 변환 없음)이 있어야 하고, 스크립트가 선언한 `key`, `version`은 인덱스와 같아야 합니다. `apiVersion`이 현재 앱 런타임과 정확히 같지 않으면 업데이트를 거부합니다.
@@ -792,3 +793,28 @@ liveChatEvent(state, event) {
 선술집 소스는 `type: 'tavern', category: 'tavern'`을 선언하고 목록 항목에 `mediaKind: 'tavern'`과 `tavernKind: 'character' | 'lorebook'`을 지정합니다. `tavernAsset(id)`을 구현하면 해당 기능이 자동으로 공개됩니다. 전체 JSON은 `{kind, format: 'json', data}`, 표준 카드 메타데이터가 포함된 PNG는 `{kind: 'character', format: 'png', url}`을 반환합니다. URL과 모든 리디렉션은 선언된 도메인의 자격 증명이 없는 공개 HTTPS여야 하며 최대 12 MiB입니다. 표지만 있는 이미지나 외부 스크립트를 사용하지 마세요.
 
 공용 Rust 서비스를 쓰는 클라이언트와 Web 서버는 `{kind: 'character', format: 'charx', url}`도 지원합니다. 압축 파일 루트의 `card.json`을 JSON 캐릭터 카드로 저장합니다. 압축 파일은 최대 192 MiB까지 임시 파일에 저장합니다. 추출한 카드의 크기 제한은 12 MiB입니다.
+
+## 도메인 우선순위 및 사이트 진단
+
+공식 플러그인은 등록 시 다음 필드를 선언합니다. 기존 플러그인은 원래 HTTPS 진입점만 확인합니다. 후보는 `domains` 권한 범위 내로 제한하며 `this.network.origin`을 사용합니다. `this.network.pinned`가 켜지면 전환하지 않습니다. `auto`는 지원하는 읽기만 선택합니다.
+
+```js
+({
+  domains: ['example.com'],
+  network: {
+    purpose: 'browse', fallback: 'manual',
+    endpoints: [
+      {key: 'main', origin: 'https://example.com'},
+      {key: 'east', origin: 'https://east.example.com', diagnostics: {exclude: ['search']}}
+    ]
+  },
+  diagnostics: {
+    speed: {method: 'feed', feed: 'recent'},
+    checks: {auto: true, search: {samples: ['workCode', 'tag', 'author', 'title']}, comments: false}
+  }
+})
+```
+
+사이트 설정에서 도메인 우선순위를 저장하거나 기본값으로 복원하세요. 한 사이트 또는 활성 사이트 여러 개에서 한 번에 모든 도메인의 응답 시간을 측정하고 지원되는 페이지의 연결을 확인합니다. 검사를 취소하거나 실패한 사이트만 다시 확인할 수 있습니다. 전체 검사는 데이터 사용량이 늘며 웹에서는 서버 네트워크를 사용합니다. URL 확인만으로는 재생을 검증할 수 없습니다. 검사 시 자동으로 순서를 바꾸거나 사이트를 비활성화하거나 이미지를 업로드하지 않습니다.
+
+`account.required` 사이트는 먼저 `account.status()`를 확인합니다. 로그인 정보가 없으면 건너뛰고 유효하지 않으면 재로그인을 안내합니다. 유효한 경우 계속하며 미확인 상태에는 `verified:false`를 반환합니다. 네트워크 오류는 구분하고 자동 로그인이나 가입은 하지 않습니다.

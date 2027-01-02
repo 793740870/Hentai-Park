@@ -118,9 +118,6 @@ export async function createRuntime(config = {}) {
 
   try {
     await host.recover();
-    browser = new BrowserWorker(() =>
-      playwrightFactory({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH, headless: true }),
-    );
     let browserState = 'ready';
     try {
       await checkPlaywrightEnvironment({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH });
@@ -143,10 +140,15 @@ export async function createRuntime(config = {}) {
       return row ? JSON.parse(String(row.value_json)) : fallback;
     };
 
+    const adultConfirmed = () => readSetting('ageConfirmed', false) === true;
+    browser = new BrowserWorker(
+      () => playwrightFactory({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH, headless: true }),
+      24, { adultConfirmed },
+    );
     host.setBrowserExecutor(
       new BrowserNetworkExecutor({
         executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
-        adultConfirmed: () => readSetting('ageConfirmed', false) === true,
+        adultConfirmed,
       }),
     );
 

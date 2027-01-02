@@ -251,6 +251,16 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn history_locations_are_independent_boolean_preferences() {
+        for key in ["showContinueShelf", "showHistoryTab"] {
+            assert!(valid(key, &json!(true)));
+            assert!(valid(key, &json!(false)));
+            assert!(!valid(key, &json!("false")));
+            assert!(!valid(key, &json!(1)));
+        }
+    }
+
+    #[test]
     fn vertical_playback_choices() {
         for mode in ["ask", "standard", "immersive"] {
             assert!(valid("verticalPlaybackMode", &json!(mode)));

@@ -236,7 +236,7 @@ async filterOptions({scope, feed, filter, keyword, values}) {
   Usa `document: true` para páginas HTML públicas del mismo origen. En modo `auto` o `browser`, Windows puede leer una solicitud GET de texto por HTTPS en el puerto 443 en un documento aislado sin scripts. Debe permitir redirecciones y omitir las cabeceras personalizadas, el cuerpo y la dirección de conexión explícita. Los demás entornos mantienen su comportamiento. No se amplían los dominios permitidos ni los permisos para repetir solicitudes tras la verificación.
 
 - `network.vpnHint: true`: decláralo en sitios que puedan necesitar VPN o proxy en China continental; las esperas de más de 8 segundos y los fallos mencionarán «puede necesitar VPN o proxy». No atribuyas todos los errores a la VPN.
-- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android y Windows comprueban el aviso, el contenido y las cookies necesarias. Tras confirmar la mayoría de edad, la página aislada puede ejecutar las acciones declaradas del mismo origen. También se puede intervenir en el sitio. Si el documento y la URL permanecen estables al menos 500 ms, se puede repetir una vez la lectura original. Un cambio de origen, la caducidad de la sesión o la cancelación impiden repetirla.
+- `network.confirmation` · `selector`, `readySelector`, `requiredCookies`, `message` — Android, Apple, Windows, Linux y Web comprueban el aviso, el contenido y las cookies necesarias. Tras confirmar la mayoría de edad, la página aislada puede ejecutar las acciones declaradas del mismo origen. También se puede intervenir en el sitio. Si el documento y la URL permanecen estables al menos 500 ms, se puede repetir una vez la lectura original. Un cambio de origen, la caducidad de la sesión o la cancelación impiden repetirla. El formulario de fecha de nacimiento declarado solo se puede enviar una vez por proceso de confirmación. Una respuesta JSON activa una nueva comprobación de la página original y por sí sola no demuestra que se haya completado la confirmación.
 - Los errores de red llevan los campos seguros `diagnostics` `host`, `transport` y `reason`, que distinguen certificados TLS, negociación, DNS, conexión y tiempos de espera; los registros automáticos solo guardan esos campos. `reason: 'TLS_HANDSHAKE_TERMINATED'` solo significa que `HandshakeException.message` nativo es exactamente `Connection terminated during handshake` (la conexión se cortó antes de completar la negociación, no un fallo de certificado); solo los GET/HEAD HTTPS sin cuerpo se reintentan una vez, y nada más se reintenta.
 
 ### Imágenes
@@ -667,6 +667,7 @@ Un repositorio es un solo `index.json` en cualquier alojamiento estático. Los u
 ### Versiones y reglas de actualización
 
 - Los plugins deben declarar minAppVersion (por ejemplo, 0.9.2), coincidente con el índice oficial. El apiVersion actual es 2 y requiere HentaiPark 0.9.2 o posterior. Las actualizaciones y las instalaciones por URL comprueban la compatibilidad antes de sustituir el plugin; si no es compatible, se conserva el instalado. Los avisos automáticos separan las actualizaciones compatibles de las que requieren una app más reciente. Ignorar esta versión solo silencia las versiones de la app o de los plugins indicadas, persiste tras reiniciar y no afecta a las comprobaciones manuales.
+- `minAppVersion <= appVersion < maxAppVersion`. Aumenta la versión mínima solo cuando sea imprescindible una función nueva del entorno de ejecución. Las versiones antiguas pueden ignorar las declaraciones de dominios y diagnóstico. Si se alcanza el límite superior o la API difiere, indica el motivo sin sugerir que actualizar la aplicación resolverá el problema.
 
 - Las versiones son tres enteros no negativos separados por puntos y sin ceros a la izquierda (p. ej. `0.0.1`), comparados numéricamente por partes; se rechazan partes de menos o de más y sufijos de prelanzamiento.
 - Las actualizaciones oficiales deben aportar el `sha256` del texto UTF-8 del script (sin recortar espacios ni convertir saltos de línea), y la `key` y la `version` del script deben coincidir con el índice; `apiVersion` debe ser exactamente la del entorno de la app o se rechaza la actualización.
@@ -803,3 +804,28 @@ Lee acciones de formularios, campos ocultos, paginación y redirecciones del sit
 Una fuente de taberna declara `type: 'tavern', category: 'tavern'` y usa `mediaKind: 'tavern'` y `tavernKind: 'character' | 'lorebook'` en sus elementos. `tavernAsset(id)` publica esa capacidad: devuelve el JSON completo como `{kind, format: 'json', data}`, o un PNG con metadatos de tarjeta como `{kind: 'character', format: 'png', url}`. La URL y cada redirección deben usar HTTPS público sin credenciales dentro de los dominios declarados; límite: 12 MiB. No devuelvas una imagen que solo sea portada ni ejecutes scripts externos.
 
 Los clientes que usan el servicio compartido de Rust y el servidor web también aceptan `{kind: 'character', format: 'charx', url}`. Guardan el archivo `card.json` de la raíz como ficha JSON. El archivo comprimido se guarda en un archivo temporal de hasta 192 MiB. La ficha extraída tiene un límite de 12 MiB.
+
+## Prioridad de dominios y diagnóstico de sitios
+
+Los complementos oficiales declaran estos campos al registrarse. Los antiguos solo prueban la entrada HTTPS existente. Cada clave estable identifica un origen permitido por `domains`. Usa `this.network.origin` y evita cambiarlo si `this.network.pinned` está activo. La regla `auto` selecciona lecturas compatibles.
+
+```js
+({
+  domains: ['example.com'],
+  network: {
+    purpose: 'browse', fallback: 'manual',
+    endpoints: [
+      {key: 'main', origin: 'https://example.com'},
+      {key: 'east', origin: 'https://east.example.com', diagnostics: {exclude: ['search']}}
+    ]
+  },
+  diagnostics: {
+    speed: {method: 'feed', feed: 'recent'},
+    checks: {auto: true, search: {samples: ['workCode', 'tag', 'author', 'title']}, comments: false}
+  }
+})
+```
+
+Guarda la prioridad de los dominios en los ajustes del sitio o restaura el orden inicial. Para uno o varios sitios activos, una sola acción mide el tiempo de respuesta y comprueba las páginas compatibles en todos los dominios declarados. Puedes cancelar la prueba o repetirla en los sitios con errores. La prueba completa consume más datos. Web usa la red del servidor. Obtener una URL no confirma la reproducción. Las pruebas no cambian el orden, desactivan sitios ni suben imágenes automáticamente.
+
+Con `account.required` se consulta primero `account.status()`. Sin credenciales se omite la prueba. Si son inválidas se solicita iniciar sesión de nuevo. Una sesión válida permite continuar. Devuelve `verified:false` si la verificación está pendiente. Los errores de red se distinguen y no hay registro ni inicio de sesión automático.

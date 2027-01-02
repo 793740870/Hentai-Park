@@ -99,6 +99,8 @@ pub enum SourceFailure {
     AccessDenied,
     #[error("not_found")]
     NotFound,
+    #[error("plugin_version")]
+    PluginVersion { kind: String, version: String },
 }
 type Result<T> = std::result::Result<T, SourceFailure>;
 
