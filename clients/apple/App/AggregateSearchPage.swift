@@ -565,6 +565,12 @@ import SwiftUI
         }
         if Task.isCancelled || key != suggestionKey{return}
       }
+    }.onReceive(NotificationCenter.default.publisher(for: .parkDomainVisibilityChanged)) { _ in
+      scope = nil
+      suggestions = [:]
+      availableDomains = []
+      resetResults()
+      reload += 1
     }.onReceive(NotificationCenter.default.publisher(for: .parkSiteAccountChanged)) { event in
       guard let source = event.object as? String else { return }
       if libraryDraft?.visit?.site == source { libraryDraft?.forgetVisit() }

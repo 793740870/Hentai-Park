@@ -300,9 +300,10 @@ struct DownloadRemoval {
   let tr: (String) -> String
 
   @ViewBuilder func body(content: Content) -> some View {
-    if enabled && !selection.selecting {
+    if enabled && !selection.selecting && !selection.busy && work.pendingDeletion == nil {
       content.contextMenu {
         Button(tr("批量选择")) {
+          guard !selection.selecting, !selection.busy, work.pendingDeletion == nil else { return }
           selection.selected = [work.libraryID]
           selection.selecting = true
         }
@@ -442,7 +443,7 @@ struct DownloadRemoval {
       Button(action: showExports) { Label(tr("导出任务"), systemImage: "square.and.arrow.up") }
       Button(action: recordings) { Label(tr("录制分卷"), systemImage: "record.circle") }
       Button(action: manageCategories) { Label(tr("管理分类"), systemImage: "folder") }
-      Button { showLimits = true } label: { Label(tr("下载并发设置"), systemImage: "slider.horizontal.3") }
+      Button { showLimits = true } label: { Label(tr("同时下载上限"), systemImage: "slider.horizontal.3") }
     } label: {
       Label(tr("更多"), systemImage: "ellipsis").labelStyle(.iconOnly)
     }.buttonStyle(ParkCircleGlassButtonStyle())
@@ -967,53 +968,56 @@ struct DownloadRemoval {
 
   private func label(_ limit: DownloadLimit) -> String {
     switch limit {
-    case .sites: return tr("同时下载站点数")
-    case .works: return tr("每站同时下载作品数")
-    case .pages: return tr("每个下载任务的并发页数")
+    case .sites: return tr("同时下载的站点数")
+    case .works: return tr("每个站点同时下载的作品数")
+    case .pages: return tr("每个任务同时下载的漫画页数")
     }
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text(tr("下载并发设置")).font(.headline)
-      if values.isEmpty && !failed { ProgressView() }
-      if let current=wifiOnly {
-        Toggle(tr("仅在 Wi-Fi 下下载"),isOn:Binding(get:{current},set:{value in
-          guard !saving, value != current else { return }
-          saving=true
-          Task {
-            defer { saving=false }
-            do { try await session.setDownloadsOnlyOnWiFi(value);wifiChanged();wifiOnly=value;failed=false }
-            catch { failed=true }
-          }
-        }))
-      }
-      ForEach(DownloadLimit.allCases, id: \.self) { limit in
-        if let current = values[limit] {
-          Picker(label(limit), selection: Binding(get: { current }, set: { value in
-            guard value != current, !saving else { return }
-            saving = true
+    ScrollView {
+      VStack(alignment: .leading, spacing: 12) {
+        Text(tr("同时下载上限")).font(.headline)
+        if values.isEmpty && !failed { ProgressView() }
+        if let current=wifiOnly {
+          Toggle(tr("仅在 Wi-Fi 下下载"),isOn:Binding(get:{current},set:{value in
+            guard !saving, value != current else { return }
+            saving=true
             Task {
-              defer { saving = false }
-              do {
-                try await session.setDownloadLimit(limit, to: value)
-                changed()
-                values[limit] = value
-                failed = false
-              } catch { failed = true }
+              defer { saving=false }
+              do { try await session.setDownloadsOnlyOnWiFi(value);wifiChanged();wifiOnly=value;failed=false }
+              catch { failed=true }
             }
-          })) {
-            ForEach(1...8, id: \.self) { Text(String($0)).tag($0) }
-          }.pickerStyle(.menu)
+          }))
         }
+        ForEach(DownloadLimit.allCases, id: \.self) { limit in
+          if let current = values[limit] {
+            Text(label(limit)).fixedSize(horizontal: false, vertical: true)
+            Picker(label(limit), selection: Binding(get: { current }, set: { value in
+              guard value != current, !saving else { return }
+              saving = true
+              Task {
+                defer { saving = false }
+                do {
+                  try await session.setDownloadLimit(limit, to: value)
+                  changed()
+                  values[limit] = value
+                  failed = false
+                } catch { failed = true }
+              }
+            })) {
+              ForEach(1...8, id: \.self) { Text(String($0)).tag($0) }
+            }.labelsHidden().pickerStyle(.menu)
+          }
+        }
+        if failed {
+          Text(tr("操作失败，请重试"))
+          Button(tr("重试")) { if !saving { reload += 1 } }
+        }
+        Button(tr("完成")) { if !saving { dismiss() } }
       }
-      if failed {
-        Text(tr("操作失败，请重试"))
-        Button(tr("重试")) { if !saving { reload += 1 } }
-      }
-      Button(tr("完成")) { if !saving { dismiss() } }
+      .padding()
     }
-    .padding()
     .allowsHitTesting(!saving)
     .interactiveDismissDisabled(saving)
     .task(id: reload) {
@@ -1122,7 +1126,7 @@ struct DownloadRemoval {
     .parkSheet(isPresented: $choosing) {
       VStack(alignment: .leading, spacing: 16) {
         Text(tr("导出 PDF")).font(.headline)
-        Picker(tr("每个文件最多页数"), selection: $limit) {
+        Picker(tr("每个 PDF 的页数上限"), selection: $limit) {
           ForEach(choices, id: \.self) { value in
             Text(value == 0 ? tr("不限") : tr("{value0} 页").replacingOccurrences(of: "{value0}", with: String(value))).tag(value)
           }
@@ -1462,8 +1466,8 @@ private struct FolderReference: Codable, Identifiable, Sendable {
             Button(tr("下一页")) { turn(selected,1) }.disabled(busy || spreadIndex+1 >= spreads.count)
             Menu {
               Toggle(tr("双页显示"),isOn:$dual)
-              Toggle(tr("首页单独显示"),isOn:$cover).disabled(!dual)
-              Toggle(tr("拆分宽页"),isOn:$split).disabled(dual)
+              Toggle(tr("双页模式下单独显示第一页"),isOn:$cover).disabled(!dual)
+              Toggle(tr("将宽图拆成左右两页"),isOn:$split).disabled(dual)
               Toggle(tr("灰度"),isOn:$gray)
               Toggle(tr("反色"),isOn:$inverted)
             } label: { Label(tr("阅读设置"),systemImage:"slider.horizontal.3") }.disabled(busy)

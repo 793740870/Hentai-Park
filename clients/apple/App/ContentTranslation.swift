@@ -103,10 +103,68 @@ extension View {
     }
 }
 
-enum TitleVisibility {
-    static func needsFullTitle(original: String, displayed: String, width: CGFloat, available: CGFloat) -> Bool {
-        guard width.isFinite, available.isFinite, available > 0, width > 0 else { return false }
-        return original != displayed || displayed.contains(where: { $0.isNewline }) || width > available + 0.5
+// Measure the exact translated string with the system font and Dynamic Type.
+// The hidden copies always use the collapsed limits, even while the reader is expanded.
+private struct TitleHeights: PreferenceKey {
+    static let defaultValue: [Int: CGFloat] = [:]
+    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+struct DetailTitleStyle {
+    let primary: Bool
+    let expanded: Bool
+    let clipped: Binding<Bool>
+}
+
+private struct MeasuredTitle: View {
+    let text: String
+    let style: DetailTitleStyle
+    @State private var compact = false
+    @State private var long = false
+    @ScaledMetric(relativeTo: .body) private var compactSize: CGFloat = 18
+
+    private var normal: Font { Font.system(compact ? .title2 : .title, design: .serif).weight(.semibold) }
+    private var font: Font {
+        if !style.primary { return .subheadline }
+        if !long { return normal }
+        return (compact ? Font.system(size: compactSize, design: .serif) : .system(.title2, design: .serif)).weight(.semibold)
+    }
+
+    private func sample(_ font: Font, lines: Int?, key: Int) -> some View {
+        Text(verbatim: text).font(font).lineLimit(lines)
+            .fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { g in
+                Color.clear.preference(key: TitleHeights.self, value: [key: g.size.height])
+            })
+    }
+
+    var body: some View {
+        let limit = style.primary ? 4 : 2
+        Text(verbatim: text).font(font).lineLimit(style.expanded ? nil : limit)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(GeometryReader { geometry in
+                ZStack(alignment: .topLeading) {
+                    if style.primary {
+                        sample(normal, lines: nil, key: 0)
+                        sample(normal, lines: 2, key: 1)
+                    }
+                    sample(font, lines: nil, key: 2)
+                    sample(font, lines: limit, key: 3)
+                }
+                .frame(width: geometry.size.width, alignment: .leading)
+                .hidden().accessibilityHidden(true)
+                .onAppear { compact = geometry.size.width < 480 }
+                .onChange(of: geometry.size.width) { compact = $0 < 480 }
+            })
+            .onPreferenceChange(TitleHeights.self) { heights in
+                if let full = heights[0], let two = heights[1] { long = full > two + 0.5 }
+                if let full = heights[2], let folded = heights[3] {
+                    style.clipped.wrappedValue = full > folded + 0.5
+                }
+            }
     }
 }
 
@@ -118,7 +176,7 @@ enum TitleVisibility {
     let locale: String
     @ObservedObject var page: TranslationPage
     var bookTitle = false
-    var fullTitleNeeded: Binding<Bool>? = nil
+    var detailStyle: DetailTitleStyle? = nil
     @Environment(\.autoTranslateContent) private var automatic
     @Environment(\.privacyObscured) private var obscured
     @State private var result: String?
@@ -138,17 +196,11 @@ enum TitleVisibility {
     var body: some View {
         let showing = page.override == false ? original : dictionary ?? (request.active && received == request.key ? result : nil) ?? original
         let displayed = bookTitle ? bookTitleLines(showing) : showing
-        Text(verbatim: displayed).background {
-            if let fullTitleNeeded {
-                GeometryReader { available in
-                    Text(verbatim: displayed).lineLimit(nil).fixedSize().hidden().accessibilityHidden(true)
-                        .background(GeometryReader { ideal in
-                            let needed = TitleVisibility.needsFullTitle(original: original, displayed: displayed,
-                                width: ideal.size.width, available: available.size.width)
-                            Color.clear.onAppear { fullTitleNeeded.wrappedValue = needed }
-                                .onChange(of: needed) { fullTitleNeeded.wrappedValue = $0 }
-                        })
-                }
+        Group {
+            if let detailStyle {
+                MeasuredTitle(text: displayed, style: detailStyle)
+            } else {
+                Text(verbatim: displayed)
             }
         }.task(id: request) {
             let target = request

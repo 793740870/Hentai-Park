@@ -56,14 +56,14 @@ private struct AppleRuleConfirmation:Identifiable {
     private func list(_ rules:AppleRuleList)->some View {
         List {
             Section(header:Text(tr("屏蔽词"))) { rows(rules.custom,scope:.custom) }
-            Section(header:Text(tr("预设屏蔽"))) {
+            Section(header:Text(tr("预设屏蔽规则"))) {
                 ForEach(rules.groups){g in
                     DisclosureGroup(tr(g.name)) {
                         flag(g,.on,"启用",g.on)
                         flag(g,.title,"同时匹配标题",g.title)
-                        flag(g,.strong,"扩大匹配范围",g.strong)
+                        flag(g,.strong,"匹配更宽泛的关键词",g.strong)
                         DisclosureGroup(tr("普通规则")) {rows(g.ordinary,scope:.preset(g.id,expanded:false))}
-                        DisclosureGroup(tr("扩大范围规则")) {rows(g.expanded,scope:.preset(g.id,expanded:true))}
+                        DisclosureGroup(tr("宽泛关键词")) {rows(g.expanded,scope:.preset(g.id,expanded:true))}
                         Button(tr("恢复默认标签")) {
                             confirm=AppleRuleConfirmation(title:"恢复默认标签",detail:tr(g.name)+" · "+tr("将替换此组手动修改的标签，是否继续？"),change:.reset(g.id))
                         }

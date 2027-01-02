@@ -195,6 +195,7 @@ struct ParkImageViewer: View {
   @GestureState private var pinch: CGFloat = 1
 
   private func bounded(_ scale: CGFloat) -> CGFloat { PictureZoom.bounded(scale) }
+  private var zoomPercent: String { String(Int((bounded(zoom * pinch) * 100).rounded())) + "%" }
 
   var body: some View {
     VStack(spacing: 4) {
@@ -228,9 +229,9 @@ struct ParkImageViewer: View {
           Image(systemName: "minus.magnifyingglass").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }.disabled(zoom <= 1).accessibilityLabel(tr("缩小"))
         Button { zoom = 1 } label: {
-          Text("\(Int((zoom * 100).rounded()))%").monospacedDigit()
+          Text(verbatim: zoomPercent).monospacedDigit()
             .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-        }.accessibilityLabel(tr("重置")).accessibilityValue(Text("\(Int((zoom * 100).rounded()))%"))
+        }.accessibilityLabel(tr("重置")).accessibilityValue(Text(verbatim: zoomPercent))
         Button { zoom = bounded(zoom + 1) } label: {
           Image(systemName: "plus.magnifyingglass").frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
         }.disabled(zoom >= 6).accessibilityLabel(tr("放大"))

@@ -82,10 +82,10 @@ enum RuntimeExportFeedback {
     private func options(_ snapshot: AppleRuntimeReport) -> some View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle(tr("脱敏模式"), isOn: Binding(get: { snapshot.redacted }, set: { enabled in
+                Toggle(tr("隐藏日志中的主机名和系统版本详情"), isOn: Binding(get: { snapshot.redacted }, set: { enabled in
                     configure { try await session.setRedactedLogs(enabled) }
                 }))
-                Toggle(tr("长效日志"), isOn: Binding(get: { snapshot.persistent }, set: { enabled in
+                Toggle(tr("退出后保留日志"), isOn: Binding(get: { snapshot.persistent }, set: { enabled in
                     if enabled { configure { try await session.setLogRetention(true) } }
                     else { confirmClear = true }
                 }))
@@ -131,7 +131,7 @@ enum RuntimeExportFeedback {
         }
         .parkPageSurface()
         .task { await reload() }
-        .alert(tr("长效日志"), isPresented: $confirmClear) {
+        .alert(tr("退出后保留日志"), isPresented: $confirmClear) {
             Button(tr("取消"), role: .cancel) {}
             if let report { Button(tr("导出诊断日志")) { export(report) } }
             Button(tr("停用"), role: .destructive) { configure { try await session.setLogRetention(false) } }

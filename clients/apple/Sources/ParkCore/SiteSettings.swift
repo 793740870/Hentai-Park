@@ -43,10 +43,12 @@ public struct PluginOption: Decodable, Sendable, Identifiable {
   public let min, max, step: Decimal?
   public let dynamic: Bool?
   public let secret: Bool?
+  public struct Endpoint: Decodable, Sendable { public let key, origin: String }
+  public let endpoints: [Endpoint]?
   public let values: [Choice]?
   public let defaultValue: PluginOptionValue?
   public var id: String { key }
-  private enum CodingKeys: String, CodingKey { case key, label, type, dynamic, dependsOn, keywordDependent, min, max, step, secret, values, defaultValue = "default" }
+  private enum CodingKeys: String, CodingKey { case key, label, type, endpoints, dynamic, dependsOn, keywordDependent, min, max, step, secret, values, defaultValue = "default" }
 
   func selection(_ previous: PluginOptionValue?) -> PluginOptionValue? {
     guard let previous, previous != .none else { return defaultValue }
@@ -115,7 +117,7 @@ extension ProgressSession {
       let service = try library.service(directory: root, request: request)
       let raw = try service.sourceManifest(source: source, request: request)
       guard let spec = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] else { throw SiteReadError.malformed }
-      return spec["account"] is [String: Any] || !(spec["settings"] as? [Any] ?? []).isEmpty
+      return spec["diagnostics"] is [String: Any] || spec["account"] is [String: Any] || !(spec["settings"] as? [Any] ?? []).isEmpty
     }
   }
 

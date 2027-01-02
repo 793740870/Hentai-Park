@@ -40,7 +40,7 @@ import SwiftUI
         }
       } else {
         VStack(alignment: .leading, spacing: 0) {
-          ParkSubpageHeader(title: tr("书库更新"), backLabel: tr("返回"), back: back) {
+          ParkSubpageHeader(title: tr("收藏更新"), backLabel: tr("返回"), back: back) {
             Button {
               showFilters.toggle()
             } label: {
@@ -62,7 +62,7 @@ import SwiftUI
                 run(preference: true) { try await session.askForFavoriteCategory(enabled) }
               }))
               let hours = prefs.libraryUpdateHours ?? 0
-              Picker(tr("书库更新"), selection: Binding(get: { hours }, set: { value in
+              Picker(tr("检查收藏更新的频率"), selection: Binding(get: { hours }, set: { value in
                 run(preference: true) { try await session.setFavoriteInterval(value) }
               })) {
                 ForEach(Array(Set([0, 6, 12, 24, 48, 168, hours])).sorted(), id: \.self) { item in
@@ -118,10 +118,10 @@ import SwiftUI
 
   private func label(_ filter: FavoriteFilter) -> String {
     switch filter {
-    case .updateOnlyMultiChapter: return "只检查多章节作品"
+    case .updateOnlyMultiChapter: return "仅检查多章节作品的更新"
     case .updateSkipUnread: return "跳过有未读章节的作品"
-    case .updateSkipNotStarted: return "跳过还没开始读的作品"
-    case .autoDownloadNew: return "自动下载新章节"
+    case .updateSkipNotStarted: return "检查更新时跳过尚未阅读的作品"
+    case .autoDownloadNew: return "自动下载收藏作品的新章节"
     }
   }
 

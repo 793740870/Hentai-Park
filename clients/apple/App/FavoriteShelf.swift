@@ -645,13 +645,20 @@ enum DownloadTileAction: Equatable {
     let tr: (String) -> String
 
     @ViewBuilder func body(content: Content) -> some View {
-        if work.pendingDeletion != nil || selection.busy {
+        if work.pendingDeletion != nil || selection.busy || selection.selecting {
             content
-        } else if grid, !selection.selecting {
-            content.simultaneousGesture(LongPressGesture().onEnded { _ in select() })
-                .accessibilityAction(named: Text(tr("批量选择"))) { select() }
         } else {
-            content.modifier(DownloadRowSelectionMenu(enabled: !grid, work: work, selection: selection, tr: tr))
+            #if os(macOS)
+            content.modifier(DownloadRowSelectionMenu(enabled: true, work: work, selection: selection, tr: tr))
+                .accessibilityAction(named: Text(tr("批量选择"))) { select() }
+            #else
+            if grid {
+                content.simultaneousGesture(LongPressGesture().onEnded { _ in select() })
+                    .accessibilityAction(named: Text(tr("批量选择"))) { select() }
+            } else {
+                content.modifier(DownloadRowSelectionMenu(enabled: true, work: work, selection: selection, tr: tr))
+            }
+            #endif
         }
     }
 
@@ -683,6 +690,7 @@ enum DownloadTileAction: Equatable {
     let incognito: Bool
     let tr: (String) -> String
     var locale: String = "en"
+    let updates: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var panel: Panel?
     @State private var draft = ShelfPreferences()
@@ -726,38 +734,11 @@ enum DownloadTileAction: Equatable {
                 selectionBar
             } else {
                 if needsTools {
-                    HStack(spacing: ParkGap.s) {
-                        ParkSearchCapsule(text: search, placeholder: tr(origin.site == nil ? "搜索" : "搜索已加载的收藏"),
-                                          clearLabel: tr("清空"), accessibilityID: "shelf-search") {}
-                            .id(origin.selected)
-
-                        Button {
-                            let next = !options.grid
-                            ParkHaptics.selection()
-                            working = true
-                            Task {
-                                defer { working = false }
-                                do { try await session.setShelfGrid(next); options.grid = next; failed = false }
-                                catch { failed = true }
-                            }
-                        } label: {
-                            Image(systemName: options.grid ? "list.bullet" : "square.grid.2x2")
-                        }
-                        .buttonStyle(ParkCircleGlassButtonStyle(size: 36))
-                        .accessibilityLabel(tr(options.grid ? "切换为列表" : "切换为网格"))
-
-                        if origin.site == nil {
-                            localActions
-                        } else {
-                            Button { origin.refresh += 1 } label: {
-                                Image(systemName: "arrow.clockwise")
-                            }
-                            .buttonStyle(ParkCircleGlassButtonStyle(size: 36))
-                            .accessibilityLabel(tr("刷新"))
-                        }
-                    }
-                    .parkGlassGroup(spacing: ParkGap.s)
-                    .padding(.horizontal, ParkGap.page)
+                    searchToolbar
+                        .parkGlassGroup(spacing: ParkGap.s)
+                        .padding(.horizontal, ParkGap.page)
+                } else {
+                    updatesButton.padding(.horizontal, ParkGap.page)
                 }
 
                 if !origin.sites.isEmpty || origin.failed {
@@ -887,6 +868,67 @@ enum DownloadTileAction: Equatable {
         .padding(.horizontal, ParkGap.page)
     }
 
+    private var lookup: some View {
+        HStack(spacing: ParkGap.s) {
+            ParkSearchCapsule(text: search, placeholder: tr(origin.site == nil ? "搜索" : "搜索已加载的收藏"),
+                              clearLabel: tr("清空"), accessibilityID: "shelf-search") {}
+                .id(origin.selected)
+                .frame(minWidth: 144)
+            if origin.site == nil { updatesButton }
+        }
+    }
+
+    @ViewBuilder private var shelfActions: some View {
+        Button {
+            let next = !options.grid
+            ParkHaptics.selection()
+            working = true
+            Task {
+                defer { working = false }
+                do { try await session.setShelfGrid(next); options.grid = next; failed = false }
+                catch { failed = true }
+            }
+        } label: {
+            Image(systemName: options.grid ? "list.bullet" : "square.grid.2x2")
+        }
+        .buttonStyle(ParkCircleGlassButtonStyle(size: 36))
+        .accessibilityLabel(tr(options.grid ? "切换为列表" : "切换为网格"))
+
+        if origin.site == nil {
+            localActions
+        } else {
+            Button { origin.refresh += 1 } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(ParkCircleGlassButtonStyle(size: 36))
+            .accessibilityLabel(tr("刷新"))
+        }
+    }
+
+    @ViewBuilder private var searchToolbar: some View {
+        if #available(iOS 16, macOS 13, *) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ParkGap.s) { lookup; shelfActions }
+                VStack(alignment: .trailing, spacing: ParkGap.xs) {
+                    lookup
+                    HStack(spacing: ParkGap.s) { shelfActions }
+                }
+            }
+        } else {
+            VStack(alignment: .trailing, spacing: ParkGap.xs) {
+                lookup
+                HStack(spacing: ParkGap.s) { shelfActions }
+            }
+        }
+    }
+
+    private var updatesButton: some View {
+        Button(tr("近期更新"), action: updates)
+            .font(.subheadline.weight(.medium))
+            .frame(minHeight: 44)
+            .accessibilityIdentifier("favorite-updates")
+    }
+
     @ViewBuilder private var localActions: some View {
         Button {
             draft = options.display; searchDraft = options.term; categoryDraft = options.category
@@ -943,9 +985,11 @@ enum DownloadTileAction: Equatable {
                     Text(tr("自动")).tag(0)
                     ForEach([2,3,4], id: \.self) { Text(String($0)).tag($0) }
                 }
-                Toggle(tr("站点图标"), isOn: $draft.badgeSource)
-                Toggle(tr("未读数徽标"), isOn: $draft.badgeUnread)
-                Toggle(tr("已下载徽标"), isOn: $draft.badgeDownloaded)
+                Toggle(tr("显示来源站点"), isOn: $draft.badgeSource)
+                Toggle(tr("显示未读章节数"), isOn: $draft.badgeUnread)
+                Toggle(tr("显示已下载标记"), isOn: $draft.badgeDownloaded)
+                Text(tr("只下载了部分章节的作品也会显示此标记。")).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if failed { Text(tr("保存失败，请重试")) }
             HStack {

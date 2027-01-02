@@ -73,7 +73,7 @@ enum AlbumGrid {
                                 Picker(tr("相册列数"), selection: Binding(get: { columns }, set: { number in
                                     save { try await session.saveAlbumColumns(number); columns = number }
                                 })) { ForEach(1...6, id: \.self) { Text(String($0)).tag($0) } }
-                                Toggle(tr("收起同一作品的媒体"), isOn: Binding(get: { collapsed }, set: { value in
+                                Toggle(tr("默认收起同一作品的图片和视频"), isOn: Binding(get: { collapsed }, set: { value in
                                     save { try await session.saveAlbumCollapsed(value); collapsed = value }
                                 }))
                             }.allowsHitTesting(!saving)

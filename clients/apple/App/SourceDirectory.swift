@@ -8,6 +8,7 @@ import UIKit
 #endif
 
 extension Notification.Name {
+  static let parkDomainVisibilityChanged = Notification.Name("ParkDomainVisibilityChanged")
   static let parkSiteOrderChanged = Notification.Name("ParkSiteOrderChanged")
 }
 
@@ -70,11 +71,12 @@ enum InstalledSources {
   }()
 }
 
-@MainActor struct SourceDirectory: View {
+@MainActor struct SourceDirectory<Software: View>: View {
   @EnvironmentObject private var displayOrder: SiteDisplayOrder
   let session: ProgressSession
   let locale: String
   let incognito: Bool
+  let software: Software
   let tr: (String) -> String
   let close: () -> Void
   @State private var sites: [InstalledSite]?
@@ -88,7 +90,7 @@ enum InstalledSources {
 
   var body: some View {
     if managing, let library = InstalledSources.library {
-      SiteOrderView(session: session, library: library, locale: locale, tr: tr) {
+      SiteOrderView(session: session, library: library, locale: locale, software: software, tr: tr) {
         managing = false
         retry += 1
       }
@@ -128,14 +130,18 @@ enum InstalledSources {
         } else {
           ParkPageLoading()
         }
+      }.onReceive(NotificationCenter.default.publisher(for: .parkDomainVisibilityChanged)) { _ in
+        retry += 1
       }.onReceive(NotificationCenter.default.publisher(for: .parkHomeSiteVisibilityChanged)) { _ in
         retry += 1
       }.task(id: retry) {
         failed = false
         do {
           guard let library = InstalledSources.library else { throw CocoaError(.fileNoSuchFile) }
-          sites = try await session.sites(library)
-          hidden = Set(try await session.privacySettings().homeHiddenSources ?? [])
+          let prefs = try await session.privacySettings()
+          let excluded = Set(prefs.hiddenDomains ?? [])
+          sites = try await session.sites(library).filter { !excluded.contains($0.category ?? "other") }
+          hidden = Set(prefs.homeHiddenSources ?? [])
         } catch { if !Task.isCancelled { failed = true } }
       }.parkSheet(item: $options) { site in
         if let library = InstalledSources.library {
@@ -454,6 +460,11 @@ private struct RepositoryReviewSheet: View {
         Text(tr("只安装你信任的站点：站点脚本可以访问网络，并读取它所属站点的登录信息。")).font(.callout)
         Text(tr("仅检测已启用站点的默认列表。检测不会更改站点的启用状态。"))
           .font(.caption).foregroundStyle(.secondary)
+        ForEach(batch.restrictions.indices, id: \.self) { offset in
+          if let reason = batch.restrictions[offset] {
+            Text("#" + String(batch.indices[offset] + 1) + " · " + reason.message(tr)).font(.callout)
+          }
+        }
         if batch.sites.isEmpty {
           Section(header: Text(tr("未完成") + " (\(batch.skippedNames.count))")) { skipped }
         } else if !batch.skippedNames.isEmpty {
@@ -488,8 +499,11 @@ private struct RepositoryReviewSheet: View {
 }
 
 private let siteStatuses = [
-  ("", "全部状态"), ("available", "可用"), ("unavailable", "不可用"), ("attention", "需处理"),
-  ("verification", "需要确认访问"), ("timeout", "探测超时"),
+  ("", "全部状态"), ("available", "可用"), ("unavailable", "不可用"),
+  ("login_required", "需要登录"), ("verification", "需要确认访问"),
+  ("restricted", "访问受限"), ("rate_limited", "请求过于频繁"),
+  ("proxy", "代理连接失败"), ("certificate", "证书验证失败"),
+  ("configuration", "站点设置无效"), ("attention", "请重新检测"), ("timeout", "探测超时"),
   ("uncertain", "网络异常"), ("unsupported", "不支持检测"), ("unchecked", "未检测"),
   ("disabled", "已停用"), ("enabled", "已启用")
 ]
@@ -506,15 +520,32 @@ private extension ProgressSession.ManagedSite {
   }
 }
 
-@MainActor struct SiteOrderView: View {
+extension ProgressSession.PluginRestriction {
+  func message(_ tr: (String) -> String) -> String {
+    switch kind {
+    case "minimum": return tr("此插件需要 HentaiPark {version} 或更高版本").replacingOccurrences(of: "{version}", with: version)
+    case "maximum": return tr("此插件仅支持低于 {version} 的 HentaiPark 版本").replacingOccurrences(of: "{version}", with: version)
+    default: return tr("下载的站点 API 与当前应用不兼容")
+    }
+  }
+}
+
+@MainActor struct SiteOrderView<Software: View>: View {
   private enum Retry {
     case repository(String), preview, check([String])
   }
   @Environment(\.dynamicTypeSize) private var textSize
+  #if os(iOS)
+  @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+  private var compactActions: Bool { horizontalSizeClass != .regular }
+  #else
+  private var compactActions: Bool { false }
+  #endif
   @EnvironmentObject private var displayOrder: SiteDisplayOrder
   let session: ProgressSession
   let library: SourceLibrary
   let locale: String
+  let software: Software
   let tr: (String) -> String
   let back: () -> Void
   @State private var rows: [ProgressSession.ManagedSite] = []
@@ -529,6 +560,7 @@ private extension ProgressSession.ManagedSite {
   @State private var selected = Set<String>()
   @State private var removing = false
   @State private var updates: [ProgressSession.SiteUpdate] = []
+  @State private var blocked: [ProgressSession.SiteUpdate] = []
   @State private var notice: String?
   @State private var adding = false
   @State private var address = ""
@@ -659,6 +691,7 @@ private extension ProgressSession.ManagedSite {
   }
 
   private func check(_ keys: [String], afterInstall: Bool = false) async throws {
+    if notice == "未发现插件更新" { notice = nil }
     if !afterInstall { checkedKeys.removeAll(); installedKeys.removeAll() }
     operationTitle = "检测可用性"
     let applied = try await session.checkSites(library, keys: keys, request: beginBatchRequest())
@@ -689,6 +722,11 @@ private extension ProgressSession.ManagedSite {
     start("正在下载并检查站点脚本…", refresh: false, retry: .preview) {
       let batch = try await session.previewSites(library, entries: repository,
         indices: selection.sorted(), replacing: Array(replacements), request: beginBatchRequest())
+      for (index, reason) in zip(batch.indices, batch.restrictions) {
+        guard let reason, repository.indices.contains(index) else { continue }
+        repository[index].restriction = reason
+        selection.remove(index)
+      }
       if batch.sites.isEmpty { unfinished = Set(batch.indices) }
       review = batch
     }
@@ -754,7 +792,7 @@ private extension ProgressSession.ManagedSite {
       }
       .buttonStyle(ParkGlassPillButtonStyle())
       if !selecting {
-        let keys = candidates.filter { $0.matchesStatus(status) && $0.enabled }.map(\.id)
+        let keys = candidates.filter { $0.matchesStatus(status) && $0.enabled && $0.restriction == nil }.map(\.id)
         Button(tr("检测可用性") + " (\(keys.count))") {
           startCheck(keys)
         }.buttonStyle(ParkPrimaryPillButtonStyle()).disabled(measuring || keys.isEmpty)
@@ -762,83 +800,93 @@ private extension ProgressSession.ManagedSite {
     }
   }
 
-  @ViewBuilder private var actions: some View {
-    ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 10) {
-        if selecting {
-          Button(tr("取消")) { selecting = false; selected.removeAll() }
-            .buttonStyle(ParkGlassPillButtonStyle())
-          Button(tr(selected.count == visible.count ? "取消全选" : "全选")) {
-            selected = selected.count == visible.count ? [] : Set(visible.map(\.id))
-          }
-            .buttonStyle(ParkGlassPillButtonStyle())
-          Menu {
-            let keys = chosen.filter { $0.enabled }.map(\.id)
-            Button(tr("检测可用性") + " (\(keys.count))") {
-              selecting = false
-              selected.removeAll()
-              startCheck(keys)
-            }.disabled(keys.isEmpty)
-            Button(tr("启用")) { edit("enable") }
-            Button(tr("停用")) { edit("disable") }
-            Button(tr("置顶")) { edit("first") }
-            Button(tr("置底")) { edit("last") }
-            Menu(tr("选择分类")) {
-              Button(tr("默认")) { edit("category") }
-              ForEach(discoveryDomains(order: [], dimension: "all", media: "all"), id: \.self) { id in
-                Button(tr(appleCategoryOptions.first { $0.id == id }?.label ?? id)) { edit("category", id) }
-              }
-            }
-            Button(tr("卸载"), role: .destructive) { removing = true }.disabled(removable.isEmpty)
-          } label: {
-            Label(tr("批量操作") + " (\(selected.count))", systemImage: "checklist")
-          }
-          .buttonStyle(ParkPrimaryPillButtonStyle())
-          .disabled(selected.isEmpty)
-        } else if measuring {
-          Button { measuring = false } label: {
-            HStack(spacing: 6) { ProgressView().controlSize(.small); Text(tr("取消探测")) }
-          }
-          .buttonStyle(ParkGlassPillButtonStyle())
-        } else {
-          Button { selecting = true } label: {
-            Label(tr("批量操作"), systemImage: "checklist")
-          }
-          .buttonStyle(ParkGlassPillButtonStyle())
-          .disabled(visible.isEmpty)
-
-          Button { Task { await checkUpdates() } } label: {
-            Label(tr("检查更新"), systemImage: "arrow.triangle.2.circlepath")
-          }
-          .buttonStyle(ParkGlassPillButtonStyle())
-
-          Button { measuring = true } label: {
-            Label(tr("测速并自动排序"), systemImage: "speedometer")
-          }
-          .buttonStyle(ParkGlassPillButtonStyle())
-          .disabled(rows.isEmpty)
-
-          Button { categories = true } label: {
-            Label(tr("分类顺序"), systemImage: "line.3.horizontal.decrease")
-          }
-          .buttonStyle(ParkGlassPillButtonStyle())
-
-          if displayOrder.measured {
-            Button(tr("恢复原显示顺序")) { displayOrder.clear() }
-              .buttonStyle(ParkGlassPillButtonStyle())
-          }
-
-          Button { confirm = true } label: {
-            Label(tr("恢复默认顺序"), systemImage: "arrow.counterclockwise")
-          }
-          .buttonStyle(ParkGlassPillButtonStyle())
-          .disabled(measuring)
-        }
+  private var orderMenu: some View {
+    ParkMoreButton(label: tr("更多"), hasAdditional: true) {
+      Button { measuring = true } label: {
+        Label(tr("测速并自动排序"), systemImage: "speedometer")
+      }.disabled(rows.isEmpty)
+    } additional: {
+      Button { categories = true } label: {
+        Label(tr("分类显示与顺序"), systemImage: "line.3.horizontal.decrease")
       }
-      .parkGlassGroup(spacing: 8)
-      .padding(.horizontal)
-      .padding(.vertical, 4)
+      if displayOrder.measured {
+        Button(tr("恢复原显示顺序")) { displayOrder.clear() }
+      }
+      Button { confirm = true } label: {
+        Label(tr("恢复默认顺序"), systemImage: "arrow.counterclockwise")
+      }
     }
+  }
+
+  @ViewBuilder private func primaryActions(compact: Bool) -> some View {
+    if selecting {
+      Button(tr("取消")) { selecting = false; selected.removeAll() }
+        .buttonStyle(ParkGlassPillButtonStyle())
+      Button(tr(selected.count == visible.count ? "取消全选" : "全选")) {
+        selected = selected.count == visible.count ? [] : Set(visible.map(\.id))
+      }
+        .buttonStyle(ParkGlassPillButtonStyle())
+      Menu {
+        let keys = chosen.filter { $0.enabled && $0.restriction == nil }.map(\.id)
+        Button(tr("检测可用性") + " (\(keys.count))") {
+          selecting = false
+          selected.removeAll()
+          startCheck(keys)
+        }.disabled(keys.isEmpty)
+        Button(tr("启用")) { edit("enable") }
+        Button(tr("停用")) { edit("disable") }
+        Button(tr("置顶")) { edit("first") }
+        Button(tr("置底")) { edit("last") }
+        Menu(tr("选择分类")) {
+          Button(tr("默认")) { edit("category") }
+          ForEach(discoveryDomains(order: [], dimension: "all", media: "all"), id: \.self) { id in
+            Button(tr(appleCategoryOptions.first { $0.id == id }?.label ?? id)) { edit("category", id) }
+          }
+        }
+        Button(tr("卸载"), role: .destructive) { removing = true }.disabled(removable.isEmpty)
+      } label: {
+        let title = tr("批量操作") + " (\(selected.count))"
+        if compact { Text(title) } else { Label(title, systemImage: "checklist") }
+      }
+      .buttonStyle(ParkPrimaryPillButtonStyle())
+      .disabled(selected.isEmpty)
+    } else if measuring {
+      Button { measuring = false } label: {
+        HStack(spacing: 6) { ProgressView().controlSize(.small); Text(tr("取消探测")) }
+      }
+      .buttonStyle(ParkGlassPillButtonStyle())
+    } else {
+      Button { selecting = true } label: {
+        if compact { Text(tr("批量操作")) } else { Label(tr("批量操作"), systemImage: "checklist") }
+      }
+      .buttonStyle(ParkGlassPillButtonStyle())
+      .disabled(visible.isEmpty)
+
+      Button { Task { await checkUpdates() } } label: {
+        if compact { Text(tr("检查更新")) } else { Label(tr("检查更新"), systemImage: "arrow.triangle.2.circlepath") }
+      }
+      .buttonStyle(ParkGlassPillButtonStyle())
+    }
+  }
+
+  @ViewBuilder private var actions: some View {
+    HStack(spacing: 8) {
+      SiteDiagnosticButton(session: session, library: library,
+        keys: (selecting ? chosen : visible).filter { $0.enabled && $0.restriction == nil }.map(\.id), tr: tr,
+        names: Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.name) }), compact: compactActions)
+        .buttonStyle(ParkGlassPillButtonStyle())
+      if #available(iOS 16.0, macOS 13.0, *) {
+        ParkAdaptiveToolbar { compact in primaryActions(compact: compact) }
+      } else if selecting || textSize >= .xLarge {
+        VStack(spacing: 8) { primaryActions(compact: true) }
+      } else {
+        HStack(spacing: 8) { primaryActions(compact: true) }
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if !selecting && !measuring { orderMenu }
+    }
+    .padding(.horizontal)
+    .padding(.vertical, 4)
     if let notice { Text(tr(notice)).font(.caption).foregroundStyle(.secondary).padding(.horizontal) }
     if !updates.isEmpty && !selecting {
       Button(tr("更新全部") + " (\(updates.count))") { applyingUpdates = true }
@@ -853,6 +901,7 @@ private extension ProgressSession.ManagedSite {
     let digests = Set(rows.compactMap(\.scriptDigest))
     return Set(sites.indices.filter { index in
       let site = sites[index]
+      if site.restriction != nil { return false }
       if let key = site.key, installed.contains(key) { return false }
       if let digest = site.sha256, digests.contains(digest.lowercased()) { return false }
       return !urls.contains(site.url)
@@ -893,6 +942,7 @@ private extension ProgressSession.ManagedSite {
   }
 
   @ViewBuilder private var siteChoices: some View {
+    if repository.contains(where: { $0.restriction?.kind == "minimum" }) { software }
     let available = newSites(repository)
     let shown = repository.indices.filter { index in
       let item = repository[index]
@@ -948,8 +998,9 @@ private extension ProgressSession.ManagedSite {
             }
             selection.insert(index)
           }
-        }.disabled(!available.contains(index) && existing != true)
-        if !available.contains(index) { Text(tr("已安装")).font(.caption) }
+        }.disabled(site.restriction != nil || (!available.contains(index) && existing != true))
+        if let reason = site.restriction { Text(reason.message(tr)).font(.caption).foregroundStyle(.secondary) }
+        else if !available.contains(index) { Text(tr("已安装")).font(.caption) }
         if unfinished.contains(index) { Text(tr("未完成")).font(.caption).foregroundStyle(.secondary) }
         let meta = repositoryMetadata(category: site.category, type: site.type, version: site.version)
         if !meta.isEmpty { Text(meta).font(.caption).foregroundStyle(.secondary) }
@@ -971,63 +1022,72 @@ private extension ProgressSession.ManagedSite {
     }
   }
 
-  private func siteControls(_ row: ProgressSession.ManagedSite, index: Int, count: Int, expanded: Bool) -> some View {
+  private func siteControls(_ row: ProgressSession.ManagedSite, index: Int, count: Int) -> some View {
     func icon(_ name: String) -> some View {
       Image(systemName: name)
-        .frame(minWidth: expanded ? 44 : nil, minHeight: expanded ? 44 : nil)
+        #if os(iOS)
+        .frame(minWidth: 44, minHeight: 44)
+        #endif
         .contentShape(Rectangle())
     }
-    return HStack(spacing: 10) {
+    return HStack(spacing: compactActions ? 2 : 8) {
       Button { editingSite = row } label: { icon("gearshape") }
         .accessibilityLabel(Text(tr("站点设置") + " " + row.name))
         .accessibilityIdentifier("managed-options:" + row.id)
-      Toggle(tr("启用"), isOn: Binding(get: { row.enabled }, set: { enabled in
+      Toggle(tr("启用"), isOn: Binding(get: { row.enabled && row.restriction == nil }, set: { enabled in
         Task { await update(inPlace: true) {
           try await session.setSiteEnabled(library, key: row.id, enabled: enabled)
           displayOrder.clear()
           NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
         } }
       })).labelsHidden().accessibilityLabel(tr("启用") + " " + row.name)
+        .disabled(row.restriction != nil)
         .accessibilityIdentifier("site-enabled:" + row.id)
-      Button { move(index, -1) } label: { icon("arrow.up") }
-        .accessibilityLabel(Text(tr("上移") + " " + row.name)).disabled(index == 0)
-      Button { move(index, 1) } label: { icon("arrow.down") }
-        .accessibilityLabel(Text(tr("下移") + " " + row.name)).disabled(index + 1 == count)
-        .accessibilityIdentifier("site-down:" + row.id)
+      if compactActions && textSize < .xLarge {
+        Menu {
+          Button(tr("上移")) { move(index, -1) }.disabled(index == 0)
+          Button(tr("下移")) { move(index, 1) }.disabled(index + 1 == count)
+            .accessibilityIdentifier("site-down:" + row.id)
+        } label: { icon("arrow.up.arrow.down") }
+        .accessibilityLabel(Text(tr("排序") + " " + row.name))
+        .disabled(count < 2)
+      } else {
+        Button { move(index, -1) } label: { icon("arrow.up") }
+          .accessibilityLabel(Text(tr("上移") + " " + row.name)).disabled(index == 0)
+        Button { move(index, 1) } label: { icon("arrow.down") }
+          .accessibilityLabel(Text(tr("下移") + " " + row.name)).disabled(index + 1 == count)
+          .accessibilityIdentifier("site-down:" + row.id)
+      }
     }
+    .fixedSize(horizontal: true, vertical: false)
+  }
+
+  private func siteStatus(_ row: ProgressSession.ManagedSite) -> String {
+    let latency = displayOrder.elapsed[row.id].map { "\(Int(($0 * 1000).rounded())) ms" }
+    let disabled = row.restriction.map { tr("已暂停使用") + " · " + $0.message(tr) } ?? (row.enabled ? nil : tr("已停用"))
+    return [latency, tr(row.statusTitle), disabled].compactMap { $0 }.joined(separator: " · ")
   }
 
   @ViewBuilder private func siteRow(_ row: ProgressSession.ManagedSite, index: Int, count: Int) -> some View {
-    let latency = displayOrder.elapsed[row.id].map { "\(Int(($0 * 1000).rounded())) ms" }
-    let disabled = row.enabled ? nil : tr("已停用")
-    let status = [latency, tr(row.statusTitle), disabled].compactMap { $0 }.joined(separator: " · ")
-    let title = HStack(spacing: 10) {
+    let title = HStack(spacing: 8) {
       ParkSiteBadge(name: row.name, size: 28)
       VStack(alignment: .leading, spacing: 2) {
         Text(row.name).font(.body.weight(.medium))
           .lineLimit(textSize.isAccessibilitySize ? nil : 2)
-        Text(status).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        Text(siteStatus(row)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
       }.fixedSize(horizontal: false, vertical: true)
     }
-    let stacked = VStack(alignment: .leading, spacing: 4) {
-      title
-      siteControls(row, index: index, count: count, expanded: true)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-    }
-    let inline = HStack(spacing: 10) {
-      title
-      Spacer(minLength: 0)
-      siteControls(row, index: index, count: count, expanded: false)
-    }
+    let controls = siteControls(row, index: index, count: count)
     if textSize >= .xLarge {
-      stacked
-    } else if #available(iOS 16.0, macOS 13.0, *) {
-      ViewThatFits(in: .horizontal) {
-        inline
-        stacked
+      VStack(alignment: .leading, spacing: 4) {
+        title
+        controls.frame(maxWidth: .infinity, alignment: .trailing)
       }
     } else {
-      inline
+      HStack(spacing: 6) {
+        title.frame(maxWidth: .infinity, alignment: .leading)
+        controls
+      }
     }
   }
 
@@ -1051,6 +1111,17 @@ private extension ProgressSession.ManagedSite {
       List {
         if !selecting {
           if repository.isEmpty {
+            if !blocked.isEmpty {
+              Section(header: Text(tr("{count} 个插件更新与当前版本不兼容").replacingOccurrences(of: "{count}", with: String(blocked.count)))) {
+                ForEach(blocked) { item in
+                  VStack(alignment: .leading) {
+                    Text(item.name + " · " + item.version)
+                    if let reason = item.restriction { Text(reason.message(tr)).font(.caption).foregroundStyle(.secondary) }
+                  }
+                }
+              }
+            }
+            if blocked.contains(where: { $0.restriction?.kind == "minimum" }) || rows.contains(where: { $0.restriction?.kind == "minimum" }) { software }
             if !updates.isEmpty { Section(header: Text(tr("确认前请核对插件来源和版本。"))) { updateList } }
           } else {
             Section(header: Text(tr("选择要安装的站点"))) {
@@ -1094,7 +1165,7 @@ private extension ProgressSession.ManagedSite {
               })) {
                 VStack(alignment: .leading) {
                   Text(row.name)
-                  Text(tr(row.statusTitle) + (row.enabled ? "" : " · " + tr("已停用")))
+                  Text(siteStatus(row))
                     .font(.caption).foregroundStyle(.secondary)
                 }
               }
@@ -1126,7 +1197,7 @@ private extension ProgressSession.ManagedSite {
       await update {}
       if let settings = try? await session.privacySettings() {
         autoCheck = settings.autoSourceUpdates != false
-        if autoCheck && settings.incognito != true { await checkUpdates() }
+        if autoCheck && settings.incognito != true { await checkUpdates(automatic: true) }
       }
     }
     .parkSheet(isPresented: $adding) {
@@ -1193,6 +1264,7 @@ private extension ProgressSession.ManagedSite {
     displayOrder.clear()
     NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
     updates.removeAll()
+    blocked.removeAll()
     notice = nil
   }
 
@@ -1206,12 +1278,15 @@ private extension ProgressSession.ManagedSite {
     } }
   }
 
-  private func checkUpdates() async {
+  private func checkUpdates(automatic: Bool = false) async {
     await update {
+      notice = nil
       let result = try await session.siteUpdates(library)
       try Task.checkCancellation()
-      updates = result.0
-      notice = result.1 ? "部分站点更新失败" : (updates.isEmpty ? "站点已是最新版本" : nil)
+      updates = result.0.filter { $0.restriction == nil }
+      blocked = result.0.filter { $0.restriction != nil }
+      if result.1 { notice = "部分站点更新失败" }
+      else if !automatic && result.0.isEmpty { notice = "未发现插件更新" }
     }
   }
 
@@ -1252,7 +1327,7 @@ private extension ProgressSession.ManagedSite {
     let existing = Set(current.filter(\.thirdParty).map(\.id))
     replacements.formIntersection(existing)
     selection = selection.filter { index in
-      available.contains(index) || replacements.contains(repository[index].key ?? "")
+      repository[index].restriction == nil && (available.contains(index) || replacements.contains(repository[index].key ?? ""))
     }
     unfinished.formIntersection(selection)
   }
@@ -1281,6 +1356,7 @@ private extension ProgressSession.ManagedSite {
   let tr: (String) -> String
   let close: () -> Void
   @State private var rows: [String] = []
+  @State private var hiddenDomains = Set<String>()
   @State private var confirm = false
   @State private var failed = false
   @State private var saving = false
@@ -1288,15 +1364,23 @@ private extension ProgressSession.ManagedSite {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      ParkSubpageHeader(title: tr("分类顺序"), backLabel: tr("返回"), back: { if !saving { close() } }) {
+      ParkSubpageHeader(title: tr("分类显示与顺序"), backLabel: tr("返回"), back: { if !saving { close() } }) {
         Button(tr("恢复默认顺序")) { confirm = true }
           .buttonStyle(ParkGlassPillButtonStyle())
       }
       if failed { Button(tr("重试")) { retry += 1 }.buttonStyle(ParkGlassPillButtonStyle()).padding(.horizontal) }
+      Text(tr("隐藏的分类不会出现在发现和搜索中。站点的启停状态不变。"))
+        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)
       List(Array(rows.enumerated()), id: \.element) { index, id in
         let label = tr(appleCategoryOptions.first { $0.id == id }?.label ?? id)
         HStack {
-          Text(label)
+          Toggle(label, isOn: Binding(
+            get: { !hiddenDomains.contains(id) },
+            set: { visible in
+              var next = hiddenDomains
+              if visible { next.remove(id) } else { next.insert(id) }
+              save(next.sorted(), visibility: true)
+            }))
           Spacer()
           Button { move(index, -1) } label: { Image(systemName: "arrow.up") }
             .accessibilityLabel(Text(tr("上移") + " " + label)).disabled(index == 0)
@@ -1309,6 +1393,7 @@ private extension ProgressSession.ManagedSite {
     .task(id: retry) {
       do {
         let prefs = try await session.privacySettings()
+        hiddenDomains = Set(prefs.hiddenDomains ?? [])
         rows = discoveryDomains(order: prefs.domainOrder ?? [], dimension: "all", media: "all")
         failed = false
       } catch { if !Task.isCancelled { failed = true } }
@@ -1326,15 +1411,18 @@ private extension ProgressSession.ManagedSite {
     save(updated)
   }
 
-  private func save(_ order: [String]) {
+  private func save(_ values: [String], visibility: Bool = false) {
     guard !saving else { return }
     saving = true
     Task {
       defer { saving = false }
       do {
-        let json = String(decoding: try JSONEncoder().encode(order), as: UTF8.self)
-        try await session.setPreference("domainOrder", json: json)
-        rows = order
+        let json = String(decoding: try JSONEncoder().encode(values), as: UTF8.self)
+        try await session.setPreference(visibility ? "hiddenDomains" : "domainOrder", json: json)
+        if visibility {
+          hiddenDomains = Set(values)
+          NotificationCenter.default.post(name: .parkDomainVisibilityChanged, object: nil)
+        } else { rows = values }
         NotificationCenter.default.post(name: .parkSiteOrderChanged, object: nil)
         failed = false
       } catch { failed = true }
@@ -2173,7 +2261,7 @@ struct DirectoryVisit {
         .buttonStyle(ParkCircleGlassButtonStyle())
         .accessibilityLabel(Text(tr("刷新")))
         .accessibilityIdentifier("site-results-refresh")
-        .disabled(loading || awaitingSearch || (keyword.isEmpty && !filterSearch && startingLink == nil && feed == nil))
+        .disabled(!canRefreshResults)
 
         if allowsGrid {
           Button {
@@ -2188,7 +2276,15 @@ struct DirectoryVisit {
         }
       }
 
-      Menu {
+      let canRandom = !searchOnly && site.random && startingTag == nil && startingLink == nil
+      ParkMoreButton(label: tr("更多"), hasAdditional: directoryStage != .choosing || catalog?.hasSettings == true || canRandom) {
+        Button {
+          translationPage.toggle(automatic: automaticTranslation)
+        } label: {
+          Label(tr((translationPage.override ?? automaticTranslation) ? "显示原文（仅当前页面）" : "内容翻译"),
+                systemImage: "character.book.closed")
+        }
+      } additional: {
         if directoryStage != .choosing && referenceDomain == nil && !awaitingSearch && rejectedPreset[scope] == nil {
           Button(tr("跳转指定页")) {
             pageInput = String(page)
@@ -2203,12 +2299,6 @@ struct DirectoryVisit {
             Label(tr(revealBlocked ? "隐藏已屏蔽内容" : "显示已屏蔽内容"),
                   systemImage: revealBlocked ? "eye.slash" : "eye")
           }
-        }
-        Button {
-          translationPage.toggle(automatic: automaticTranslation)
-        } label: {
-          Label(tr((translationPage.override ?? automaticTranslation) ? "显示原文（仅当前页面）" : "内容翻译"),
-                systemImage: "character.book.closed")
         }
         if directoryStage != .choosing {
           Button { scrollToTopToken += 1 } label: {
@@ -2231,7 +2321,7 @@ struct DirectoryVisit {
           }
           .accessibilityIdentifier("short-range")
         }
-        if !searchOnly && site.random && startingTag == nil && startingLink == nil {
+        if canRandom {
           Button {
             randomError = nil
             randomRequest = randomRequest == nil ? UUID() : nil
@@ -2239,11 +2329,7 @@ struct DirectoryVisit {
             Label(tr(randomRequest == nil ? "随机一部" : "取消"), systemImage: "shuffle")
           }
         }
-      } label: {
-        Image(systemName: "ellipsis")
       }
-      .buttonStyle(ParkCircleGlassButtonStyle())
-      .accessibilityLabel(Text(tr("更多")))
     }
     .parkGlassGroup(spacing: 10)
     .padding(.horizontal)
@@ -2572,7 +2658,8 @@ struct DirectoryVisit {
         }
         .parkPageSurface()
         #if os(macOS)
-        .libraryPageCommands(search: showsSearchField ? { inputFocused = true } : nil, back: goBack)
+        .libraryPageCommands(search: showsSearchField ? { inputFocused = true } : nil,
+                             refresh: canRefreshResults && !showAuthors ? refreshResults : nil, back: goBack)
         #endif
       }
     }
@@ -3005,7 +3092,14 @@ struct DirectoryVisit {
     requestFirstPage()
   }
 
+  private var canRefreshResults: Bool {
+    directoryStage != .choosing && !loading && !awaitingSearch && !showDirectorySearch &&
+      !showFilters && !showPageJump && !showLogin && !showShorts && !confirmReveal && albumScope == nil &&
+      (!keyword.isEmpty || filterSearch || startingLink != nil || feed != nil)
+  }
+
   private func refreshResults() {
+    guard canRefreshResults, selected == nil, randomTarget == nil else { return }
     // Keep the last successful page visible until the replacement succeeds.
     replacingResults = true
     requestFirstPage()
@@ -3276,7 +3370,10 @@ private enum DetailDestination: Hashable, Identifiable {
   @State private var previewsExpanded = false
   @AppStorage("previewColumns") private var previewColumns = 0
   @State private var showFullTitle = false
-  @State private var fullTitleNeeded = false
+  @Environment(\.accessibilityReduceMotion) private var reduceTitleMotion
+  @State private var titleClipped = false
+  @State private var subtitleClipped = false
+  @State private var titleExpanded = false
   @State private var previewPager = PreviewPager()
   @State private var previewAttempt = 0
   @State private var lastPreviewAttempt = 0
@@ -3530,18 +3627,21 @@ private enum DetailDestination: Hashable, Identifiable {
     }
   }
 
-  private func detailHeading(_ detail: SiteWork, besideCover: Bool = false) -> some View {
+  private func detailHeading(_ detail: SiteWork) -> some View {
     let subtitle = detail.subtitle.flatMap { $0.isEmpty || $0 == detail.title ? nil : $0 }
+    let clipped = titleClipped || (subtitle != nil && subtitleClipped)
+    let toggle = {
+      withAnimation(reduceTitleMotion ? nil : .easeInOut(duration: 0.2)) { titleExpanded.toggle() }
+    }
     return VStack(alignment: .leading, spacing: ParkGap.s) {
       VStack(alignment: .leading, spacing: ParkGap.s) {
         RemoteText(original: detail.title, dictionary: nil, session: session, library: library, locale: locale,
-                   page: translationPage, fullTitleNeeded: $fullTitleNeeded)
-          .font(besideCover ? .title3.weight(.semibold) : .title2.weight(.semibold))
-          .fixedSize(horizontal: false, vertical: true)
+                   page: translationPage, detailStyle: DetailTitleStyle(primary: true, expanded: titleExpanded, clipped: $titleClipped))
           .accessibilityAddTraits(.isHeader)
         if let subtitle {
-          remote(subtitle).font(.subheadline).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+          RemoteText(original: subtitle, dictionary: nil, session: session, library: library, locale: locale,
+                     page: translationPage, detailStyle: DetailTitleStyle(primary: false, expanded: titleExpanded, clipped: $subtitleClipped))
+            .foregroundStyle(.secondary)
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -3549,25 +3649,30 @@ private enum DetailDestination: Hashable, Identifiable {
       #if os(macOS)
       .help(Text(verbatim: [detail.title, subtitle].compactMap { $0 }.joined(separator: "\n")))
       .textSelection(.enabled)
+      .contextMenu { Button(tr("完整标题")) { showFullTitle = true } }
       #else
       .onLongPressGesture { showFullTitle = true }
+      .onTapGesture { if clipped { toggle() } else { showFullTitle = true } }
       #endif
       .accessibilityAction(named: Text(tr("完整标题"))) { showFullTitle = true }
       .parkSheet(isPresented: $showFullTitle) {
         ParkFullTitleSheet(title: detail.title, subtitle: subtitle, tr: tr)
       }
-      if fullTitleNeeded {
-        Button { showFullTitle = true } label: {
-          Label(tr("完整标题"), systemImage: "text.magnifyingglass")
-            .font(.subheadline).frame(minHeight: 44)
-        }
-      }
       HStack(spacing: 6) {
         ParkSiteBadge(name: site.name ?? site.key, size: 20)
         Text(site.name ?? site.key).font(.caption.weight(.medium)).foregroundStyle(.secondary)
-      }.layoutPriority(1)
+        if clipped {
+          Spacer(minLength: 4)
+          Button(action: toggle) {
+            Text(tr(titleExpanded ? "收起" : "展开")).font(.subheadline).foregroundColor(.accentColor)
+              .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+          }.buttonStyle(.plain).layoutPriority(1)
+        }
+      }
     }
     .frame(maxWidth: .infinity, alignment: .topLeading)
+    .onChange(of: clipped) { if !$0 { titleExpanded = false } }
+    .onChange(of: detail.id) { _ in titleExpanded = false; showFullTitle = false }
   }
 
   // Live rooms have no chapter list or resumable reading position.
@@ -3617,7 +3722,7 @@ private enum DetailDestination: Hashable, Identifiable {
         } else if imageFailed {
           Button(tr("重试")) { imageAttempt += 1 }.buttonStyle(ParkGlassPillButtonStyle())
         }
-        detailHeading(detail, besideCover: cover != nil)
+        detailHeading(detail)
       }
     }
   }
@@ -3876,7 +3981,7 @@ private enum DetailDestination: Hashable, Identifiable {
                   let count = (2...8).contains(previewColumns) ? previewColumns : defaultColumns
                   HStack {
                     Spacer()
-                    Picker(tr("每行预览数"), selection: $previewColumns) {
+                    Picker(tr("详情页每行预览图数"), selection: $previewColumns) {
                       Text(tr("自动")).tag(0)
                       ForEach(2...8, id: \.self) { n in
                         Text(tr("每行 {count} 个").replacingOccurrences(of: "{count}", with: String(n))).tag(n)

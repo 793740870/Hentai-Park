@@ -84,16 +84,18 @@ extension ProgressSession {
     struct Scope: Decodable, Sendable {
       let aggregateExcluded: [String]?
       let domainOrder: [String]?
+      let hiddenDomains: [String]?
       let homeDimension: String?
       let homeMedia: String?
     }
     let settings = try await preferences(Scope.self)
     let domains = discoveryDomains(order: settings.domainOrder ?? [],
                                    dimension: settings.homeDimension ?? "all", media: settings.homeMedia ?? "all")
-    let referenceCategories = category.map { [$0] } ?? domains
+    let hidden = Set(settings.hiddenDomains ?? [])
+    let referenceCategories = (category.map { [$0] } ?? domains).filter { !hidden.contains($0) }
     var referenceDomains = [String: String]()
     let available = try await installedSites(library).filter { site in
-      guard site.searchEnabled else { return false }
+      guard site.searchEnabled, !hidden.contains(site.category ?? "other") else { return false }
       if metadataOnly {
         guard site.search == true || site.metadataSearch,
               let domain = referenceCategories.first(where: { site.offersReference(in: $0) }) else { return false }

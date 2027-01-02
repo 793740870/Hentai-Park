@@ -330,8 +330,8 @@ struct ReaderArtwork: View {
                             Text(tr("横屏时")).tag("landscape")
                             Text(tr("总是")).tag("always")
                         }
-                        Toggle(tr("首页单独显示"), isOn: $draft.coverSingle).disabled(draft.dual == "off")
-                        Toggle(tr("拆分宽页"), isOn: $draft.splitWide)
+                        Toggle(tr("双页模式下单独显示第一页"), isOn: $draft.coverSingle).disabled(draft.dual == "off")
+                        Toggle(tr("将宽图拆成左右两页"), isOn: $draft.splitWide)
                         Toggle(tr("翻页动画"), isOn: $draft.animated)
                     }
                     Toggle(tr("裁剪白边"), isOn: $draft.crop)
@@ -339,13 +339,13 @@ struct ReaderArtwork: View {
                 Section(header: Text(tr("点击翻页"))) {
                     Toggle(tr("点击翻页"), isOn: $draft.tapEnabled)
                         .accessibilityIdentifier("reader-tap-enabled")
-                    Picker(tr("点击区域"), selection: $draft.tapLayout) {
+                    Picker(tr("点击翻页区域"), selection: $draft.tapLayout) {
                         ForEach(Array(["自动（随阅读模式）", "左右分区", "L 形", "Kindle 式", "边缘", "已关闭"].enumerated()), id: \.offset) { index, key in
                             Text(tr(key)).tag(index)
                         }
                     }.accessibilityIdentifier("reader-tap-layout").disabled(!draft.tapEnabled)
-                    Toggle(tr("左右反转点击区域"), isOn: $draft.invertH).disabled(!draft.tapEnabled)
-                    Toggle(tr("上下反转点击区域"), isOn: $draft.invertV).disabled(!draft.tapEnabled)
+                    Toggle(tr("左右对调翻页区域"), isOn: $draft.invertH).disabled(!draft.tapEnabled)
+                    Toggle(tr("上下对调翻页区域"), isOn: $draft.invertV).disabled(!draft.tapEnabled)
                 }
                 Section(header: Text(tr("外观"))) {
                 #if os(iOS)
@@ -365,11 +365,11 @@ struct ReaderArtwork: View {
                 VStack(alignment: .leading) {
                     let amount = draft.dim
                     HStack {
-                        Text(tr("调暗"))
+                        Text(tr("画面调暗程度"))
                         Spacer()
                         Text(amount, format: .percent.precision(.fractionLength(0))).monospacedDigit()
                     }
-                    Slider(value: $draft.dim, in: 0...0.8, step: 0.05) { Text(tr("调暗")) }
+                    Slider(value: $draft.dim, in: 0...0.8, step: 0.05) { Text(tr("画面调暗程度")) }
                         .labelsHidden()
                         .accessibilityValue(Text(amount, format: .percent.precision(.fractionLength(0))))
                         .accessibilityIdentifier("reader-dim")
@@ -377,11 +377,11 @@ struct ReaderArtwork: View {
                 VStack(alignment: .leading) {
                     let amount = draft.warmth * 2
                     HStack {
-                        Text(tr("护眼（暖色）"))
+                        Text(tr("暖色滤镜强度"))
                         Spacer()
                         Text(amount, format: .percent.precision(.fractionLength(0))).monospacedDigit()
                     }
-                    Slider(value: $draft.warmth, in: 0...0.5, step: 0.05) { Text(tr("护眼（暖色）")) }
+                    Slider(value: $draft.warmth, in: 0...0.5, step: 0.05) { Text(tr("暖色滤镜强度")) }
                         .labelsHidden()
                         .accessibilityValue(Text(amount, format: .percent.precision(.fractionLength(0))))
                         .accessibilityIdentifier("reader-warmth")

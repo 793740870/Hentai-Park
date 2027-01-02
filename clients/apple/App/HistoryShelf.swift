@@ -744,6 +744,20 @@ enum HistoryVisible {
     }
 }
 
+@MainActor struct ShelfPicker: View {
+    @Binding var history: Bool
+    let tr: (String) -> String
+
+    var body: some View {
+        Picker(tr("收藏") + " / " + tr("历史"), selection: $history) {
+            Text(tr("收藏")).tag(false)
+            Text(tr("历史")).tag(true)
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: 320)
+    }
+}
+
 @MainActor struct HistoryShelf: View {
     enum Scope: Hashable, Identifiable {
         case all, domain(String)
@@ -754,6 +768,7 @@ enum HistoryVisible {
     let incognito: Bool
     let tr: (String) -> String
     let close: (() -> Void)?
+    let shelfSelection: Binding<Bool>?
     let resume: (LibraryWork, String) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.sizeCategory) private var textSize
@@ -780,7 +795,8 @@ enum HistoryVisible {
     @State private var revision = 0
 
     init(session: ProgressSession, model: LibraryModel, locale: String, incognito: Bool, tr: @escaping (String) -> String,
-         scope: Scope = .all, close: (() -> Void)? = nil, resume: @escaping (LibraryWork, String) -> Void) {
+         scope: Scope = .all, close: (() -> Void)? = nil, shelfSelection: Binding<Bool>? = nil,
+         resume: @escaping (LibraryWork, String) -> Void) {
         self.session = session
         self.model = model
         self.locale = locale
@@ -788,6 +804,7 @@ enum HistoryVisible {
         self.tr = tr
         self._scope = State(initialValue: scope)
         self.close = close
+        self.shelfSelection = shelfSelection
         self.resume = resume
     }
 
@@ -837,6 +854,43 @@ enum HistoryVisible {
         confirming = true
     }
 
+    @ViewBuilder private var historyActions: some View {
+        if selecting {
+            let ids = Set(visible.map(\.libraryID))
+            let complete = HistoryVisible.all(ids, selected: selected)
+            Button(tr(complete ? "取消全选" : "全选")) {
+                selected = HistoryVisible.toggleAll(ids, selected: selected)
+            }.buttonStyle(.borderless).disabled(ids.isEmpty)
+            let count = selected.intersection(ids).count
+            Button(tr("删除") + " · " + String(count), role: .destructive) {
+                propose(visible.filter { selected.contains($0.libraryID) }, scope: .selection)
+            }
+            .buttonStyle(ParkGlassPillButtonStyle())
+            .disabled(count == 0)
+        } else {
+            Menu {
+                Button(tr("批量选择")) { selecting = true }.disabled(visible.isEmpty)
+                Button(tr(grid ? "切换为列表" : "切换为网格")) {
+                    busy = true
+                    Task {
+                        defer { busy = false }
+                        do { try await session.setHistoryGrid(!grid); grid.toggle() }
+                        catch { failed = true }
+                    }
+                }
+                if HistoryVisible.canClear(query: query), !visible.isEmpty {
+                    Button(tr("清空历史") + " · " + String(visible.count), role: .destructive) {
+                        propose(visible, scope: .all)
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .accessibilityLabel(Text(tr("更多")))
+            .buttonStyle(ParkCircleGlassButtonStyle())
+        }
+    }
+
     var body: some View {
         Group {
             if let work = target {
@@ -844,47 +898,20 @@ enum HistoryVisible {
                                   locale: locale, incognito: incognito, tr: tr, siblings: visible, back: { target = nil })
             } else {
                 VStack(alignment: .leading, spacing: 12) {
-                    ParkSubpageHeader(title: tr("浏览历史"), backLabel: tr("返回"), back: {
-                        if selecting { clearSelection() }
-                        else if let close { close() }
-                        else { dismiss() }
-                    }) {
-                        if selecting {
-                            let ids = Set(visible.map(\.libraryID))
-                            let complete = HistoryVisible.all(ids, selected: selected)
-                            Button(tr(complete ? "取消全选" : "全选")) {
-                                selected = HistoryVisible.toggleAll(ids, selected: selected)
-                            }.buttonStyle(.borderless).disabled(ids.isEmpty)
-                            let count = selected.intersection(ids).count
-                            Button(tr("删除") + " · " + String(count), role: .destructive) {
-                                propose(visible.filter { selected.contains($0.libraryID) }, scope: .selection)
-                            }
-                            .buttonStyle(ParkGlassPillButtonStyle())
-                            .disabled(count == 0)
-                        } else {
-                            Menu {
-                                Button(tr("批量选择")) { selecting = true }.disabled(visible.isEmpty)
-                                Button(tr(grid ? "切换为列表" : "切换为网格")) {
-                                    busy = true
-                                    Task {
-                                        defer { busy = false }
-                                        do { try await session.setHistoryGrid(!grid); grid.toggle() }
-                                        catch { failed = true }
-                                    }
-                                }
-                                if HistoryVisible.canClear(query: query), !visible.isEmpty {
-                                    Button(tr("清空历史") + " · " + String(visible.count), role: .destructive) {
-                                        propose(visible, scope: .all)
-                                    }
-                                }
-                            } label: {
-                                Image(systemName: "ellipsis")
-                            }
-                            .accessibilityLabel(Text(tr("更多")))
-                            .buttonStyle(ParkCircleGlassButtonStyle())
+                    if let shelfSelection, !selecting {
+                        HStack(spacing: 12) {
+                            ShelfPicker(history: shelfSelection, tr: tr)
+                            Spacer()
+                            historyActions
                         }
+                    } else {
+                        ParkSubpageHeader(title: tr("浏览历史"), backLabel: tr("返回"), back: {
+                            if selecting { clearSelection() }
+                            else if let close { close() }
+                            else { dismiss() }
+                        }) { historyActions }
+                        .padding(.horizontal, -16)
                     }
-                    .padding(.horizontal, -16)
                     ParkSearchCapsule(text: $query, placeholder: tr("搜索历史"), clearLabel: tr("清空")) {}
                     HStack(spacing: 10) {
                         Picker(tr("内容范围"), selection: $scope) {

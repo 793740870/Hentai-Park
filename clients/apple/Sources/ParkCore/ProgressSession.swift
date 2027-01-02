@@ -120,12 +120,15 @@ public struct LibraryPrivacy: Decodable, Sendable {
     public let homeCategories: [String]?
     public let homeDimension: String?
     public let homePreferLatest: Bool?
+    public let showContinueShelf: Bool?
+    public let showHistoryTab: Bool?
     public let homeMedia: String?
     public let homeExpandedDomains, homeHiddenSources: [String]?
     public let dataSavingMode: String?
     public let onlineSearchSuggestions: Bool?
     public var savingMode: DataSavingMode { DataSavingMode(rawValue: dataSavingMode ?? "") ?? .off }
     public let domainOrder: [String]?
+    public let hiddenDomains: [String]?
     public let autoSourceUpdates: Bool?
     public let closeAction: String?
     public let closeToTray: Bool?
@@ -606,14 +609,14 @@ public actor ProgressSession {
     }
 
     public func setPrivacyPreference(_ name: String, enabled: Bool) async throws {
-        guard ["blurCovers", "secureScreen", "appLock", "subscriptionNotifications", "subscriptionNotificationPreview", "autoSourceUpdates"].contains(name) else {
+        guard ["showContinueShelf", "showHistoryTab", "blurCovers", "secureScreen", "appLock", "subscriptionNotifications", "subscriptionNotificationPreview", "autoSourceUpdates"].contains(name) else {
             throw CocoaError(.coderInvalidValue)
         }
         try await run { store, _ in try store.savePreference(name: name, json: enabled ? "true" : "false") }
     }
 
     public func setPreference(_ name: String, json: String) async throws {
-        guard ["language", "themeMode", "seedColor", "autoTranslateSearch", "autoTranslateContent", "homeCategories", "homePreferLatest", "domainOrder", "appLockAfter", "subscriptionUpdateHours", "onboarded", "dataSavingMode", "onlineSearchSuggestions", "closeAction"].contains(name) else {
+        guard ["language", "themeMode", "seedColor", "autoTranslateSearch", "autoTranslateContent", "homeCategories", "homePreferLatest", "domainOrder", "hiddenDomains", "appLockAfter", "subscriptionUpdateHours", "onboarded", "dataSavingMode", "onlineSearchSuggestions", "closeAction"].contains(name) else {
             throw CocoaError(.coderInvalidValue)
         }
         try await run { store, _ in try store.savePreference(name: name, json: json) }

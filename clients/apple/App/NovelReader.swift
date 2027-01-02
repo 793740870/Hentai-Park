@@ -31,6 +31,17 @@ private struct ChapterMatch: Identifiable {
   }
 }
 
+/// 只收窄正文，纸张和翻页手势仍覆盖整个阅读区。外层已扣除用户设置的页边距。
+struct NovelTextColumn {
+  let width: CGFloat
+  let inset: CGFloat
+
+  init(_ availableWidth: CGFloat) {
+    width = min(availableWidth, 720)
+    inset = (availableWidth - width) / 2
+  }
+}
+
 /// 断行和绘制使用相同的字体、宽度及 Core Text 行；字号或窗口改变时从原文锚点重新排版。
 private struct NovelPage {
   let lines: [CTLine]
@@ -54,7 +65,7 @@ private struct NovelPage {
       ? CTFontCreateCopyWithSymbolicTraits(base, fontSize, nil, .traitBold, .traitBold) ?? base : base
     ascent = CTFontGetAscent(font)
     lineHeight = max(fontSize * CGFloat(min(2.8,max(1.2,style?.novelLineHeight ?? 1.5))), ascent + CTFontGetDescent(font) + CTFontGetLeading(font))
-    let width = max(1, box.width)
+    let width = max(1, NovelTextColumn(box.width).width)
     let height=max(lineHeight,box.height)
     let gap=CGFloat(min(36,max(0,style?.novelParagraphGap ?? 12)))
     var start = backwards ? max(0, cursor - 16000) : cursor
@@ -476,24 +487,16 @@ enum ReaderChapters {
           if viewport.width >= 740 {
             if #available(iOS 16, macOS 13, *) {
               ViewThatFits(in: .horizontal) {
-                readingShortcuts(includeProgress: true).fixedSize(horizontal: true, vertical: false)
-                readingShortcuts(includeProgress: false).fixedSize(horizontal: true, vertical: false)
-                Color.clear.frame(width: 0, height: 0)
+                readingCommands(document, .all).fixedSize(horizontal: true, vertical: false)
+                readingCommands(document, .basic).fixedSize(horizontal: true, vertical: false)
+                readingCommands(document, .none)
               }
             } else {
-              readingShortcuts(includeProgress: false)
+              readingCommands(document, .basic)
             }
+          } else {
+            readingCommands(document, .none)
           }
-          Menu {
-            navigationMenu
-            displayMenu(document)
-            NovelStyleFields(style: style, tr: tr, updateStyle: updateStyle)
-            notesMenu(document)
-            speechMenu
-          } label: {
-            Label(tr("阅读设置"), systemImage: "slider.horizontal.3")
-          }
-          .disabled(busy)
         }
       }
       #if os(iOS)
@@ -533,25 +536,40 @@ enum ReaderChapters {
       seeking = true
     }
   }
-  private func readingShortcuts(includeProgress: Bool) -> some View {
+  private enum Shortcuts { case none, basic, all }
+
+  private func readingCommands(_ document: NovelDocument, _ shortcuts: Shortcuts) -> some View {
     HStack(spacing: ParkGap.s) {
-      if changeChapter != nil { directoryAction }
-      searchAction
-      if includeProgress { progressAction }
+      if shortcuts != .none {
+        Group {
+          if changeChapter != nil { directoryAction }
+          searchAction
+          if shortcuts == .all { progressAction }
+        }
+        .buttonStyle(ParkGlassPillButtonStyle())
+      }
+      Menu {
+        navigationMenu(shortcuts)
+        displayMenu(document)
+        NovelStyleFields(style: style, tr: tr, updateStyle: updateStyle)
+        notesMenu(document)
+        speechMenu
+      } label: {
+        Label(tr("阅读设置"), systemImage: "slider.horizontal.3")
+      }
     }
-    .buttonStyle(ParkGlassPillButtonStyle())
     .disabled(busy)
   }
-  @ViewBuilder private var navigationMenu: some View {
+  @ViewBuilder private func navigationMenu(_ shortcuts: Shortcuts) -> some View {
     if changeChapter != nil {
-      directoryAction
+      if shortcuts == .none { directoryAction }
       if let current = chapterIndex {
         Button(tr("上一章")) { goToChapter(work.chapters[current - 1].id) }.disabled(current == 0)
         Button(tr("下一章")) { goToChapter(work.chapters[current + 1].id) }.disabled(current + 1 >= work.chapters.count)
       }
     }
-    searchAction
-    progressAction
+    if shortcuts == .none { searchAction }
+    if shortcuts != .all { progressAction }
     Menu(tr("阅读模式")){
       Button(tr("上下滚动")){updateStyle(.readingMode("scroll"))}
       Button(tr("左右翻页")){updateStyle(.readingMode("paged"))}
@@ -590,7 +608,7 @@ enum ReaderChapters {
         speech.stop();autoScroll.toggle()
       }
       Menu(tr("自动滚动速度")){
-        ForEach([10,20,30,40,50,60,70,80,90,100],id:\.self){n in Button(String(n)){updateStyle(.autoSpeed(Double(n)))}}
+        ForEach([10,20,30,40,50,60,70,80,90,100],id:\.self){n in Button("\(n) pt/s"){updateStyle(.autoSpeed(Double(n)))}}
       }
     }
     if speech.speaking { Button(tr("停止朗读")) { speech.stop() } }
@@ -641,7 +659,8 @@ enum ReaderChapters {
   }
   private func drawPage(_ page:NovelPage, cg:CGContext, bounds:CGSize) {
     cg.setFillColor(readingPalette.0);cg.fill(CGRect(origin:.zero,size:bounds))
-    cg.translateBy(x: 0, y: bounds.height)
+    let column = NovelTextColumn(bounds.width)
+    cg.translateBy(x: column.inset, y: bounds.height)
     cg.scaleBy(x: 1, y: -1)
     cg.textMatrix = .identity
     cg.setFillColor(readingPalette.1)
@@ -652,7 +671,7 @@ enum ReaderChapters {
       }
       let rtl = first.map { CTRunGetStatus($0).contains(.rightToLeft) } ?? false
       let indent=page.indents[i]
-      let offset = CTLineGetPenOffsetForFlush(line, rtl ? 1 : 0, Double(max(1,bounds.width-indent)))
+      let offset = CTLineGetPenOffsetForFlush(line, rtl ? 1 : 0, Double(max(1,column.width-indent)))
       cg.textPosition = CGPoint(
         x: CGFloat(offset)+(rtl ? 0:indent),
         y: bounds.height-page.ascent-page.ys[i])
@@ -1236,11 +1255,11 @@ private struct NoteTextSelection: NSViewRepresentable {
   let updateStyle: (NovelStyleChange) -> Void
 
   var body: some View {
-    Toggle(tr("显示阅读状态"),isOn:Binding(get:{style?.novelShowStatus ?? true},set:{updateStyle(.showStatus($0))}))
+    Toggle(tr("显示阅读状态栏"),isOn:Binding(get:{style?.novelShowStatus ?? true},set:{updateStyle(.showStatus($0))}))
     Toggle(tr("点击翻页"),isOn:Binding(get:{style?.novelTapToPage ?? true},set:{updateStyle(.tapToPage($0))}))
     Toggle(tr("翻页动画"),isOn:Binding(get:{style?.novelAnimate ?? true},set:{updateStyle(.animate($0))}))
     Toggle(tr("保持屏幕常亮"),isOn:Binding(get:{style?.novelKeepScreenOn ?? true},set:{updateStyle(.keepOn($0))}))
-    Menu(tr("亮度遮罩")) {
+    Menu(tr("画面调暗程度")) {
       ForEach([0,10,20,30,40,50,60,70],id:\.self) { n in Button("\(n)%") { updateStyle(.dim(Double(n)/100)) } }
     }
     typeMenu

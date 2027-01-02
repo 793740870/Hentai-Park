@@ -80,6 +80,7 @@ private func chartCategoryLabel(_ id: String, tr: (String) -> String) -> String 
       }
     }
     .background(ParkPalette.surface(scheme).ignoresSafeArea())
+    .onReceive(NotificationCenter.default.publisher(for: .parkDomainVisibilityChanged)) { _ in attempt += 1 }
     .task(id: attempt) {
       do {
         guard let library = InstalledSources.library else { throw SiteReadError.malformed }

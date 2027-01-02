@@ -205,6 +205,10 @@ struct NovelScrollAnchorGate {
   var afterLayout: ((UITextView) -> Void)?
 
   override func layoutSubviews() {
+    let inset = NovelTextColumn(bounds.width).inset
+    if textContainerInset.left != inset {
+      textContainerInset = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+    }
     super.layoutSubviews()
     afterLayout?(self)
   }
@@ -415,7 +419,13 @@ extension NovelScrollingText:NSViewRepresentable {
       let wasSeeking = seeking
       seeking = true
       defer { seeking = wasSeeking }
-      if resized, let container = v.textContainer { lm.ensureLayout(for: container) }
+      if resized, let container = v.textContainer {
+        let inset = NovelTextColumn(size.width).inset
+        if v.textContainerInset.width != inset {
+          v.textContainerInset = NSSize(width: inset, height: 0)
+        }
+        lm.ensureLayout(for: container)
+      }
       viewport = size
       guard gate.shouldSeek(next.anchor, reflow: resized) else { return }
       delivery?.cancel()

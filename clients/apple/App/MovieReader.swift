@@ -138,6 +138,7 @@ private final class MoviePlayback: ObservableObject, PlaybackOwner {
   private var incognito = false
   private var playlistPermission: AuthorPlaylistPermission?
   @Published private(set) var temporarySpeed = false
+  @Published var skipHint: ParkAdjustment?
   private var priorRate: Float = 1
   private var stamp: Int64 = 0
   private var lastPosition: Int64?
@@ -334,6 +335,9 @@ private final class MoviePlayback: ObservableObject, PlaybackOwner {
     guard current.isFinite else { return }
     let destination = min(duration, max(0, current + seconds))
     player.seek(to: CMTime(seconds: destination, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+    if let target = Int64(exactly: destination.rounded(.down)), let total = Int64(exactly: duration.rounded(.down)) {
+      skipHint = ParkAdjustment(text: ParkAspect.formatSeconds(target) + " / " + ParkAspect.formatSeconds(total))
+    }
   }
 
   func holdSpeed(_ pressed: Bool) {
@@ -343,6 +347,7 @@ private final class MoviePlayback: ObservableObject, PlaybackOwner {
       let speed = UserDefaults.standard.integer(forKey: "videoLongPressSpeed")
       heldRate = Float((2...4).contains(speed) ? speed : 2)
       player.rate = heldRate
+      skipHint = nil
       temporarySpeed = true
     } else if temporarySpeed {
       temporarySpeed = false
@@ -352,6 +357,7 @@ private final class MoviePlayback: ObservableObject, PlaybackOwner {
 
   func interrupt() {
     VoiceRemoteControls.shared.end(self)
+    skipHint = nil
     holdSpeed(false)
     webPaused = true
     player?.pause()
@@ -580,24 +586,12 @@ private struct MovieGestureSettings: View {
     return Double([5,10,15,30].contains(value) ? value : 5)
   }
   var body: some View {
-    Picker(tr("双击快进/快退秒数"),selection:$seconds) {
-      ForEach([5,10,15,30],id:\.self) { value in Text("\(value)").tag(value) }
+    Picker(tr("双击快进或快退的时长"),selection:$seconds) {
+      ForEach([5,10,15,30],id:\.self) { value in Text(tr("{seconds}秒").replacingOccurrences(of: "{seconds}", with: String(value))).tag(value) }
     }
-    Picker(tr("长按倍速"),selection:$rate) {
+    Picker(tr("长按时的播放速度"),selection:$rate) {
       ForEach([2,3,4],id:\.self) { value in Text("\(value)×").tag(value) }
     }
-  }
-}
-
-private struct MovieSpeedBadge: View {
-  let rate: Float
-  var body: some View {
-    Text("\(Int(rate))×")
-      .font(.subheadline.weight(.semibold).monospacedDigit())
-      .padding(.horizontal, 12).padding(.vertical, 6)
-      .parkFloatingGlass(in: Capsule())
-      .padding()
-      .allowsHitTesting(false)
   }
 }
 
@@ -678,7 +672,7 @@ private struct MovieSpeedBadge: View {
           #endif
         }
           .overlay(alignment: .top) {
-            if playback.temporarySpeed { MovieSpeedBadge(rate: playback.heldRate) }
+            ParkAdjustmentBadge(adjustment: $playback.skipHint, held: playback.temporarySpeed ? "\(Int(playback.heldRate))×" : nil)
           }
           .overlay { if playback.player == nil { ProgressView().allowsHitTesting(false) } }
           .accessibilityIdentifier("short-native-player")
@@ -1164,10 +1158,12 @@ struct VerticalMovieItem {
           Text(tr("沉浸模式")).tag("immersive")
         }
         Stepper(value: Binding(get: { preload }, set: { set(true, $0) }), in: 0...20) {
-          Text(tr("预加载视频数") + " · " + String(preload))
+          Text(tr("提前加载的视频数") + " · " + String(preload))
+            .fixedSize(horizontal: false, vertical: true)
         }
         Stepper(value: Binding(get: { retained }, set: { set(false, $0) }), in: 0...5) {
-          Text(tr("保留已看视频数") + " · " + String(retained))
+          Text(tr("保留供回看的视频数") + " · " + String(retained))
+            .fixedSize(horizontal: false, vertical: true)
         }
         Text(tr("提前加载后续视频，保留最近看过的视频及缓冲。仅在当前页面有效；设为 0 可关闭，数量越多占用的内存和流量越多。"))
           .font(.caption)
@@ -1658,10 +1654,10 @@ struct MovieReader: View {
           .accessibilityLabel(tr("更多"))
           .buttonStyle(ParkCircleGlassButtonStyle())
         }
-        if playlistPermission != nil {
+        if playlistPermission != nil, let choosePlaylistItem, playlistItems.contains(where: { $0.id != key.workId }) {
           Menu {
             ForEach(playlistItems) { item in
-              Button { leaveForPlaylistItem { choosePlaylistItem?(item.id) } } label: {
+              Button { leaveForPlaylistItem { choosePlaylistItem(item.id) } } label: {
                 if item.id == key.workId { Label(item.title, systemImage: "checkmark") }
                 else { Text(item.title) }
               }.disabled(item.id == key.workId)
@@ -1944,7 +1940,7 @@ struct MovieReader: View {
         await chat.listen(library, session: session, key: key)
       }
       .overlay(alignment: .topTrailing) {
-        if playback.temporarySpeed { MovieSpeedBadge(rate: playback.heldRate) }
+        ParkAdjustmentBadge(adjustment: $playback.skipHint, held: playback.temporarySpeed ? "\(Int(playback.heldRate))×" : nil)
       }
       .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { event in
         guard !obscured, phase == .active || allowsBackground, voiceTimeline?.autoplay != false,
@@ -1986,7 +1982,7 @@ struct MovieReader: View {
         }
     }
     if voiceAudio {
-      Toggle(tr("后台播放"),isOn:Binding(get:{voiceBackground},set:setVoiceBackground))
+      Toggle(tr("在后台继续播放音声"),isOn:Binding(get:{voiceBackground},set:setVoiceBackground))
         .disabled(incognito || obscured || savingVoiceBackground || playback.session == nil)
       if voiceBackgroundError { Text(tr("后台播放不可用")) }
     }
@@ -2253,6 +2249,7 @@ struct MovieReader: View {
     var playback: MoviePlayback
     init(playback: MoviePlayback) { self.playback = playback }
     private var fullScreen = false
+    private var presentationChange: UUID?
     private var detached = false
     private var pictureInPicture = false
 
@@ -2286,22 +2283,47 @@ struct MovieReader: View {
 
     func playerViewController(_ controller: AVPlayerViewController,
         willBeginFullScreenPresentationWithAnimationCoordinator transition: UIViewControllerTransitionCoordinator) {
-      fullScreen = true
-      reconcile(controller)
-      transition.animate(alongsideTransition: nil) { [weak self, weak controller] context in
-        guard let self, let controller, context.isCancelled else { return }
-        self.fullScreen = false
-        self.reconcile(controller)
-      }
+      changePresentation(controller, transition, entering: true)
     }
 
     func playerViewController(_ controller: AVPlayerViewController,
         willEndFullScreenPresentationWithAnimationCoordinator transition: UIViewControllerTransitionCoordinator) {
-      transition.animate(alongsideTransition: nil) { [weak self, weak controller] context in
-        guard let self, let controller, !context.isCancelled else { return }
-        self.fullScreen = false
-        self.reconcile(controller)
+      changePresentation(controller, transition, entering: false)
+    }
+
+    private func changePresentation(_ controller: AVPlayerViewController,
+        _ transition: UIViewControllerTransitionCoordinator, entering: Bool) {
+      let changeID = UUID()
+      presentationChange = changeID
+      // Finish only our own gestures before AVKit takes over the view geometry.
+      let swiping = swipe.state == .began || swipe.state == .changed
+      let inputs: [UIGestureRecognizer] = [swipe, hold, edgeTap]
+      for gesture in inputs where gesture.isEnabled {
+        gesture.isEnabled = false
+        gesture.isEnabled = true
       }
+      if swiping {
+        swipe.view?.transform = .identity
+        if paging { previewOffset?(0) }
+      }
+      swipe.view?.layer.removeAnimation(forKey: "verticalPage")
+      swipe.view?.layer.removeAnimation(forKey: "verticalRebound")
+      fullScreen = true
+      reconcile(controller)
+      if !transition.animate(alongsideTransition: nil, completion: { [weak self, weak controller] context in
+        guard let self, let controller else { return }
+        self.finishPresentation(controller, changeID, entering: entering, cancelled: context.isCancelled)
+      }) {
+        finishPresentation(controller, changeID, entering: entering, cancelled: transition.isCancelled)
+      }
+    }
+
+    private func finishPresentation(_ controller: AVPlayerViewController, _ changeID: UUID,
+                                    entering: Bool, cancelled: Bool) {
+      guard presentationChange == changeID else { return }
+      presentationChange = nil
+      fullScreen = cancelled ? !entering : entering
+      reconcile(controller)
     }
 
     func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) {
@@ -2336,17 +2358,19 @@ struct MovieReader: View {
     }()
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+      guard presentationChange == nil else { return false }
       guard gesture === swipe else { return true }
       let velocity = swipe.velocity(in: swipe.view)
       return move != nil && !pictureInPicture && !playback.temporarySpeed && abs(velocity.y) > abs(velocity.x) * (paging ? 1.05 : 1.5)
     }
 
     @objc private func page(_ pan: UIPanGestureRecognizer) {
-      guard let view = pan.view else { return }
+      guard presentationChange == nil, let view = pan.view else { return }
       let dy = pan.translation(in: view).y
       let threshold = min(112, max(48, view.bounds.height * 0.15))
       switch pan.state {
       case .began, .changed:
+        if pan.state == .began { view.layer.removeAnimation(forKey: "verticalRebound") }
         if !UIAccessibility.isReduceMotionEnabled {
           let height = view.bounds.height
           let offset = paging ? min(height, max(-height, dy)) : min(100, max(-100, dy * 0.4))
@@ -2371,11 +2395,18 @@ struct MovieReader: View {
             move?(dy < 0 ? 1 : -1)
             return
           }
-          withAnimation(.easeOut(duration: 0.14)) { previewOffset?(0) }
+          withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.14)) { previewOffset?(0) }
         }
-        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.14,
-                       delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
-                       animations: { view.transform = .identity })
+        let offset = view.transform.ty
+        view.transform = .identity
+        if offset != 0 && !UIAccessibility.isReduceMotionEnabled {
+          let rebound = CABasicAnimation(keyPath: "transform.translation.y")
+          rebound.fromValue = offset
+          rebound.toValue = 0
+          rebound.duration = 0.14
+          rebound.timingFunction = CAMediaTimingFunction(name: .easeOut)
+          view.layer.add(rebound, forKey: "verticalRebound")
+        }
         if commit { move?(dy < 0 ? 1 : -1) }
       default: break
       }
@@ -2569,6 +2600,9 @@ struct MovieReader: View {
   static func dismantleNSView(_ view: Monitor, coordinator: ()) { view.stop() }
 
   final class Monitor: NSView {
+    private static let windowNotifications = [
+      NSWindow.didResignKeyNotification, NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification,
+    ]
     var change: ((Bool) -> Void)?
     var skip: ((Double) -> Void)?
     var enabled = false
@@ -2588,7 +2622,9 @@ struct MovieReader: View {
       super.viewDidMoveToWindow()
       stop()
       guard let window else { return }
-      NotificationCenter.default.addObserver(self, selector: #selector(resigned(_:)), name: NSWindow.didResignKeyNotification, object: window)
+      for name in Self.windowNotifications {
+        NotificationCenter.default.addObserver(self, selector: #selector(windowChanging(_:)), name: name, object: window)
+      }
       events = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .scrollWheel, .keyDown]) { [weak self] event in
         if event.type == .scrollWheel || event.type == .keyDown {
           return self?.navigate(event) == true ? nil : event
@@ -2625,7 +2661,7 @@ struct MovieReader: View {
     private func handle(_ event: NSEvent) {
       if event.type == .leftMouseUp {
         defer { endHold() }
-        guard let origin = dragOrigin, !held, enabled, window?.isKeyWindow == true else { return }
+        guard let origin = dragOrigin, !held, enabled, let window, event.window === window, window.isKeyWindow else { return }
         let dy = event.locationInWindow.y - origin.y
         let dx = event.locationInWindow.x - origin.x
         if abs(dy) >= min(112, max(48, bounds.height * 0.15)), abs(dy) > abs(dx) * 1.5 { move?(dy > 0 ? 1 : -1) }
@@ -2667,7 +2703,14 @@ struct MovieReader: View {
       change?(true)
     }
 
-    @objc private func resigned(_ note: Notification) { endHold() }
+    @objc private func windowChanging(_ note: Notification) { resetInput() }
+
+    private func resetInput() {
+      endHold()
+      wheelDelta = 0
+      lastWheel = 0
+      stepped = false
+    }
 
     func endHold() {
       timer?.invalidate()
@@ -2678,8 +2721,10 @@ struct MovieReader: View {
     }
 
     func stop() {
-      endHold()
-      NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+      resetInput()
+      for name in Self.windowNotifications {
+        NotificationCenter.default.removeObserver(self, name: name, object: nil)
+      }
       if let events { NSEvent.removeMonitor(events); self.events = nil }
     }
   }

@@ -157,7 +157,7 @@ enum ReverseSearchScope {
 }
 
 private enum PictureFailure: Error { case invalid }
-private struct SearchInputPicture {
+fileprivate struct SearchInputPicture {
   let id = UUID()
   let image: CGImage
   let png: Data
@@ -398,6 +398,19 @@ private struct ReverseCropView:View {
   }
 }
 
+// The window owns the draft. File dialogs and upload authorizations stay on the presenting page.
+@MainActor final class ReverseImageDraft: ObservableObject {
+  @Published fileprivate var engines: [InstalledSite] = []
+  @Published fileprivate var selected = Set<String>()
+  @Published fileprivate var input: SearchInputPicture?
+  @Published fileprivate var batches = [String: AppleReverseBatch]()
+  @Published fileprivate var rows = [String: [AppleReverseResult]]()
+  @Published fileprivate var failures = [String: String]()
+  @Published fileprivate var active: String?
+  @Published fileprivate var note: String?
+  fileprivate let positions = ReverseSearchPositions()
+}
+
 @MainActor struct ReverseImagePage:View {
   let session:ProgressSession
   let library:SourceLibrary
@@ -405,25 +418,31 @@ private struct ReverseCropView:View {
   let incognito:Bool
   let tr:(String)->String
   let back:()->Void
+  let manageSites: () -> Void
+  @ObservedObject var draft: ReverseImageDraft
   @Environment(\.openURL) private var openURL
   @StateObject private var translationPage = TranslationPage()
-  @State private var engines:[InstalledSite]=[]
-  @State private var selected=Set<String>()
-  @State private var input:SearchInputPicture?
-  @State private var batches=[String:AppleReverseBatch]()
-  @State private var rows=[String:[AppleReverseResult]]()
-  @State private var failures=[String:String]()
-  @State private var active:String?
   @State private var query:Task<Void,Never>?
   @State private var generation=UUID()
-  @State private var note:String?
   @State private var choosing=false
   @State private var cropping=false
   @State private var showHistory=false
   @State private var upload: ReverseUploadConfirmation?
   @State private var pendingDrop: UUID?
   @State private var history:[AppleReverseHistoryEntry]=[]
-  @State private var erase:[String]=[]
+  @State private var erase: HistoryRemoval?
+  @State private var loadingHistory = false
+  @State private var loadingEngines = true
+  private enum HistoryRemoval {
+    case single(AppleReverseHistoryEntry)
+    case all([String])
+    var ids: [String] {
+      switch self {
+      case .single(let entry): return [entry.id]
+      case .all(let ids): return ids
+      }
+    }
+  }
   @State private var historyProblem=false
   @State private var initializationFailed=false
   @State private var keyword:String?
@@ -435,34 +454,49 @@ private struct ReverseCropView:View {
   struct DisplayedPicture:Identifiable {let id=UUID();let url:String;let title:String}
   private var querying:Bool {query != nil}
 
+  private var controlHeight: CGFloat {
+    #if os(iOS)
+    return 44
+    #else
+    return 32
+    #endif
+  }
+
   private func selectionHeader(_ title: String, sites: [InstalledSite]) -> some View {
     let keys = Set(sites.map(\.key))
-    let complete = keys.isSubset(of: selected)
+    let complete = keys.isSubset(of: draft.selected)
+    let action = tr(complete ? "取消全选" : "全选")
+    let count = tr("已选 {count}").replacingOccurrences(of: "{count}", with: "\(draft.selected.intersection(keys).count)/\(keys.count)")
     return HStack {
       Text(tr(title)).font(.subheadline.weight(.semibold))
       Spacer()
-      Button(tr(complete ? "取消全选" : "全选")) {
+      Button {
         clearResults()
-        if complete { selected.subtract(keys) } else { selected.formUnion(keys) }
-      }.buttonStyle(.borderless).disabled(querying)
+        if complete { draft.selected.subtract(keys) } else { draft.selected.formUnion(keys) }
+      } label: {
+        Text(action).frame(minWidth: controlHeight, minHeight: controlHeight).contentShape(Rectangle())
+      }
+      .buttonStyle(.borderless).disabled(querying)
+      .accessibilityLabel(Text(tr(title) + " · " + action))
+      .accessibilityValue(Text(count))
     }
   }
 
   private func serviceChoice(_ site: InstalledSite) -> some View {
-    let active = selected.contains(site.key)
+    let chosen = draft.selected.contains(site.key)
     return Button {
       clearResults()
-      if active { selected.remove(site.key) } else { selected.insert(site.key) }
+      if chosen { draft.selected.remove(site.key) } else { draft.selected.insert(site.key) }
     } label: {
       HStack(spacing: 4) {
-        Image(systemName: "checkmark").opacity(active ? 1 : 0)
+        Image(systemName: "checkmark").opacity(chosen ? 1 : 0)
         Text(site.name ?? site.key)
       }
-      .font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(minHeight: 36)
-      .background(active ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
+      .font(.subheadline.weight(.medium)).padding(.horizontal, 12).frame(minWidth: controlHeight, minHeight: controlHeight).contentShape(Rectangle())
+      .background(chosen ? Color.accentColor.opacity(0.18) : Color.secondary.opacity(0.12),
                   in: RoundedRectangle(cornerRadius: 10))
     }
-    .buttonStyle(.plain).disabled(querying).accessibilityAddTraits(active ? .isSelected : [])
+    .buttonStyle(.plain).disabled(querying).accessibilityAddTraits(chosen ? .isSelected : [])
     .contextMenu {
       if let summary = site.serviceDescription, !summary.isEmpty { Text(summary) }
       if site.vpnHint { Text(tr("在中国大陆访问可能需要 VPN 或代理")) }
@@ -475,7 +509,7 @@ private struct ReverseCropView:View {
       Text(tr("从截图或插画查找出处，再用作品名或番号搜索资源")).font(.subheadline).foregroundStyle(.secondary)
       Button { pendingDrop = nil; choosing = true } label: {
         Group {
-          if let input {
+          if let input = draft.input {
             Image(decorative: input.image, scale: 1).resizable().scaledToFit().frame(height: 220)
           } else {
             VStack(spacing: 6) {
@@ -505,7 +539,7 @@ private struct ReverseCropView:View {
               do {
                 guard let url else { throw PictureFailure.invalid }
                 replace(try SearchInputPicture.from(url))
-              } catch { note = "图片无法处理" }
+              } catch { draft.note = "图片无法处理" }
             }
           }
           return true
@@ -519,7 +553,7 @@ private struct ReverseCropView:View {
               do {
                 guard let data else { throw PictureFailure.invalid }
                 replace(try SearchInputPicture.from(data))
-              } catch { note = "图片无法处理" }
+              } catch { draft.note = "图片无法处理" }
             }
           }
           return true
@@ -528,8 +562,8 @@ private struct ReverseCropView:View {
       }
       ParkAdaptiveToolbar { _ in
         Button { paste() } label: { Label(tr("粘贴图片"), systemImage: "doc.on.clipboard") }.accessibilityIdentifier("reverse-paste")
-        if input != nil {
-          if let image = input?.image, image.width >= 2, image.height >= 2 {
+        if draft.input != nil {
+          if let image = draft.input?.image, image.width >= 2, image.height >= 2 {
             Button { pendingDrop = nil; cropping = true } label: { Label(tr("裁剪图片"), systemImage: "crop") }
           } else {
             Text(tr("选区的宽度和高度都至少需要 2 像素。")).font(.callout)
@@ -543,6 +577,92 @@ private struct ReverseCropView:View {
     }.disabled(querying)
   }
 
+  private var canReload: Bool {
+    !loadingEngines && !querying && !choosing && !cropping && !showHistory && pendingDrop == nil &&
+      upload == nil && detail == nil && picture == nil && keyword == nil
+  }
+
+  private func reloadEngines() {
+    guard canReload else { return }
+    attempt += 1
+  }
+
+  private var serviceControls: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      selectionHeader("选择服务（可多选）", sites: draft.engines)
+      ForEach(["general", "gallery", "anime", "jav"], id: \.self) { key in
+        let titles = ["general": "通用", "gallery": "本子", "anime": "里番", "jav": "JAV"]
+        let members = draft.engines.filter { ($0.reverseCategory ?? "general") == key }
+        if !members.isEmpty {
+          VStack(alignment: .leading, spacing: 4) {
+            selectionHeader(titles[key] ?? key, sites: members)
+            ParkFlowLayout { ForEach(members) { site in serviceChoice(site) } }
+          }
+          .id(key)
+          .background(LibraryRowMarker(area: .reverseControls, section: key))
+        }
+      }
+      Text(tr("点击搜索后，图片会上传至所选服务；请勿上传私人或敏感图片")).font(.caption).foregroundStyle(.secondary)
+      if querying {
+        HStack { ProgressView(); Button(tr("取消")) { clearInFlight(); draft.note = "已取消" }.parkSecondaryAction() }
+      } else {
+        Button { requestUpload(draft.engines.map(\.key).filter(draft.selected.contains)) } label: {
+          Text(tr("开始反搜")).frame(maxWidth: .infinity)
+        }.parkProminentAction().disabled(draft.input == nil || draft.selected.isEmpty).accessibilityIdentifier("reverse-start")
+      }
+    }
+  }
+
+  @ViewBuilder private func searchBody(wide: Bool) -> some View {
+    let hasResults = !draft.rows.isEmpty || !draft.failures.isEmpty
+    if loadingEngines {
+      ProgressView(tr("加载中…")).frame(maxWidth: .infinity, maxHeight: .infinity)
+    } else if initializationFailed || draft.engines.isEmpty {
+      ScrollView {
+        VStack(spacing: ParkGap.l) {
+          if initializationFailed {
+            ParkEmptyStateView(icon: "exclamationmark.triangle", title: tr("加载失败"))
+            Button(tr("重试"), action: reloadEngines).parkSecondaryAction()
+          } else {
+            ParkEmptyStateView(icon: "photo", title: tr("没有启用的反搜服务"))
+            Button(tr("站点管理"), action: manageSites).parkProminentAction()
+          }
+        }.padding(ParkGap.page).frame(maxWidth: .infinity)
+      }
+    } else if wide {
+      HStack(alignment: .top, spacing: 0) {
+        if !hasResults {
+          ScrollView { imagePicker.padding(ParkGap.page) }
+          Divider()
+        }
+        ScrollView {
+          VStack(alignment: .leading, spacing: ParkGap.l) {
+            if hasResults { imagePicker; Divider() }
+            serviceControls
+            if let note = draft.note { Text(tr(note)) }
+          }.padding(ParkGap.page)
+        }
+        .frame(maxWidth: hasResults ? 440 : .infinity)
+        .restoringReverseSearch(draft.positions, area: .reverseControls)
+        if hasResults {
+          Divider()
+          List { resultList }
+            .parkPageSurface()
+            .restoringReverseSearch(draft.positions, area: .reverseResults)
+        }
+      }
+    } else {
+      List {
+        imagePicker
+        serviceControls
+        if let note = draft.note { Text(tr(note)) }
+        if hasResults { resultList }
+      }
+      .parkPageSurface()
+      .restoringReverseSearch(draft.positions, area: hasResults ? .reverseResults : .reverseControls)
+    }
+  }
+
   var body:some View {
     Group {
       if let keyword {
@@ -553,91 +673,48 @@ private struct ReverseCropView:View {
             Button(tr("反搜历史")) { showHistory = true }.parkSecondaryAction()
           }
           GeometryReader { proxy in
-            let serviceControls = Group {
-              if initializationFailed { Button(tr("重试")) { attempt += 1 } }
-              else if engines.isEmpty { Text(tr("没有启用的反搜服务")) }
-              else {
-                VStack(alignment: .leading, spacing: 12) {
-                  selectionHeader("选择服务（可多选）", sites: engines)
-                  ForEach(["general", "gallery", "anime", "jav"], id: \.self) { key in
-                    let titles = ["general": "通用", "gallery": "本子", "anime": "里番", "jav": "JAV"]
-                    let members = engines.filter { ($0.reverseCategory ?? "general") == key }
-                    if !members.isEmpty {
-                      selectionHeader(titles[key] ?? key, sites: members)
-                      ParkFlowLayout { ForEach(members) { site in serviceChoice(site) } }
-                    }
-                  }
-                  Text(tr("点击搜索后，图片会上传至所选服务；请勿上传私人或敏感图片")).font(.caption).foregroundStyle(.secondary)
-                  if querying {
-                    HStack { ProgressView(); Button(tr("取消")) { clearInFlight(); note = "已取消" }.parkSecondaryAction() }
-                  } else {
-                    Button { requestUpload(engines.map(\.key).filter(selected.contains)) } label: {
-                      Text(tr("开始反搜")).frame(maxWidth: .infinity)
-                    }.parkProminentAction().disabled(input == nil || selected.isEmpty).accessibilityIdentifier("reverse-start")
-                  }
-                }
-              }
-            }
-            if proxy.size.width >= 760 {
-              HStack(alignment: .top, spacing: 0) {
-                ScrollView {
-                  VStack(alignment: .leading, spacing: ParkGap.l) {
-                    imagePicker
-                    Divider()
-                    serviceControls
-                  }
-                  .padding(ParkGap.page)
-                }
-                .frame(width: min(440, max(340, proxy.size.width * 0.42)))
-                Divider()
-                Group {
-                  if note != nil || !rows.isEmpty || !failures.isEmpty {
-                    List {
-                      if let note { Text(tr(note)) }
-                      if !rows.isEmpty || !failures.isEmpty { resultList }
-                    }
-                    .parkPageSurface()
-                  } else {
-                    ParkEmptyStateView(
-                      icon: "photo",
-                      title: tr("寻找图片出处"),
-                      subtitle: tr("从截图或插画查找出处，再用作品名或番号搜索资源")
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                  }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-              }
-            } else {
-              List {
-                imagePicker
-                serviceControls
-                if let note { Text(tr(note)) }
-                if !rows.isEmpty || !failures.isEmpty { resultList }
-              }
-              .parkPageSurface()
-            }
+            searchBody(wide: proxy.size.width >= 760)
           }
         }
+        #if os(macOS)
+        .libraryPageCommands(refresh: canReload ? reloadEngines : nil, back: back)
+        #endif
       }
     }
-    .task(id:attempt){
-      do {let es=try await session.reverseEngines(library);try Task.checkCancellation();engines=es;selected.formIntersection(Set(es.map(\.key)));initializationFailed=false}
-      catch{if !Task.isCancelled {initializationFailed=true}}
+    .task(id: attempt) {
+      loadingEngines = true
+      do {
+        let available = try await session.reverseEngines(library)
+        try Task.checkCancellation()
+        let keys = Set(available.map(\.key))
+        draft.engines = available
+        draft.selected.formIntersection(keys)
+        draft.rows = draft.rows.filter { keys.contains($0.key) }
+        draft.failures = draft.failures.filter { keys.contains($0.key) }
+        draft.batches = draft.batches.filter { keys.contains($0.key) }
+        if let current = draft.active, !keys.contains(current) {
+          draft.active = available.first(where: { draft.rows[$0.key] != nil })?.key
+        }
+        initializationFailed = false
+      } catch {
+        guard !Task.isCancelled else { return }
+        initializationFailed = true
+      }
+      loadingEngines = false
     }
     #if os(iOS)
     .sheet(isPresented:$choosing) { ReversePhotoPicker { result in
       choosing=false;guard let result else{return}
-      switch result {case .success(let p): replace(p);case .failure:note="图片无法处理"}
+      switch result {case .success(let p): replace(p);case .failure:draft.note="图片无法处理"}
     }}
     #else
     .fileImporter(isPresented:$choosing,allowedContentTypes:[.image]) {r in
       guard case .success(let url)=r else{return}
-      do {replace(try SearchInputPicture.from(url))} catch {note="图片无法处理"}
+      do {replace(try SearchInputPicture.from(url))} catch {draft.note="图片无法处理"}
     }
     #endif
     .parkSheet(isPresented: $cropping) {
-      if let input {
+      if let input = draft.input {
         ReverseCropView(input: input, tr: tr, cancel: { cropping = false }) { picture in
           replace(picture)
           cropping = false
@@ -648,10 +725,10 @@ private struct ReverseCropView:View {
            presenting: upload) { request in
       Button(tr("取消"),role:.cancel){}
       Button(tr("开始反搜")) { submit(request) }.accessibilityIdentifier("reverse-confirm")
-    } message:{request in Text(tr("点击搜索后，图片会上传至所选服务；请勿上传私人或敏感图片")+"\n"+request.services.compactMap{key in engines.first(where:{$0.key==key}).map{$0.name ?? key}}.joined(separator:"、"))}
+    } message:{request in Text(tr("点击搜索后，图片会上传至所选服务；请勿上传私人或敏感图片")+"\n"+request.services.compactMap{key in draft.engines.first(where:{$0.key==key}).map{$0.name ?? key}}.joined(separator:"、"))}
     .parkSheet(isPresented:$showHistory){historyView}
     .parkSheet(item:$detail){item in matchView(item.row)}
-    .onChange(of:incognito){_ in clearInFlight()}
+    .onChange(of:incognito){_ in clearInFlight(); history = []; erase = nil; showHistory = false }
     .onDisappear{clearInFlight()}
   }
   private func clearInFlight() {
@@ -661,8 +738,8 @@ private struct ReverseCropView:View {
     query?.cancel()
     query = nil
   }
-  private func clearResults(){clearInFlight();batches=[:];rows=[:];failures=[:];active=nil;note=nil}
-  private func replace(_ new:SearchInputPicture?){clearResults();input=new}
+  private func clearResults(){clearInFlight();draft.positions.clearResults();draft.batches=[:];draft.rows=[:];draft.failures=[:];draft.active=nil;draft.note=nil}
+  private func replace(_ new:SearchInputPicture?){clearResults();draft.input=new}
   private func paste(){
     pendingDrop = nil
     #if os(iOS)
@@ -672,21 +749,21 @@ private struct ReverseCropView:View {
     let board=NSPasteboard.general
     let bytes=board.data(forType:.png) ?? board.data(forType:.tiff)
     #endif
-    do{guard let bytes else{throw PictureFailure.invalid};replace(try SearchInputPicture.from(bytes))}catch{note="图片无法处理"}
+    do{guard let bytes else{throw PictureFailure.invalid};replace(try SearchInputPicture.from(bytes))}catch{draft.note="图片无法处理"}
   }
   private func requestUpload(_ keys: [String]) {
-    guard let input, !keys.isEmpty, !querying, !cropping, !choosing else { return }
+    guard let input = draft.input, !keys.isEmpty, !querying, !cropping, !choosing else { return }
     pendingDrop = nil
     upload = ReverseUploadConfirmation(imageID: input.id, services: keys)
   }
 
   private func submit(_ request: ReverseUploadConfirmation) {
-    guard let input, !querying, !cropping, !choosing else { return }
-    let ids = request.approved(for: input.id, selection: selected, enabled: engines.map(\.key))
+    guard let input = draft.input, !querying, !cropping, !choosing else { return }
+    let ids = request.approved(for: input.id, selection: draft.selected, enabled: draft.engines.map(\.key))
     guard !ids.isEmpty else{return}
-    let fresh=Set(ids)==selected
+    let fresh=Set(ids)==draft.selected
     if fresh {clearResults()}
-    let id=UUID();generation=id;note=nil
+    let id=UUID();generation=id;draft.note=nil
     let save=(!incognito && fresh)
     query=Task {
       defer {if generation==id{query=nil}}
@@ -696,27 +773,28 @@ private struct ReverseCropView:View {
         do {
           let b=try await session.submitReverseImage(library,source:key,png:input.png)
           try Task.checkCancellation();guard generation==id else{return}
-          batches[key]=b;rows[key]=b.rows;failures[key]=nil;active=active ?? key;any=true
-        } catch {if !Task.isCancelled && generation==id {failures[key]=siteMessage(error)}}
+          draft.batches[key]=b;draft.rows[key]=b.rows;draft.failures[key]=nil;draft.active=draft.active ?? key;any=true
+        } catch {if !Task.isCancelled && generation==id {draft.failures[key]=siteMessage(error)}}
       }
       guard save,any,!Task.isCancelled,generation==id else{return}
       do {try await session.rememberReverseImage(png:input.png,sources:ids)}
-      catch {if !Task.isCancelled && generation==id {note="保存失败，请重试"}}
+      catch {if !Task.isCancelled && generation==id {draft.note="保存失败，请重试"}}
     }
   }
   @ViewBuilder private var resultList:some View {
     Section(header:Text(tr("识别结果"))){
-      if !failures.isEmpty {
-        ForEach(failures.keys.sorted(),id:\.self) {key in Text((engines.first{$0.key==key}?.name ?? key)+" · "+tr(failures[key] ?? "加载失败"))}
-        Button(tr("重试")) { requestUpload(engines.map(\.key).filter { failures[$0] != nil }) }.disabled(querying)
+      if !draft.failures.isEmpty {
+        ForEach(draft.failures.keys.sorted(),id:\.self) {key in Text((draft.engines.first{$0.key==key}?.name ?? key)+" · "+tr(draft.failures[key] ?? "加载失败"))}
+        Button(tr("重试")) { requestUpload(draft.engines.map(\.key).filter { draft.failures[$0] != nil }) }.disabled(querying)
       }
-      if !rows.isEmpty {
-        Picker(tr("识别结果"),selection:Binding(get:{active ?? ""},set:{active=$0})){
-          ForEach(engines.filter{rows[$0.key] != nil}) {e in Text(e.name ?? e.key).tag(e.key)}
+      if !draft.rows.isEmpty {
+        Picker(tr("识别结果"),selection:Binding(get:{draft.active ?? ""},set:{draft.active=$0})){
+          ForEach(draft.engines.filter{draft.rows[$0.key] != nil}) {e in Text(e.name ?? e.key).tag(e.key)}
         }
-        if let key=active,let matches=rows[key]{
+        if let key=draft.active,let matches=draft.rows[key]{
           if matches.isEmpty {Text(tr("服务未返回候选结果"))}
-          ForEach(Array(matches.enumerated()), id: \.offset) { _, row in
+          ForEach(Array(matches.enumerated()), id: \.offset) { index, row in
+            let marker = "\(key)/\(index)"
             ParkResultLink(title: row.title, subtitle: row.similarity.map { score in
               tr("相似度 {score}%").replacingOccurrences(of: "{score}", with: String(score))
             }, icon: row.uncertain == true ? "questionmark.circle" : "photo",
@@ -724,8 +802,10 @@ private struct ReverseCropView:View {
                                            library: library, locale: locale, page: translationPage)) {
               detail = .init(row: row)
             }
+            .id(marker)
+            .background(LibraryRowMarker(area: .reverseResults, section: marker))
           }
-          if let b=batches[key],b.hasMore {Button(tr("加载更多")){expand(key,b)}.disabled(querying)}
+          if let b=draft.batches[key],b.hasMore {Button(tr("加载更多")){expand(key,b)}.disabled(querying)}
         }
       }
     }
@@ -738,10 +818,10 @@ private struct ReverseCropView:View {
         let next = try await session.expandReverseImage(batch)
         try Task.checkCancellation()
         guard id == generation else { return }
-        rows[key] = next.rows
-        batches[key] = next.hasMore ? next : nil
+        draft.rows[key] = next.rows
+        draft.batches[key] = next.hasMore ? next : nil
       }
-      catch{if !Task.isCancelled && id==generation {note=siteMessage(error)}}
+      catch{if !Task.isCancelled && id==generation {draft.note=siteMessage(error)}}
     }
   }
   private func matchView(_ row:AppleReverseResult)->some View {
@@ -759,7 +839,7 @@ private struct ReverseCropView:View {
         if let value=row.details[key] {VStack(alignment:.leading){Text(key).font(.caption);Text(value).textSelection(.enabled)}}
       }
       if let target=row.url.flatMap(URL.init(string:)),["http","https"].contains(target.scheme?.lowercased() ?? ""),target.host != nil,target.user==nil,target.password==nil {
-        Button(tr("打开原站")) {openURL(target){if !$0 {note="无法打开原站"}}}
+        Button(tr("打开原站")) {openURL(target){if !$0 {draft.note="无法打开原站"}}}
       }
       if let word=row.keyword,!word.isEmpty {Button(tr("搜索资源")){detail=nil;keyword=word}}
       ForEach(Array(row.images.enumerated()),id:\.offset) { index, image in
@@ -771,32 +851,79 @@ private struct ReverseCropView:View {
       }
     }.parkSheet(item:$picture){item in ReversePreview(address:item.url,title:item.title,tr:tr,close:{picture=nil})}
   }
-  private var historyView:some View {
+  private func historyLabel(_ entry: AppleReverseHistoryEntry) -> String {
+    let iso = ISO8601DateFormatter()
+    var date = iso.date(from: entry.time)
+    if date == nil {
+      iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+      date = iso.date(from: entry.time)
+    }
+    let time = date?.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened)
+      .locale(Locale(identifier: locale))) ?? entry.time
+    let names = entry.sources.map { key in draft.engines.first(where: { $0.key == key })?.name ?? key }
+    return ([time] + names).joined(separator: " · ")
+  }
+
+  private var historyView: some View {
     VStack {
       ParkSubpageHeader(title: tr("反搜历史"), backLabel: tr("返回"), back: { showHistory = false }) {
-        Button(role: .destructive) { erase = history.map(\.id) } label: {
+        Button(role: .destructive) { erase = .all(history.map(\.id)) } label: {
           Label(tr("清空反搜历史"), systemImage: "trash").labelStyle(.iconOnly)
-        }.buttonStyle(ParkCircleGlassButtonStyle()).disabled(history.isEmpty)
+        }.buttonStyle(ParkCircleGlassButtonStyle()).disabled(history.isEmpty || loadingHistory)
       }
-      List{
-        if historyProblem {Button(tr("重试")) {Task{await readHistory()}}}
-        else if history.isEmpty {Text(tr("暂无反搜历史"))}
-        ForEach(history,id:\.id){entry in
-          HStack{Button(entry.time+" · "+entry.sources.joined(separator:"、")){Task{
-            do{let data=try await session.reverseHistoryPicture(entry.id);let p=try SearchInputPicture.from(data);replace(p);selected=Set(entry.sources).intersection(Set(engines.map(\.key)));showHistory=false}
-            catch{historyProblem=true}
-          }}
-          Spacer();Button(tr("删除"),role:.destructive){erase=[entry.id]}}.buttonStyle(.borderless)
+      List {
+        if historyProblem { Button(tr("重试")) { Task { await readHistory() } } }
+        else if loadingHistory { ProgressView() }
+        else if history.isEmpty { Text(tr("暂无反搜历史")) }
+        ForEach(history) { entry in
+          HStack {
+            Button(historyLabel(entry)) {
+              Task {
+                do {
+                  let data = try await session.reverseHistoryPicture(entry.id)
+                  guard showHistory else { return }
+                  replace(try SearchInputPicture.from(data))
+                  draft.selected = Set(entry.sources).intersection(Set(draft.engines.map(\.key)))
+                  showHistory = false
+                } catch { historyProblem = true }
+              }
+            }.disabled(draft.engines.isEmpty || loadingEngines || initializationFailed || querying)
+            Spacer()
+            Button(tr("删除"), role: .destructive) { erase = .single(entry) }
+          }.buttonStyle(.borderless)
         }
       }
-    }.task{await readHistory()}
-    .alert(tr("删除"),isPresented:Binding(get:{!erase.isEmpty},set:{if !$0 {erase=[]}}),presenting:erase){ids in
-      Button(tr("取消"),role:.cancel){}
-      Button(tr("删除"),role:.destructive){Task{do{try await session.removeReverseHistory(ids);await readHistory()}catch{historyProblem=true}}}
+    }.task { await readHistory() }
+    .alert(removalTitle, isPresented: Binding(get: { erase != nil }, set: { if !$0 { erase = nil } }),
+           presenting: erase) { removal in
+      Button(tr("取消"), role: .cancel) {}
+      Button(tr("删除"), role: .destructive) {
+        Task {
+          do { try await session.removeReverseHistory(removal.ids); await readHistory() }
+          catch { historyProblem = true }
+        }
+      }
+    } message: { removal in
+      switch removal {
+      case .single(let entry):
+        Text(historyLabel(entry) + "\n" + tr("将同时删除保存的查询图片副本，原图不受影响。"))
+      case .all(let ids):
+        Text(tr("将删除全部 {count} 条记录及查询图片副本，原图不受影响。")
+          .replacingOccurrences(of: "{count}", with: String(ids.count)))
+      }
     }
   }
+
+  private var removalTitle: String {
+    if case .all? = erase { return tr("清空反搜历史") }
+    return tr("删除这条反搜历史？")
+  }
+
   private func readHistory() async {
-    do{history=try await session.reverseHistoryEntries();historyProblem=false}catch{historyProblem=true}
+    loadingHistory = true
+    defer { loadingHistory = false }
+    do { history = try await session.reverseHistoryEntries(); historyProblem = false }
+    catch { if !Task.isCancelled { historyProblem = true } }
   }
 }
 

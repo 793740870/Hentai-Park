@@ -205,6 +205,33 @@ extension View {
     }
 }
 
+// Repeated input, including another step at a limit, renews the same badge.
+struct ParkAdjustment: Identifiable {
+    let id = UUID()
+    let text: String
+}
+
+struct ParkAdjustmentBadge: View {
+    @Binding var adjustment: ParkAdjustment?
+    var held: String? = nil
+
+    var body: some View {
+        if let text = adjustment?.text ?? held {
+            Text(verbatim: text)
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .parkFloatingGlass(in: Capsule())
+                .padding()
+                .allowsHitTesting(false)
+                .task(id: adjustment?.id) {
+                    guard let id = adjustment?.id else { return }
+                    do { try await Task.sleep(nanoseconds: 1_100_000_000) } catch { return }
+                    if adjustment?.id == id { adjustment = nil }
+                }
+        }
+    }
+}
+
 // MARK: - Toast System
 
 @MainActor final class ParkToastCenter: ObservableObject {
@@ -2110,6 +2137,27 @@ struct ParkEmptyStateView: View {
         .padding(.horizontal, ParkGap.page)
         .frame(maxWidth: .infinity)
         .padding(.vertical, ParkGap.xxl)
+    }
+}
+
+struct ParkMoreButton<Primary: View, Additional: View>: View {
+    let label: String
+    let hasAdditional: Bool
+    @ViewBuilder let primary: () -> Primary
+    @ViewBuilder let additional: () -> Additional
+
+    var body: some View {
+        if hasAdditional {
+            Menu {
+                primary()
+                additional()
+            } label: {
+                Label(label, systemImage: "ellipsis").labelStyle(.iconOnly)
+            }
+            .buttonStyle(ParkCircleGlassButtonStyle())
+        } else {
+            primary().labelStyle(.iconOnly).buttonStyle(ParkCircleGlassButtonStyle())
+        }
     }
 }
 
