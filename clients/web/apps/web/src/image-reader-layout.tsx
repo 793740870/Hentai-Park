@@ -9,6 +9,7 @@ import { buildSpreads, pageAtReadingLine, tapAction } from './reader-geometry.js
 import { ReaderOrientation } from './reader-orientation.js';
 import { ReaderTools } from './reader-tools.js';
 import { useReadingChrome } from './reading-chrome.js';
+import { useAdjustmentHint } from './adjustment-hint.js';
 import { onScrollIntent } from './native.js';
 import { api, type ComicReaderMode, type WorkReaderMode, type ImageTransform } from './api.js';
 import { ReaderPageActions, type SelectedReaderPage } from './reader-page-actions.js';
@@ -48,7 +49,13 @@ export function ImageReaderLayout({
   const chrome = useReadingChrome();
   const [layout, setLayout] = useState<Layout>('scroll');
   const [page, setPage] = useState(Math.min(initialPage, Math.max(0, count - 1)));
-  const [zoom, setZoom] = useState(1);
+  const [zoom, applyZoom] = useState(1);
+  const [zoomHint, flash] = useAdjustmentHint();
+  const setZoom = useCallback((next: number | ((current: number) => number)) => {
+    applyZoom(next);
+    flash(t('缩放比例'));
+  }, [flash]);
+  const zoomPercent = Math.round(zoom * 100) + '%';
   const [separated, setSeparated] = useState(false);
   const prefs = usePreferences();
   const p = prefs.settings;
@@ -253,7 +260,7 @@ export function ImageReaderLayout({
     };
     area.addEventListener('wheel', wheel, { passive: false });
     return () => area.removeEventListener('wheel', wheel);
-  }, [focusZoom]);
+  }, [focusZoom, setZoom]);
 
   const select = useCallback(
     (index: number) => {
@@ -526,7 +533,7 @@ export function ImageReaderLayout({
           −
         </button>
         <button className="chip" title={t('重置')} onClick={() => setZoom(1)}>
-          {Math.round(zoom * 100)}%
+          {zoomPercent}
         </button>
         <button
           className="chip"
@@ -561,8 +568,8 @@ export function ImageReaderLayout({
             <details className="reader-advanced">
               <summary>{t('高级加载设置')}</summary>
               <label>
-                {t('预加载页数')}
-                <NumberField label={t('预加载页数')} min={0} max={10} value={Number(p.preloadPages)}
+                {t('提前加载的漫画页数')}
+                <NumberField label={t('提前加载的漫画页数')} min={0} max={10} value={Number(p.preloadPages)}
                   disabled={!prefs.ready} onCommit={preloadPages => void prefs.save({preloadPages})} />
               </label>
             </details>
@@ -575,6 +582,9 @@ export function ImageReaderLayout({
         {chrome.mobile && !chrome.settings && pagination}
       </div>
 
+      <div className="reader-zoom-hint" role="status">
+        {zoomHint && <span>{zoomHint} <bdi dir="ltr">{zoomPercent}</bdi></span>}
+      </div>
       <div
         ref={viewport}
         className="image-reader-viewport"

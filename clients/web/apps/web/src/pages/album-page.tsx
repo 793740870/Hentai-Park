@@ -204,7 +204,7 @@ export function AlbumPage({
                       void prefs.save({ albumCollapsed: event.target.checked });
                     }}
                   />
-                  {t('默认收起媒体')}
+                  {t('默认收起同一作品的图片和视频')}
                 </label>
                 <label>
                   {t('媒体类型')}

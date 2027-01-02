@@ -20,6 +20,7 @@ import { t } from '../i18n.js';
 import { DiscoveryTitle, isRemoteSource } from '../discovery-translation.js';
 import { TranslateText } from '../language-tools.js';
 import { useBackDismissable } from '../native.js';
+import { useWorkVisit } from '../shared/work-visit.js';
 import { StateView, errorMessage, useAsync, useServerVersion } from '../page-ui.js';
 import { FavoriteButton } from '../shared/favorite-button.js';
 import { MediaDownloadButton } from '../shared/media-download-button.js';
@@ -137,7 +138,7 @@ export function WorkPage({
   const [moreError, setMoreError] = useState<unknown>();
   const [loadingMore, setLoadingMore] = useState(false);
   const pageRequest = useRef<AbortController | undefined>(undefined);
-  const [activeTag, setActiveTag] = useState<WorkTag>();
+  const [activeTag, setActiveTag] = useState<{tag: WorkTag; contextMenu: boolean}>();
   useBackDismissable(Boolean(activeTag), () => setActiveTag(undefined));
 
   useEffect(() => {
@@ -157,6 +158,8 @@ export function WorkPage({
   const visibleChapters = voiceFilter.directory(chapters, work?.voiceLanguageStatus);
   const requested = requestedChapter ? chapters.find(row => row.chapterId === requestedChapter) : undefined;
   const confirmed = Boolean(work && work.source === source && work.workId === id && !state.refreshing && !state.error && (!work.blocked || temporarilyVisible));
+  useWorkVisit(source, id, confirmed && work && !work.capabilities.metadataOnly &&
+    !work.capabilities.rankingOnly && !work.capabilities.reverseSearchOnly ? work.visitEpoch : undefined);
   const updateRead = useOpenedSubscription(confirmed && (!requestedChapter || Boolean(requested)));
   const kind = work?.mediaKind;
   const coverAspect = work && (work.capabilities.metadataOnly && !work.coverAspect ? 1.5 : workCoverAspect(work));
@@ -200,11 +203,13 @@ export function WorkPage({
   }, [requestedHref, navigate]);
 
   const tags = work && <DetailTags key={workIdentityKey({source,id})} tags={work.tags ?? []}
-    maxTerms={work.tagSearchMaxTerms} maxLength={work.tagSearchMaxLength} navigate={navigate} more={setActiveTag}
+    maxTerms={work.tagSearchMaxTerms} maxLength={work.tagSearchMaxLength} navigate={navigate}
+    more={(tag, contextMenu = false) => setActiveTag({tag, contextMenu})}
     authors={(Array.isArray(work.authors) && work.authors.length > 0) || work.authorSearch
       ? <WorkAuthors work={work} source={source} navigate={navigate} /> : null} />;
-  const tagSheet = activeTag && <DetailTagActions key={JSON.stringify(activeTag)} tag={activeTag}
-    subscribable={work?.capabilities.subscriptionUpdates === true} navigate={navigate} close={() => setActiveTag(undefined)} />;
+  const tagSheet = activeTag && <DetailTagActions key={JSON.stringify(activeTag)} tag={activeTag.tag}
+    subscribable={work?.capabilities.subscriptionUpdates === true} navigate={activeTag.contextMenu ? navigate : undefined}
+    close={() => setActiveTag(undefined)} />;
 
   const more = async () => {
     if (!cursor || pageRequest.current) return;
@@ -397,7 +402,7 @@ export function WorkPage({
               </div>
 
               <div className="work-overview-content">
-                <WorkHeading source={source} title={work.title} subtitle={typeof work.subtitle === 'string' ? work.subtitle : undefined}>
+                <WorkHeading key={identity} source={source} title={work.title} subtitle={typeof work.subtitle === 'string' ? work.subtitle : undefined}>
                   <p className="chapter-state" style={{ overflowWrap: 'anywhere' }}>
                     {t('来源：')}
                     <a

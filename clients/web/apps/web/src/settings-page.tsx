@@ -13,7 +13,7 @@ import { SoftwareUpdates } from './software-updates.js';
 import { MaintenanceStatus } from './maintenance-status.js';
 import { setThemePreference } from './native.js';
 import { PageHeader, StateView, errorMessage, useAsync } from './page-ui.js';
-import { PreferenceFields, comicKeys, novelKeys } from './preference-fields.js';
+import { PreferenceFields, PreferenceGroups, comicGroups, novelGroups, shelfGroups } from './preference-fields.js';
 import { TavernConnectionEditor } from './tavern-connections.js';
 import { RecentChangesPanel } from './shared/recent-changes.js';
 import { TabChangesContext } from './shared/tab-changes.js';
@@ -29,10 +29,10 @@ const supportsColorInput = typeof document !== 'undefined'
 
 const settingsKeyGroups: Record<string, string[]> = {
   appearance: ['theme', 'seedColor', 'language', 'gridColumns', 'previewColumns', 'homePreferLatest', 'albumColumns', 'albumCollapsed', 'homeSourceOrder', 'homeHiddenSources'],
-  reading: [...comicKeys, ...novelKeys, 'novelSpeechRate'],
+  reading: [...[...comicGroups, ...novelGroups].flatMap(group => group.keys), 'novelSpeechRate'],
   playback: ['playbackRate', 'danmakuArea', 'voiceBackgroundPlayback'],
   shortVideo: ['verticalPlaybackMode','shortVideoPreloadCount', 'shortVideoRetainedCount'],
-  shelf: ['pdfPagesPerFile', 'askCategoryOnFavorite', 'librarySort', 'librarySortAsc', 'libraryDisplay', 'historyDisplay', 'downloadDisplay', 'libraryFilterKind', 'libraryFilterDownloaded', 'libraryFilterUnread', 'badgeUnread', 'badgeDownloaded', 'badgeSource', 'libraryUpdateHours', 'updateOnlyMultiChapter', 'updateSkipUnread', 'updateSkipNotStarted', 'autoDownloadNew', 'deleteAfterRead', 'siteConcurrency', 'taskConcurrency', 'pageConcurrency'],
+  shelf: [...shelfGroups.flatMap(group => group.keys), 'showContinueShelf', 'showHistoryTab', 'siteConcurrency', 'taskConcurrency', 'pageConcurrency'],
   search: ['autoTranslateContent', 'autoTranslateSearch', 'tagDownloadReminders', 'contentTranslationEnabled', 'translateTargets', 'aggregateExcluded', 'tagDownloadIgnoredSources'],
   network: ['dataSavingMode', 'imageConcurrency', 'autoSourceUpdates'],
   privacy: ['incognito', 'onlineSearchSuggestions', 'coverBlur', 'appLockEnabled', 'appLockAfter', 'ageConfirmed'],
@@ -318,9 +318,9 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     },
   });
 
-  const field = (key: string, label: string, checked: boolean) => (
+  const field = (key: string, label: string, checked: boolean, detail?: string) => (
     <label className="settings-toggle">
-      <span>{t(label)}</span>
+      <span>{t(label)}{detail && <small>{t(detail)}</small>}</span>
       <input
         type="checkbox"
         role={key === 'ageConfirmed' ? undefined : 'switch'}
@@ -472,7 +472,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
           <details className="preference-settings-group" open>
             <summary>{t('漫画阅读')}</summary>
             <div className="preference-group-fields">
-              <PreferenceFields keys={comicKeys} settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
+              <PreferenceGroups groups={comicGroups} settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
               <button
                 type="button"
                 className="chip"
@@ -491,9 +491,9 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
           <details className="preference-settings-group">
             <summary>{t('小说阅读')}</summary>
             <div className="preference-group-fields">
-              <PreferenceFields keys={novelKeys} settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
+              <PreferenceGroups groups={novelGroups} settings={settings} onChange={(patch) => setSettings({ ...settings, ...patch })} />
               <label>
-                {t('朗读速度')}
+                {t('朗读速度')} (×)
                 <input
                   type="number"
                   min={0.5}
@@ -548,32 +548,18 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               {t('查看后台下载与进度')}
             </a>
           </div>
-          <RuntimeSettings settings={settings} onChange={setSettings} section="downloads" />
-          <PreferenceFields
-            keys={[
-              'pdfPagesPerFile',
-              'askCategoryOnFavorite',
-              'librarySort',
-              'librarySortAsc',
-              'libraryDisplay',
-              'historyDisplay',
-              'downloadDisplay',
-              'libraryFilterKind',
-              'libraryFilterDownloaded',
-              'libraryFilterUnread',
-              'badgeUnread',
-              'badgeDownloaded',
-              'badgeSource',
-              'libraryUpdateHours',
-              'updateOnlyMultiChapter',
-              'updateSkipUnread',
-              'updateSkipNotStarted',
-              'autoDownloadNew',
-              'deleteAfterRead',
-            ]}
-            settings={settings}
-            onChange={(patch) => setSettings({ ...settings, ...patch })}
-          />
+          <fieldset className="settings-group preference-group-fields">
+            <legend>{t('历史记录显示位置')}</legend>
+            <PreferenceFields keys={['showContinueShelf', 'showHistoryTab']} settings={settings}
+              onChange={patch => setSettings({ ...settings, ...patch })} />
+            <small>{t('适用于首页和所有分类。隐藏不影响历史和进度的保存。')} {t('窄屏时可在收藏和历史之间切换，宽屏时历史始终在侧栏中。')}</small>
+          </fieldset>
+          <PreferenceGroups groups={shelfGroups} settings={settings}
+            onChange={patch => setSettings({ ...settings, ...patch })} />
+          <fieldset className="settings-group preference-group-fields">
+            <legend>{t('同时下载上限')}</legend>
+            <RuntimeSettings settings={settings} onChange={setSettings} section="downloads" />
+          </fieldset>
           {saveButton}
         </section>
       );
@@ -639,8 +625,8 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               onChange={(event) => void immediateSetting('incognito', event.target.checked)}
             />
           </label>
-          {field('onlineSearchSuggestions', '在线搜索联想', settings.onlineSearchSuggestions === true)}
-          <p>{t('开启后，输入中的关键词、链接或编号会发送给本实例，并可能发送给站点。无痕模式下暂停。')}</p>
+          {field('onlineSearchSuggestions', '联网获取搜索建议', settings.onlineSearchSuggestions === true,
+            '开启后，输入中的关键词、链接或编号会发送给本实例，并可能发送给站点。无痕模式下暂停。')}
           {field('coverBlur', '模糊封面', settings.coverBlur === true)}
           {field('appLockEnabled', '启用应用锁', settings.appLockEnabled === true)}
           {settings.appLockEnabled === true && (
@@ -699,7 +685,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
             ) : null}
           </div>
           <p>{t('应用锁触发时以毛玻璃遮罩锁定画面，不会卸载阅读或播放进度。')}</p>
-          {field('ageConfirmed', '已确认18+', settings.ageConfirmed === true)}
+          {field('ageConfirmed', '我已年满 18 周岁', settings.ageConfirmed === true)}
           <div className="action-row">
             {saveButton}
             <button
@@ -717,9 +703,9 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
     case 'subscriptions':
       content = (
         <section className="settings-panel">
-          {field('subscriptionsEnabled', '启用后台订阅检查', settings.subscriptionsEnabled !== false)}
+          {field('subscriptionsEnabled', '自动检查订阅更新', settings.subscriptionsEnabled !== false)}
           <RuntimeSettings settings={settings} onChange={setSettings} section="subscriptions" />
-          {field('notificationsEnabled', '订阅更新通知', settings.notificationsEnabled === true)}
+          {field('notificationsEnabled', '接收订阅更新通知', settings.notificationsEnabled === true)}
           <div className="action-row">
             {saveButton}
             <a className="chip" href="/subscriptions" onClick={link}>
@@ -740,7 +726,7 @@ export function SettingsPage({ navigate }: { navigate: (url: string) => void }) 
               await row.onAction();
               return t('已解除屏蔽') + ' · ' + row.title;
             }} />
-          {field('hidePreviews', '隐藏仅预览内容', settings.hidePreviews === true)}
+          {field('hidePreviews', '隐藏只有预览的作品', settings.hidePreviews === true)}
           <label>
             {t('屏蔽词（每行一个）')}
             <textarea

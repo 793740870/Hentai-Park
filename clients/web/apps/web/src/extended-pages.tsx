@@ -16,6 +16,7 @@ import { TavernChat } from './tavern-chat.js';
 import { WorldbookTermPacks } from './worldbook-controls.js';
 import { MediaLightboxModal, type LightboxMediaItem } from './shared/media-lightbox.js';
 import { useOpenedSubscription } from './subscription-navigation.js';
+import { useWorkVisit } from './shared/work-visit.js';
 
 type Row = Record<string, unknown>;
 const enc = encodeURIComponent;
@@ -204,6 +205,8 @@ function PostCard({ post, standalone = false }: { post: Row; standalone?: boolea
   const Heading = standalone ? 'h1' : 'h2';
   const [active, setActive] = useState('');
   const [reveal, setReveal] = useState(false);
+  useWorkVisit(String(post.source), String(post.id), standalone && (!post.blocked || reveal) &&
+    typeof post.visitEpoch === 'string' ? post.visitEpoch : undefined);
   const [selected, setSelected] = useState<{ source: unknown; postId: unknown; mediaId: string }>();
   const opener = useRef<HTMLButtonElement | null>(null);
   const closeGallery = useCallback(() => {
@@ -619,7 +622,7 @@ export function PostPage({ source, workId }: { source: string; workId: string })
           </a>
         </p>
       ) : value.data ? (
-        <PostCard post={value.data} standalone />
+        <PostCard key={JSON.stringify([value.data.source, value.data.id])} post={value.data} standalone />
       ) : null}
       {updateRead.error ? <button className="chip" onClick={updateRead.retry}>{t('标为已读')}</button> : null}
     </>
@@ -729,9 +732,10 @@ export function GameResources({ source, workId, title, online = false }: { sourc
     const ok = alreadyAllowed || await confirmAction({
       title: needsReply ? t('提交回复并获取资源链接？') : t('获取此资源渠道的当次链接？'),
       description: needsReply ? <>
-        {t('将向原站发送以下回复后获取链接：\n') + String(channel.replyText ?? '')}
+        {t('将用你的账号在原站公开发送这条回复。')}<br />
+        <bdi>{String(channel.replyText ?? '')}</bdi>
         <br />
-        <label><input type="checkbox" onChange={event => { remember = event.currentTarget.checked; }} /> {t('这个站点不再询问')}</label>
+        <label><input type="checkbox" onChange={event => { remember = event.currentTarget.checked; }} /> {t('以后在此站点解锁时直接回复')}</label>
       </> : undefined,
     });
     if (!ok || requestScope.signal.aborted) {

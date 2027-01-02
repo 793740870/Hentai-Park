@@ -53,7 +53,7 @@ export function StorageControls(){
   try {
    const selection = await api.previewReadDownloads();
    if (selection.chapters) setPreview(selection);
-   else setNotice(t('没有可删除的已读章节'));
+   else setNotice(t('已读章节没有可删除的下载文件'));
   } catch { setNotice(t('操作未完成，请重试。')); }
   finally { setBusy(false); }
  };
@@ -70,13 +70,32 @@ export function StorageControls(){
     ? t('下载列表已变化，请重新确认。') : t('操作未完成，请重试。'));
   } finally { setBusy(false); setPreview(undefined); }
  };
- return <section><h2>{t('浏览器缓存')}</h2><p>{t('仅清除当前浏览器中的缓存，不删除收藏或下载。')}</p><div className="action-row"><button className="chip" disabled={busy} onClick={()=>void clear(clearBrowserBrowseCache)}>{t('清除主页数据缓存')}</button><button className="chip" disabled={busy} onClick={()=>void clear(clearBrowserCoverCache)}>{t('清除封面缓存')}</button></div>
-<h2>{t('实例下载')}</h2><p>{t('只删除标记为已读的漫画章节，本地导入不受影响')}</p><div className="action-row"><button className="chip" disabled={busy} onClick={()=>void reviewDeletion()}>{t('删除已读章节的下载')}</button>
-</div>
- <h2>{t('站点')}</h2><p>{t('清除 Cookie 可能使此实例退出所选站点。')}</p>
- <div className="action-row"><button className="chip" disabled={busy} onClick={()=>void chooseSite()}>{t('清除某个站点的 Cookie')}</button></div>
+ return <section className="storage-controls">
+ {stats && <>
+  <h2>{t('服务器存储用量')}</h2>
+  <dl className="storage-stats">
+   <div><dt>{t('书库数据库')}</dt><dd>{size(stats.databaseBytes)}</dd></div>
+   <div><dt>{t('全部下载')}</dt><dd>{size(stats.downloadBytes)}</dd></div>
+   <div><dt>{t('备份文件（{value0} 份）',{value0:stats.backupCount})}</dt><dd>{size(stats.backupBytes)}</dd></div>
+  </dl>
+ </>}
+ <h2>{t('浏览器缓存')}</h2>
+ <p>{t('仅清除当前浏览器中的缓存，不删除收藏或下载。')}</p>
+ <div className="action-row">
+  <button className="chip" disabled={busy} onClick={()=>void clear(clearBrowserBrowseCache)}>{t('清除主页数据缓存')}</button>
+  <button className="chip" disabled={busy} onClick={()=>void clear(clearBrowserCoverCache)}>{t('清除封面缓存')}</button>
+ </div>
+ <h2>{t('服务器上的下载文件')}</h2>
+ <p>{t('只删除已读漫画章节的下载文件。再次离线阅读需重新下载。本地导入的作品不受影响。')}</p>
+ <div className="action-row">
+  <button className="chip" disabled={busy} onClick={()=>void reviewDeletion()}>{t('删除已读章节的下载文件')}</button>
+ </div>
+ <h2>{t('站点 Cookie')}</h2>
+ <p>{t('清除后可能需要重新登录或再次通过站点验证。')}</p>
+ <div className="action-row"><button className="chip" disabled={busy} onClick={()=>void chooseSite()}>{t('清除站点 Cookie')}</button></div>
  <dialog ref={cookieDialog} className="collection-dialog" aria-label={t('清除哪个站点的 Cookie？')}>
   <h3>{t('清除哪个站点的 Cookie？')}</h3>
+  <p>{t('清除后可能需要重新登录或再次通过站点验证。')}</p>
   <label>{t('站点')}<select value={chosen} onChange={event=>setChosen(event.currentTarget.value)}>
    <option value="">—</option>
    {sites?.map(site=><option key={site.source} value={site.source}>{siteName(site)}</option>)}
@@ -86,13 +105,15 @@ export function StorageControls(){
    <button className="chip danger-action" disabled={!chosen} onClick={()=>void clearCookies()}>{t('清除此站 Cookie')}</button>
   </div>
  </dialog>
- <dialog className="collection-dialog" ref={confirmation} onCancel={() => setPreview(undefined)} aria-label={t('删除已读章节的下载')} aria-describedby="delete-read-impact">
-  <h3>{t('删除已读章节的下载')}</h3>
-  {preview && <p id="delete-read-impact">{t('此实例将删除 {value0} 个章节的下载，预计释放 {value1}。', {value0: String(preview.chapters), value1: size(preview.bytes)})}</p>}
-  <p>{t('只删除标记为已读的漫画章节，本地导入不受影响')}</p>
+ <dialog className="collection-dialog" ref={confirmation} onCancel={() => setPreview(undefined)} aria-label={t('删除已读章节的下载文件')} aria-describedby="delete-read-impact">
+  <h3>{t('删除已读章节的下载文件')}</h3>
+  {preview && <p id="delete-read-impact">{t('将删除服务器上 {value0} 个章节的下载文件，预计释放 {value1}。', {value0: String(preview.chapters), value1: size(preview.bytes)})}</p>}
+  <p>{t('只删除已读漫画章节的下载文件。再次离线阅读需重新下载。本地导入的作品不受影响。')}</p>
   <div className="action-row">
    <button className="chip" autoFocus onClick={()=>{confirmation.current?.close();setPreview(undefined);}}>{t('取消')}</button>
-   <button className="chip danger-action" disabled={busy || !preview?.chapters} onClick={()=>{confirmation.current?.close();void deleteRead();}}>{t('删除 {value0} 章', {value0: preview?.chapters ?? 0})}</button>
+   <button className="chip danger-action" disabled={busy || !preview?.chapters} onClick={()=>{confirmation.current?.close();void deleteRead();}}>{t('删除 {value0} 个章节的下载文件', {value0: preview?.chapters ?? 0})}</button>
   </div>
- </dialog>{stats?<dl className="storage-stats"><div><dt>{t('书库数据库')}</dt><dd>{size(stats.databaseBytes)}</dd></div><div><dt>{t('全部下载')}</dt><dd>{size(stats.downloadBytes)}</dd></div><div><dt>{t('备份文件')}</dt><dd>{size(stats.backupBytes)} · {stats.backupCount}</dd></div></dl>:null}{notice?<p role="status">{notice}</p>:null}</section>;
+ </dialog>
+ {notice && <p role="status">{notice}</p>}
+ </section>;
 }

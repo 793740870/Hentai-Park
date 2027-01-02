@@ -1,3 +1,4 @@
+import { SiteDiagnostics, EndpointOrder, type Endpoint } from './site-diagnostics.js';
 import { uuid } from './uuid.js';
 import { useEffect, useState } from 'react';
 import { AdaptiveSheet, confirmAction } from '@hentai-park/design-system';
@@ -11,6 +12,7 @@ import { SourceLoginControls } from './source-login-controls.js';
 
 type Row = Record<string, unknown>;
 type Setting = {
+  endpoints?: Endpoint[];
   key: string;
   label: string;
   description?: string;
@@ -126,14 +128,12 @@ export function SourceManagement({
   source,
   manifest,
   enabled,
-  onOpenAccount,
   account,
   managedVersion,
 }: {
   source: string;
   manifest: Row;
   enabled: boolean;
-  onOpenAccount?: () => void;
   account: SiteAccount;
   managedVersion: number;
 }) {
@@ -199,7 +199,7 @@ export function SourceManagement({
         verification
         onCompleted={() => setNotice(t('站点验证已完成，请返回内容页面重试。'))}
       /> : null}
-      {enabled && manifest.account && onOpenAccount ? (
+      {enabled && manifest.account ? (
         <section className="settings-panel source-account-summary-row" aria-label={t('站点账号状态')}>
           <div>
             <h2 style={{ margin: 0 }}>{t('账号状态')}</h2>
@@ -207,20 +207,15 @@ export function SourceManagement({
               {account.label}
             </p>
           </div>
-          <button
-            type="button"
-            className={account.loggedIn ? 'secondary-link' : 'primary-link'}
-            onClick={onOpenAccount}
-          >
-            {account.loggedIn ? t('管理账号') : t('站点登录')}
-          </button>
         </section>
       ) : null}
 
+      {enabled && <SiteDiagnostics sources={[source]} names={{[source]:String(manifest.name ?? source)}}
+        apply={order=>setDraft(current=>({...current,siteEndpointOrder:order}))} />}
       {declarations.length ? (
         <section className="settings-panel" aria-label={t('站点设置')}>
           <h2>{t('站点设置')}</h2>
-          <form
+          <form className="plugin-preferences"
             inert={busy || loading}
             onSubmit={(event) => {
               event.preventDefault();
@@ -233,6 +228,12 @@ export function SourceManagement({
               const change = (next: unknown) => {
                 setDraft(current => ({ ...current, [item.key]: next }));
               };
+              if (item.key==='siteEndpointOrder' && item.endpoints) {
+                const legacy=(manifest.network as Row)?.legacySetting;
+                const prior=typeof legacy==='string' && item.endpoints.find(e=>e.origin==='https://'+String(settings[legacy]));
+                return <EndpointOrder key={item.key} endpoints={item.endpoints}
+                  value={String(value ?? (prior ? prior.key : ''))} change={change} />;
+              }
               if (item.type === 'multi') {
                 const selectedArr = Array.isArray(value) ? value.map((v) => JSON.stringify(v)) : [];
                 return (

@@ -23,7 +23,7 @@ function checkWorks(works: string[], legacy: boolean) {
         if (Array.isArray(id) && id.length === 2 && id.every(v => typeof v === 'string' && v.trim())) continue;
       } catch { /* invalid work identity */ }
     }
-    throw new Error(t('作品请按每行一个 source:id 填写。'));
+    throw new Error(t('请按“站点 ID:作品 ID”填写，每行一个，例如 demo:123。'));
   }
 }
 
@@ -203,7 +203,7 @@ export function BlockPreferences({
             {author}
             <textarea
               aria-label={author + ' ' + t('关联作品')}
-              placeholder="source:id"
+              placeholder="demo:123"
               value={(authorWorks[author] ?? []).join('\n')}
               onChange={(event) =>
                 onChange({ blockedAuthorWorks: { ...authorWorks, [author]: lines(event.target.value) } })
@@ -233,12 +233,12 @@ export function BlockPreferences({
                   checked={config[key] === true}
                   onChange={(event) => update({ [key]: event.target.checked })}
                 />
-                {t(['启用预设', '同时匹配标题', '启用强规则'][index]!)}
+                {t(['启用预设', '同时匹配标题', '匹配更宽泛的关键词'][index]!)}
               </label>
             ))}
             {(['entries', 'strongEntries'] as const).map((key) => (
               <label key={key}>
-                {t(key === 'entries' ? '屏蔽词' : '强规则')}
+                {t(key === 'entries' ? '屏蔽词' : '宽泛关键词')}
                 <textarea
                   value={((config[key] ?? preset[key]) as readonly string[]).join('\n')}
                   onChange={(event) => update({ [key]: lines(event.target.value) })}

@@ -270,8 +270,8 @@ export const WorkCard = memo(function WorkCard({
                 ))}
               </div>
             ) : null}
-            <div className="work-menu-main">
-              <a
+            {(actionHref !== href || !work.capabilities.metadataOnly) && <div className="work-menu-main">
+              {actionHref !== href && <a
                 className="primary-link"
                 href={href}
                 onClick={(event) => {
@@ -279,10 +279,10 @@ export const WorkCard = memo(function WorkCard({
                   navigateClick(event, navigate, href);
                 }}
               >
-                {t('打开作品')}
-              </a>
+                {t('作品详情')}
+              </a>}
               {!work.capabilities.metadataOnly ? <span className="favorite-button-slot" ref={setFavoriteSlot} /> : null}
-            </div>
+            </div>}
             <div className="work-menu-links">
               {!compact && hasDownloadTarget && supportsChapterDownloads(work) ? (
                 <a
@@ -314,7 +314,7 @@ export const WorkCard = memo(function WorkCard({
                 </button>
               ) : null}
             </div>
-            {!work.capabilities.metadataOnly && (!compact || collection?.favorite) ? (
+            {!manageCollections && !work.capabilities.metadataOnly && (!compact || collection?.favorite) ? (
               <div className="collection-editor">
                 <button type="button" className="chip" onClick={() => {
                   setSheetOpen(false);

@@ -189,10 +189,7 @@ function ShortVideoSlot({source, workId, summary, active, renderReader}: {
  const favorite = <button className="chip" disabled={busy || !shared.collectionsReady}
    aria-pressed={entry?.favorite === true} onClick={() => void saveFavorite()}>{t(entry?.favorite ? '已收藏' : '收藏')}</button>;
  const downloadAction = work?.capabilities.videos &&
-   <button className="chip" disabled={busy} onClick={event => {
-     event.currentTarget.closest('details')?.removeAttribute('open');
-     void download();
-   }}>{t('下载')}</button>;
+   <button className="chip" disabled={busy} onClick={() => void download()}>{t('下载')}</button>;
  return <div hidden={!active} data-short-video={workId} aria-hidden={!active}>
    <StateView loading={content.loading} error={content.error} empty={false}>
      {work && content.data && (active || work.capabilities.videos) && <div className="short-video-stage">
@@ -204,7 +201,7 @@ function ShortVideoSlot({source, workId, summary, active, renderReader}: {
          {notice && <p role="status">{notice}</p>}
        </header>
        {immersive && active && <>
-         {downloadAction && <details className="vertical-more"><summary>{t('更多')}</summary>{downloadAction}</details>}
+         {downloadAction && <div className="vertical-more">{downloadAction}</div>}
          <div className="vertical-social">
            {favorite}
            {work.capabilities.comments && work.commentsAvailable !== false &&

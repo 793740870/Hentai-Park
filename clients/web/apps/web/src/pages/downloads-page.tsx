@@ -44,7 +44,7 @@ function PdfExportOptions({ href, close }: { href: string; close: () => void }) 
   return (
     <AdaptiveSheet open title={whole ? t('整部PDF') : t('导出PDF')} onClose={close}>
       <form onSubmit={event => { event.preventDefault(); submit(); }}>
-        <label>{t('每个 PDF 页数（0 为不分卷）')}
+        <label>{t('每个 PDF 的页数上限（0 为不分卷）')}
           <input required type="number" min={plan?.needsSplit ? 1 : 0} max={plan?.maxPages} step={1} value={value}
             disabled={!plan} onChange={event => setDraft(event.currentTarget.value)} />
         </label>
@@ -108,6 +108,14 @@ function recordingProgress(task: DownloadTask) {
   return t('已录 {value0} · 上限 {value1}', {
     value0: elapsed(recording.recordedSeconds), value1: elapsed(recording.durationSeconds),
   });
+}
+
+function canCancelDownload(task: DownloadTask) {
+  return ['queued', 'running', 'paused', 'failed'].includes(task.status);
+}
+
+function hasTaskMenu(task: DownloadTask) {
+  return !task.damaged && (task.status === 'completed' || canCancelDownload(task));
 }
 
 const sizeFormatter = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 });
@@ -194,7 +202,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
   const grouped = new Map<string, DownloadTask[]>();
   const selectedSet = new Set(selectedTasks);
   const selected = visible.filter((task) => !task.damaged && selectedSet.has(task.taskId));
-  const menuTask = active && !selected.length ? visible.find(task => task.taskId === menuId) : undefined;
+  const menuTask = active && !selected.length ? visible.find(task => task.taskId === menuId && hasTaskMenu(task)) : undefined;
   useEffect(() => { if (!menuTask) setMenuId(undefined); }, [menuTask]);
   const { origin, cancelSelection } = useSelectionCancel(active && selected.length > 0 && !batchBusy, setSelectedTasks);
   const selectionKey = JSON.stringify(selected.map(task => [task.taskId, task.createdAt]));
@@ -344,7 +352,7 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
             setMenuId(undefined);
             setPdfExport(exportUrl(menuTask.source, menuTask.workId, 'pdf', null, menuTask.taskId));
           }} />
-          {['queued', 'running', 'paused', 'failed'].includes(menuTask.status) &&
+          {canCancelDownload(menuTask) &&
             <button className="chip" disabled={batchBusy || !!busy} onClick={() => {
               setMenuId(undefined);
               void run(menuTask, 'cancel');
@@ -677,13 +685,21 @@ export function DownloadsPage({ navigate, active }: { navigate: (url: string, re
                             </button>
                           )}
                           <StopRecording task={item} />
-                          <button type="button" className="task-command" aria-haspopup="dialog" title={t('更多')}
+                          {hasTaskMenu(item) ? <button type="button" className="task-command" aria-haspopup="dialog" title={t('更多')}
                             aria-label={t('更多') + ' · ' + (item.chapterTitle || item.chapterId)} onClick={() => setMenuId(id)}>
                             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="currentColor">
                               <circle cx="4" cy="10" r="1.8"/><circle cx="10" cy="10" r="1.8"/><circle cx="16" cy="10" r="1.8"/>
                             </svg>
                             <span>{t('更多')}</span>
-                          </button>
+                          </button> : <button type="button" className="task-command danger-action" aria-haspopup="dialog"
+                            title={t('删除任务及文件')} aria-label={t('删除任务及文件') + ' · ' + (item.chapterTitle || item.chapterId)}
+                            disabled={batchBusy || !!busy} onClick={() => void run(item, 'delete')}>
+                            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none"
+                              stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M3 5h14M7 5V3h6v2M5 5l1 12h8l1-12M8.5 8v6m3-6v6" />
+                            </svg>
+                            <span>{t('删除')}</span>
+                          </button>}
                         </div>}
                       </li>
                     );

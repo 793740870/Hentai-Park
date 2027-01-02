@@ -5,7 +5,8 @@ import { t } from './i18n.js';
 
 const path = '/api/v1/maintenance/software';
 type Release = { current: string; latest: string; available: boolean; url: string; notes: string; managed: boolean };
-type Checks = { sources?: { at: string; result?: { updates?: { entry: { key: string; version: string }; currentVersion: string }[] } } };
+type Change = { entry: { key: string; version: string }; currentVersion: string };
+type Checks = { sources?: { at: string; result?: { updates?: Change[]; restricted?: Change[] } } };
 const autoKey = 'hp:autoAppUpdates';
 const ignoreKey = 'hp:ignoredAppUpdate';
 function saved(key: string) {
@@ -43,11 +44,14 @@ export function UpdateNotices({ navigate, plugins }: { navigate: (url: string) =
     // Startup maintenance can still be fetching the three indexes on the first read.
     const timers = [5000, 65000].map(delay => window.setTimeout(() => {
       void request<Checks>('/api/v1/maintenance', {signal}).then(({ sources }) => {
-        const count = sources?.result?.updates?.filter(({ entry, currentVersion }) =>
-          versions.get(entry.key) === currentVersion).length;
-        if (!sources || !count || signal.aborted || lastPlugins === sources.at) return;
+        const current = ({entry, currentVersion}: Change) => versions.get(entry.key) === currentVersion;
+        const count = sources?.result?.updates?.filter(current).length ?? 0;
+        const blocked = sources?.result?.restricted?.filter(current).length ?? 0;
+        if (!sources || !(count + blocked) || signal.aborted || lastPlugins === sources.at) return;
         lastPlugins = sources.at;
-        showToast(t('发现 {count} 个插件更新', { count }), 'info', {
+        const notices = [count && t('发现 {count} 个插件更新', { count }),
+          blocked && t('{count} 个插件更新与当前版本不兼容', { count: blocked })];
+        showToast(notices.filter(Boolean).join(' · '), 'info', {
           actionLabel: t('查看'), onAction: () => navigate('/sources?updates=1'),
         });
       }).catch(() => {});

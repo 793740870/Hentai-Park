@@ -9,13 +9,14 @@ type Props = {
   countInHeader?: boolean;
   filtered: boolean;
   lookup: boolean;
+  lookupAction?: ReactNode;
   reveal?: boolean;
   compact?: boolean;
   children: ReactNode;
 };
 
 /** Collapsing the tools must not reset a filter, an import, or an editor in progress. */
-export function ShelfTools({title, value, onChange, total, countInHeader, filtered, lookup, reveal, compact, children}: Props) {
+export function ShelfTools({title, value, onChange, total, countInHeader, filtered, lookup, lookupAction, reveal, compact, children}: Props) {
   const [expanded, setExpanded] = useState(Boolean(reveal));
   useEffect(() => { if (reveal) setExpanded(true); }, [reveal]);
   const id = useId();
@@ -23,9 +24,11 @@ export function ShelfTools({title, value, onChange, total, countInHeader, filter
     <div className="shelf-tools" data-compact={compact || undefined}>
       {compact && <button type="button" className="shelf-manage" aria-expanded={expanded} aria-controls={id}
         onClick={() => setExpanded(!expanded)}>{t('管理')}</button>}
+      {!lookup && lookupAction}
       {lookup && (
         <div className="shelf-lookup">
           <input type="search" aria-label={title} placeholder={title} value={value} onChange={e => onChange(e.target.value)} />
+          {lookupAction}
           {!countInHeader && <span className="chapter-state">{t('共 {value0} 项', {value0: total})}</span>}
           <button className={'chip shelf-tool-toggle' + (filtered ? ' active' : '')}
             aria-label={t('筛选与管理')} title={t('筛选与管理')} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>

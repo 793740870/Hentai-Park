@@ -47,7 +47,7 @@ import { TabChangesContext, useTabChanges } from './shared/tab-changes.js';
 import { AppLockGate, AppLocked } from './app-lock.js';
 import { forgetLastSearch } from './shared/recent-search.js';
 import { clearBrowseSessions, handleBrowseSessionEvent } from './browse-session-cache.js';
-import { NavigationIcon, categoryLabels, discoveryScope, domainHref, domainOrder, homeDomain } from './browse-ui.js';
+import { NavigationIcon, categoryLabels, discoveryScope, domainHref, domainOrder, homeDomain, hiddenDomains } from './browse-ui.js';
 import { configureCoverCache } from './cover-image.js';
 import { DesktopBack, DesktopScrollTop } from './desktop-navigation.js';
 import { languageNames, pluginText, setLanguage, t, useLanguage } from './i18n.js';
@@ -305,6 +305,8 @@ function WebOnboarding({ initial, session, onComplete }: { initial: Record<strin
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ message: string; categories: string[] } | null>(null);
   const [blur, setBlur] = useState(initial.coverBlur === true);
+  const [showContinueShelf, setContinueShelf] = useState(initial.showContinueShelf !== false);
+  const [showHistoryTab, setHistoryTab] = useState(initial.showHistoryTab === true);
   const [lock, setLock] = useState(initial.appLockEnabled === true);
   const [hasPin, setHasPin] = useState(Boolean(session.hasPin));
   const [pin, setPin] = useState('');
@@ -343,6 +345,8 @@ function WebOnboarding({ initial, session, onComplete }: { initial: Record<strin
     try {
       await api.updateSettings({
         coverBlur: blur,
+        showContinueShelf,
+        showHistoryTab,
         appLockEnabled: lock,
         homeCategories: nextCategories,
         onboardingCompleted: true,
@@ -371,6 +375,20 @@ function WebOnboarding({ initial, session, onComplete }: { initial: Record<strin
           {step === 'privacy' ? (
             <>
               <p>{t('之后可在设置中修改封面和应用锁偏好。')}</p>
+              <fieldset className="history-choices">
+                <legend>{t('历史记录显示位置')}</legend>
+                <label className="settings-toggle">
+                  <span>{t('在发现页显示「继续看」')}</span>
+                  <input type="checkbox" role="switch" checked={showContinueShelf} disabled={busy}
+                    onChange={event => setContinueShelf(event.target.checked)} />
+                </label>
+                <label className="settings-toggle">
+                  <span>{t('在收藏中显示「历史」页签')}</span>
+                  <input type="checkbox" role="switch" checked={showHistoryTab} disabled={busy}
+                    onChange={event => setHistoryTab(event.target.checked)} />
+                </label>
+                <small>{t('窄屏时可在收藏和历史之间切换，宽屏时历史始终在侧栏中。')} {t('以后可在设置的「收藏与下载」中修改。')}</small>
+              </fieldset>
               <label className="settings-toggle">
                 <span>{t('模糊封面')}</span>
                 <input type="checkbox" role="switch" checked={blur} disabled={busy} onChange={(event) => setBlur(event.target.checked)} />
@@ -584,27 +602,61 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     return () => window.removeEventListener('hp:sync-error', handler);
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && mobileOpen) {
-        setMobileOpen(false);
-        document.getElementById('navigation-toggle')?.focus();
+  const returnFocus = useRef<'toggle' | 'sidebar' | null>(null);
+  const closeNavigation = useCallback((target: 'toggle' | 'sidebar' = 'toggle') => {
+    returnFocus.current = target;
+    setMobileOpen(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    const drawer = document.getElementById('mobile-navigation');
+    if (locked || !drawer) {
+      returnFocus.current = null;
+      if (mobileOpen) setMobileOpen(false);
+      return;
+    }
+    if (!mobileOpen) {
+      const target = returnFocus.current;
+      returnFocus.current = null;
+      if (target && !document.querySelector('dialog:modal')) {
+        const element = target === 'toggle' ? document.getElementById('navigation-toggle') :
+          drawer.querySelector<HTMLElement>('[aria-current="page"]') ?? drawer.querySelector<HTMLElement>('.brand');
+        element?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const wide = matchMedia('(min-width: 840px)');
+    const resize = () => { if (wide.matches) closeNavigation('sidebar'); };
+    resize();
+    if (!wide.matches && !document.querySelector('dialog:modal')) {
+      drawer.scrollTop = 0;
+      drawer.querySelector<HTMLButtonElement>('.nav-close')?.focus({ preventScroll: true });
+    }
+    const trap = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || document.querySelector('dialog:modal')) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeNavigation();
+      } else if (event.key === 'Tab') {
+        const links = Array.from(drawer.querySelectorAll<HTMLElement>('a[href], button, summary, [tabindex]'))
+          .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && el.getClientRects().length &&
+            getComputedStyle(el).visibility === 'visible');
+        const index = links.indexOf(document.activeElement as HTMLElement);
+        if (index < 0 || (event.shiftKey ? index === 0 : index === links.length - 1)) {
+          event.preventDefault();
+          links[event.shiftKey ? links.length - 1 : 0]?.focus();
+        }
+      } else if (event.key === '/' || ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')) {
+        event.preventDefault();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileOpen]);
-
-  useEffect(() => {
-    if (!mobileOpen) return;
-    const drawer = document.getElementById('mobile-navigation');
-    drawer?.querySelector<HTMLButtonElement>('.nav-close')?.focus({ preventScroll: true });
-    if (drawer) drawer.scrollTop = 0;
-    const wide = matchMedia('(min-width: 840px)');
-    const dismiss = () => setMobileOpen(false);
-    wide.addEventListener('change', dismiss);
-    return () => wide.removeEventListener('change', dismiss);
-  }, [mobileOpen]);
+    wide.addEventListener('change', resize);
+    window.addEventListener('keydown', trap, true);
+    return () => {
+      wide.removeEventListener('change', resize);
+      window.removeEventListener('keydown', trap, true);
+    };
+  }, [mobileOpen, locked, closeNavigation]);
 
   const currentPath = location.split('?')[0]!.split('#')[0]!;
   const browsePage = /^\/(discover)?$/.test(currentPath)
@@ -628,10 +680,11 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
       id, href: domainHref(id) + (query.size ? '?' + query : ''),
     }));
   }, [preferences.settings, sourceNameState.data, browsePage, location]);
+  const isFavoritesRoot = currentPath === '/library' && new URLSearchParams(window.location.search).get('view') !== 'recent';
   const isKeepAliveRoot =
     currentPath === '/' ||
     currentPath === '/discover' ||
-    currentPath === '/library' ||
+    isFavoritesRoot ||
     currentPath === '/downloads' ||
     currentPath === '/settings';
 
@@ -830,7 +883,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
   ) {
     rootDestinations.current['/discover'] = location;
   }
-  if (currentPath === '/library' || currentPath === '/downloads') {
+  if (isFavoritesRoot || currentPath === '/downloads') {
     rootDestinations.current[currentPath] = location;
   }
 
@@ -907,7 +960,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || locked || document.querySelector('dialog:modal')) return;
+      if (event.defaultPrevented || locked || mobileOpen || document.querySelector('dialog:modal')) return;
       const target = event.target as HTMLElement | null;
       const editable =
         target instanceof HTMLInputElement ||
@@ -934,7 +987,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isConsuming, locked, navigate]);
+  }, [isConsuming, locked, mobileOpen, navigate]);
 
   const active = window.location.pathname.startsWith('/offline/')
     ? '/downloads'
@@ -944,7 +997,9 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
         : '/search'
       : routes.find((route) => window.location.pathname.startsWith(route.path))?.path ?? '/discover';
 
-  const rootNavigation =
+  const embeddedHistory = active === '/history' && preferences.settings.showHistoryTab === true &&
+    new URLSearchParams(window.location.search).get('from') === 'library';
+  const rootNavigation = embeddedHistory ||
     /^\/(?:discover|domain(?:\/[^/?#]+)?|library|downloads|settings)?(?:[?#]|$)/.test(location) &&
     !(window.location.pathname === '/settings' && new URLSearchParams(window.location.search).has('section'));
 
@@ -961,17 +1016,11 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
               data-browse={browsePage}
               className={'app-shell' + (rootNavigation ? ' has-root-navigation' : '') + (isConsuming ? ' is-consuming' : '')}
             >
-              <a className="skip-link" tabIndex={0} href="#page-content">{t('跳到页面内容')}</a>
-              {mobileOpen && <div className="nav-scrim" aria-hidden="true" onClick={() => {
-                setMobileOpen(false);
-                document.getElementById('navigation-toggle')?.focus();
-              }} />}
+              <a className="skip-link" inert={mobileOpen} tabIndex={0} href="#page-content">{t('跳到页面内容')}</a>
+              {mobileOpen && <div className="nav-scrim" aria-hidden="true" onClick={() => closeNavigation()} />}
               <aside
-                onBlur={(event) => {
-                  if (mobileOpen && event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)) {
-                    setMobileOpen(false);
-                  }
-                }}
+                role={mobileOpen ? 'dialog' : undefined}
+                aria-modal={mobileOpen || undefined}
                 id="mobile-navigation"
                 className={'sidebar ' + (mobileOpen ? 'mobile-open' : '')}
                 aria-label={t('主导航')}
@@ -979,10 +1028,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                 {mobileOpen ? (
                   <button
                     className="chip nav-close" aria-label={t('关闭导航')}
-                    onClick={() => {
-                      setMobileOpen(false);
-                      document.getElementById('navigation-toggle')?.focus();
-                    }}
+                    onClick={() => closeNavigation()}
                   >
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
                   </button>
@@ -1025,7 +1071,7 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                 </nav>
               </aside>
 
-              <div className="main-column">
+              <div className="main-column" inert={mobileOpen}>
                 <header className="topbar">
                   <button
                     type="button"
@@ -1115,16 +1161,16 @@ function App({ mode: _mode }: { mode: Session['mode'] }) {
                   ) : null}
                   <div id="page-content" tabIndex={-1}>
                     <DesktopBack location={location} navigate={navigate} />
-                    <RouterSwitch location={location} navigate={navigate} incognito={shared.incognito} />
+                    <RouterSwitch location={location} favoritesHref={rootDestinations.current['/library'] ?? '/library'} navigate={navigate} incognito={shared.incognito} />
                     <DesktopScrollTop location={location} />
                     <BrowserProgress />
                   </div>
                 </main>
               </div>
               {rootNavigation ? (
-                <MobileNav
+                <MobileNav inert={mobileOpen}
                   destinations={rootDestinations.current}
-                  active={active === '/subscriptions' ? '/discover' : active}
+                  active={embeddedHistory ? '/library' : active === '/subscriptions' ? '/discover' : active}
                   navigate={navigate}
                 />
               ) : null}
@@ -1155,18 +1201,23 @@ function LocationTrail({
   const nested = ['source', 'work', 'read', 'watch', 'channel', 'post', 'album'].includes(parts[1] ?? '');
   const source = nested ? decodeURIComponent(parts[2] ?? '') : '';
   const state = useAsync(() => (source ? api.source(source) : Promise.resolve(undefined)), [source]);
-  const category = parts[1] === 'domain' ? decodeURIComponent(parts[2] ?? '') : String(state.data?.manifest?.category ?? '');
+  const { settings } = usePreferences();
+  const grouping = settings.homeSourceDomains as Record<string, string> | undefined;
+  const domain = parts[1] === 'domain' ? decodeURIComponent(parts[2] ?? '') :
+    grouping?.[source] ?? String(state.data?.manifest?.category ?? '');
+  const category = hiddenDomains(settings).includes(domain) ? '' : domain;
   const settingsSection = path === '/settings' ? new URLSearchParams(location.split('?')[1] ?? '').get('section') : null;
   const settingsTitle =
     settingsSection && Object.hasOwn(settingsSectionTitles, settingsSection)
       ? settingsSectionTitles[settingsSection as keyof typeof settingsSectionTitles]
       : undefined;
   const label =
+    (path === '/library' && new URLSearchParams(window.location.search).get('view') === 'recent' ? '收藏更新' : undefined) ??
     settingsTitle ??
     routes.find((route) => route.path === path)?.label ??
     (
       {
-        domain: categoryLabels[category] ?? category,
+        domain: category ? categoryLabels[category] ?? category : '发现',
         source: String(state.data?.manifest?.name ?? source),
         work: '作品详情',
         read: '阅读',
@@ -1296,16 +1347,18 @@ function NavLink({ route, active, navigate }: { route: Route; active: boolean; n
 }
 
 function MobileNav({
+  inert,
   active,
   navigate,
   destinations,
 }: {
+  inert: boolean;
   active: string;
   navigate: (to: string) => void;
   destinations: Record<string, string>;
 }) {
   return (
-    <nav className="mobile-nav" aria-label={t('移动端导航')}>
+    <nav className="mobile-nav" inert={inert} aria-label={t('移动端导航')}>
       {[
         { path: '/discover', label: '发现' },
         { path: '/library', label: '收藏' },
@@ -1325,19 +1378,22 @@ function MobileNav({
 
 function RouterSwitch({
   location,
+  favoritesHref,
   navigate,
   incognito,
 }: {
   location: string;
   navigate: (to: string, replace?: boolean) => void;
   incognito?: boolean;
+  favoritesHref: string;
 }) {
   const [path, search] = location.split('#')[0]!.split('?');
   const params = new URLSearchParams(search?.split('#')[0]);
   const query = params.get('q') ?? '';
 
   const isDiscoverRoot = path === '/' || path === '/discover';
-  const isLibraryRoot = path === '/library';
+  const isUpdates = path === '/library' && params.get('view') === 'recent';
+  const isLibraryRoot = path === '/library' && !isUpdates;
   const isDownloadsRoot = path === '/downloads';
   const isSettingsRoot = path === '/settings';
 
@@ -1371,7 +1427,7 @@ function RouterSwitch({
           <Suspense fallback={<PageLoading />}>
             <LibraryPage
               navigate={navigate}
-              view={params.get('view') === 'recent' ? 'recent' : 'favorites'}
+              view="favorites"
               category={params.get('category') ?? ''}
             />
           </Suspense>
@@ -1400,8 +1456,10 @@ function RouterSwitch({
             <GameDownloadRecovery />
           ) : path === '/sites' ? (
             <DiscoverPage sitesOnly navigate={navigate} />
+          ) : isUpdates ? (
+            <LibraryPage key="updates" view="recent" category="" navigate={navigate} />
           ) : path === '/history' ? (
-            <LibraryPage view={params.get('mode') === 'continue' ? 'continue' : 'history'} category="" navigate={navigate} />
+            <LibraryPage key="history" favoritesHref={favoritesHref} view={params.get('mode') === 'continue' ? 'continue' : 'history'} category="" navigate={navigate} />
           ) : path.startsWith('/domain/') ? (
             <DiscoverPage key={path} category={decodeURIComponent(path.split('/')[2] ?? '')} navigate={navigate} />
           ) : path === '/rankings' ? (

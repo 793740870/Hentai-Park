@@ -1910,25 +1910,56 @@
     padding: 10px;
     min-width: 0;
   }
+  .work-heading { display: flow-root; }
+  .work-title { container-type: inline-size; }
   .work-title h1 { margin: 0; line-height: 1.35; overflow-wrap: anywhere; }
-  .work-title .work-title-button {
-    display: block;
-    inline-size: 100%;
+  .work-title .work-title-button, .work-heading .work-title-toggle {
     min-block-size: 44px;
     padding: 0;
     border: 0;
+    border-radius: 0;
     text-align: start;
-    line-height: inherit;
+    font: inherit;
     color: inherit;
     background: transparent;
+    box-shadow: none;
   }
-  .work-title-text {
-  display: block;
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.work-title .chapter-state { white-space: normal; overflow-wrap: anywhere; }
-  .chapter-selection-dialog form { display: grid; gap: 8px; }
+  .work-title .work-title-button { display: block; inline-size: 100%; }
+  .work-title-text, .work-title .work-subtitle {
+    display: block;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .work-title-text { line-height: 1.35; }
+  .work-heading .work-subtitle {
+    margin: 8px 0 0;
+    color: var(--browse-muted);
+    font-size: .875rem;
+    line-height: 1.45;
+  }
+  .work-title[data-long] .work-title-text { font-size: 1.375rem; }
+  @container (width < 30rem) {
+    .work-title .work-title-text { font-size: 1.375rem; }
+    .work-title[data-long] .work-title-text { font-size: 1.125rem; }
+  }
+  .work-title[data-expanded="false"] :is(.work-title-text, .work-subtitle) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    overflow: hidden;
+  }
+  .work-title[data-expanded="false"] .work-subtitle { -webkit-line-clamp: 2; }
+  .work-heading .work-title-toggle {
+    float: inline-end;
+    margin-inline-start: 8px;
+    margin-block-start: 8px;
+    min-inline-size: 44px;
+    color: var(--control-accent);
+    font-size: .875rem;
+    font-weight: 600;
+  }
+  .work-title-toggle:hover { text-decoration: underline; }
   .chapter-selection-dialog, .work-title-dialog {
     width: min(32rem, 90vw);
     max-height: 75dvh;
@@ -1943,7 +1974,7 @@
   .chapter-selection-dialog::backdrop, .work-title-dialog::backdrop { background: rgb(0 0 0 / 45%); }
   .work-title-dialog form { text-align: end; }
   @media (pointer: coarse) {
-    .work-title { -webkit-touch-callout: none; user-select: none; }
+    .work-title :is(.work-title-text, .work-subtitle) { -webkit-touch-callout: none; user-select: none; }
   }
   .work-heading .chapter-state { margin: 8px 0 0; line-height: 1.6; }
   .work-overview-content > p { margin: 0; line-height: 1.6; overflow-wrap: anywhere; }

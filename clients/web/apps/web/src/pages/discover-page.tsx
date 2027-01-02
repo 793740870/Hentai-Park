@@ -2,7 +2,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState, StatusMessage, confirmAction, showToast } from '@hentai-park/design-system';
 import { api, historyScopeKey, type ApiWork, type HistoryEntry, type Source } from '../api.js';
 import { SourceCatalog, navigateClick } from '../app/app-context.js';
-import { FeatureIcon, NavigationIcon, categoryInScope, categoryLabels, discoveryScope, domainHref, domainOrder, homeDomain } from '../browse-ui.js';
+import { FeatureIcon, NavigationIcon, categoryInScope, categoryLabels, discoveryScope, domainHref, domainOrder, homeDomain, hiddenDomains, visibleSource } from '../browse-ui.js';
 import { refreshBrowseSessions } from '../browse-session-cache.js';
 import { HomeSourcePicker, useHomePreferences } from '../home-preferences.js';
 import { siteResponseTimes } from '../site-speed.js';
@@ -19,9 +19,12 @@ import { WorkCard } from '../shared/work-card.js';
 import { isWorkBlocked } from '@hentai-park/domain-model';
 import { DiscoveryTranslation, useDiscoveryTranslation } from '../discovery-translation.js';
 
+// A later visit can recreate the exact same work or chapter on this retained page.
+const historyRevision = (entry: HistoryEntry) => JSON.stringify([historyScopeKey(entry), entry.updatedAt]);
+
 export function DiscoverPage({
   navigate,
-  category,
+  category: requestedCategory,
   sitesOnly = false,
 }: {
   navigate: (to: string) => void;
@@ -31,6 +34,7 @@ export function DiscoverPage({
   const homePreferences = useHomePreferences();
   const translation = useDiscoveryTranslation();
   const prefs = usePreferences();
+  const category = requestedCategory && !hiddenDomains(prefs.settings).includes(requestedCategory) ? requestedCategory : undefined;
   const historyVersion = useServerVersion(['chapter.progressed', 'work.updated', 'account.updated']);
   const params = new URLSearchParams(window.location.search);
   const { dimension, media, orderedDomains } = discoveryScope(prefs.settings, params);
@@ -112,9 +116,10 @@ export function DiscoverPage({
   }, [sources.data]);
 
   /* Zero-scrape Continue Reading strip: uses enriched SQLite fields from GET /api/v1/history directly! */
+  const showContinue = prefs.ready && prefs.settings.showContinueShelf !== false && !sitesOnly;
   const history = useAsync(
     async () => {
-      if (sitesOnly) return [];
+      if (!showContinue || !scope) return [];
       const page = await api.history({ categories: scope, limit: 20, uniqueWorks: true });
       return page.items.map((entry) => {
         const work: ApiWork | undefined = entry.workTitle
@@ -122,6 +127,7 @@ export function DiscoverPage({
               source: entry.source,
               workId: entry.workId,
               title: entry.workTitle,
+              presentation: entry.presentation,
               interactionAvailable: entry.interactionAvailable,
               sourceUrl: '',
               mediaKind: entry.mediaKind ?? 'comic',
@@ -136,20 +142,22 @@ export function DiscoverPage({
         return { entry, work };
       });
     },
-    [scope, retries, sitesOnly],
+    [scope, retries, showContinue],
     undefined,
-    { refreshKey: historyVersion, cacheKey: 'home-history:' + JSON.stringify([scope, sitesOnly]) },
+    { refreshKey: historyVersion, cacheKey: 'home-history:' + JSON.stringify([scope, showContinue]) },
   );
 
   useEffect(() => setHiddenHistory([]), [scope, sitesOnly]);
-  const visibleHistory = (history.data ?? []).filter(({ entry, work }) =>
-    !hiddenHistory.includes(historyScopeKey(entry)) && !(work && isWorkBlocked(work, prefs.settings)),
+  const visibleHistory = (showContinue ? history.data ?? [] : []).filter(({ entry, work }) =>
+    !hiddenDomains(prefs.settings).includes(
+      (prefs.settings.homeSourceDomains as Record<string, string> | undefined)?.[entry.source] ?? entry.category ?? 'other'
+    ) && !hiddenHistory.includes(historyRevision(entry)) && !(work && isWorkBlocked(work, prefs.settings)),
   );
 
   const recentWorks = visibleHistory.flatMap(row => row.work ? [row.work] : []);
   const removeHistory = async (entry: HistoryEntry, title: string, trigger: HTMLButtonElement | null) => {
     if (removingHistory) return;
-    const key = historyScopeKey(entry);
+    const key = historyRevision(entry);
     setRemovingHistory(key);
     try {
       if (!await confirmAction({
@@ -223,7 +231,7 @@ export function DiscoverPage({
       rawSources.map((source, index) => [source.source, source.defaultOrder ?? index]),
     );
     return rawSources
-      .filter((item) => item.installed !== false && item.enabled)
+      .filter((item) => item.installed !== false && item.enabled && visibleSource(item, prefs.settings))
       .sort(
         (a, b) =>
           (responseTimes?.get(a.source) ?? Number.MAX_SAFE_INTEGER) -
@@ -233,7 +241,7 @@ export function DiscoverPage({
           (baselinePositions.get(a.source) ?? Number.MAX_SAFE_INTEGER) -
             (baselinePositions.get(b.source) ?? Number.MAX_SAFE_INTEGER),
       );
-  }, [rawSources, homePreferences.order]);
+  }, [rawSources, homePreferences.order, prefs.settings.hiddenDomains, grouping]);
   const scopeCategorySet = useMemo(() => new Set(scopeCategories), [scopeCategories]);
   const selectedSources = useMemo(
     () => enabled.filter((item) => scopeCategorySet.has(categoryOf(item))),
@@ -404,6 +412,10 @@ export function DiscoverPage({
           onClick={() => setMobilePanel(mobilePanel === 'tools' ? undefined : 'tools')}>
           <NavigationIcon name="scope" />
         </button>
+        {!sitesOnly && mobilePanel === 'tools' && (
+          <a className="chip discover-history-link" href="/history"
+            onClick={event => navigateClick(event, navigate, '/history')}>{t('历史')}</a>
+        )}
         {!sitesOnly && renderable.length > 0 ? (
           <button type="button" className="chip" disabled={refreshing || !prefs.ready || prefs.settings.dataSavingMode !== 'off'} onClick={() => void refreshHome()}>
             {refreshing ? t('正在刷新…') : t('刷新推荐')}
@@ -488,7 +500,7 @@ export function DiscoverPage({
       </div>
 
       {!sources.loading && !sources.error && !selectedSources.length ? (
-        <EmptyState title={t('当前范围没有启用的站点')} detail={t('前往站点管理，安装或启用内容来源')}
+        <EmptyState title={t('当前范围没有启用的站点')} detail={t(hiddenDomains(prefs.settings).length ? '可在站点管理中选择要显示的分类。' : '前往站点管理，安装或启用内容来源')}
           action={<a className="primary-link" href="/sources" onClick={event => navigateClick(event, navigate, '/sources')}>
             {t('管理站点')}
           </a>} />
@@ -534,7 +546,7 @@ export function DiscoverPage({
         </StatusMessage>
       ) : null}
 
-      {!sitesOnly && (history.loading || history.error || visibleHistory.length > 0) ? (
+      {showContinue && (history.loading || history.error || visibleHistory.length > 0) ? (
         <section className="section-block">
           <div className="section-header">
             <h2>{t('继续看')}</h2>
@@ -591,7 +603,8 @@ export function DiscoverPage({
                 <div className="continue-loading-skeleton" role="status" aria-label={t('正在加载')} />
               ) : null}
               {visibleHistory.map(({ entry, work }) => {
-                const workHref = '/work/' + [entry.source, entry.workId].map(encodeURIComponent).join('/');
+                const workHref = (entry.presentation === 'post' ? '/post/' : '/work/') +
+                  [entry.source, entry.workId].map(encodeURIComponent).join('/');
                 const play = entry.nodeType
                   ? ['audio', 'video'].includes(entry.nodeType)
                   : work?.mediaKind === 'video' || work?.mediaKind === 'voice';

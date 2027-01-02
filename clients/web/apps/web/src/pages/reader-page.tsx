@@ -1434,6 +1434,9 @@ function ReaderChapter({
     : undefined;
 
   if (chooseMode) return <VerticalModePrompt cancel={() => navigate(offlineHref ?? workHref)} />;
+  const verticalDownload = immersive && mediaPage && (
+    <MediaDownloadButton source={source} workId={workId} chapterId={chapterId} mediaKind="video" navigate={navigate} />
+  );
   return (
     <ReadingChrome active={!embedded && Boolean(reader && ['comic', 'novel'].includes(reader.mediaKind))}>
       {!embedded && !direct && !immersive ? (
@@ -1542,13 +1545,12 @@ function ReaderChapter({
           {immersive && session && <button className="chip vertical-clean" aria-pressed={session.clean}
             onClick={() => session.setClean(!session.clean)}>{t(session.clean ? '带信息' : '仅视频')}</button>}
           {immersive && reader && !session?.clean && <>
-            {mediaPage && <details className="vertical-more">
+            {verticalDownload && (drama ? <details className="vertical-more">
               <summary>{t('更多')}</summary>
-              {drama && !reader.offlineContent && <a className="chip" href={workHref}
-                onClick={event => navigateClick(event,navigate,workHref)}>{t('作品详情')}</a>}
-              <MediaDownloadButton source={source} workId={workId} chapterId={chapterId}
-                mediaKind="video" navigate={navigate} />
-            </details>}
+              <a className="chip" href={workHref}
+                onClick={event => navigateClick(event,navigate,workHref)}>{t('作品详情')}</a>
+              {verticalDownload}
+            </details> : <div className="vertical-more">{verticalDownload}</div>)}
             <div className="vertical-social">
               <FavoriteButton work={{source,workId,title:reader.workTitle || reader.title || workId}} navigate={navigate} className="chip" />
               {!reader.offlineContent && reader.commentsAvailable &&

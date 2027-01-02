@@ -12,7 +12,7 @@ import { useSourceFeed } from '../source-feed.js';
 import { allPages, api, type ApiWork, type Source } from '../api.js';
 import { navigateClick } from '../app/app-context.js';
 import { clearSiteResponseTimes } from '../site-speed.js';
-import { ContentShelf, NavigationIcon, categoryLabels, domainOrder } from '../browse-ui.js';
+import { ContentShelf, NavigationIcon, categoryLabels, domainOrder, hiddenDomains } from '../browse-ui.js';
 import { pluginText, t } from '../i18n.js';
 import { MaintenanceStatus } from '../maintenance-status.js';
 import { useBackDismissable } from '../native.js';
@@ -33,11 +33,12 @@ import {
   AuthorSearch,
 } from '../author-directory.js';
 import {CollectAuthorQueue} from '../author-playlists.js';
+import { SiteDiagnostics } from '../site-diagnostics.js';
 import { canUninstall, SourceManagement, sourceMoves, SourceSelectionBar } from '../source-management.js';
 // 仅为当前目录请求失败的分页提供原地验证与恢复。
 import { ReadVerification } from '../source-login-controls.js';
 import { categoryTitle, useSiteFilters } from '../site-filters.js';
-import { SourcePackageControls } from '../source-packages-controls.js';
+import { SourcePackageControls, pluginReason } from '../source-packages-controls.js';
 import { SourceAccountSheet, useSiteAccount } from '../shared/source-account-sheet.js';
 import { DirectoryLabel, FilterCheckStatus, isChoice, SourceChoices, SourceDirectory, useOptionValidity } from '../source-directory.js';
 import {
@@ -65,6 +66,13 @@ export function SourceStatus({ source, manifest }: { source: Source; manifest: R
         {t('服务端未返回 manifest，暂时无法安全渲染该站点。')}
       </StatusMessage>
     );
+  }
+  if (source.restriction) {
+    return <StatusMessage tone="warning" title={t('已暂停使用')}>
+      {pluginReason(source.restriction)}
+      {source.restriction.kind === 'minimum' &&
+        <a className="chip" href="/settings?section=about&update=1">{t('检查软件更新')}</a>}
+    </StatusMessage>;
   }
   if (!source.enabled) {
     return (
@@ -695,6 +703,8 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   const [chosen, setChosen] = useState<string[]>([]);
   const installed = state.data?.filter(item => item.installed !== false) ?? [];
   const prefs = usePreferences();
+  const hidden = hiddenDomains(prefs.settings);
+  const order = Array.isArray(prefs.settings.domainOrder) ? prefs.settings.domainOrder as string[] : [];
   const grouping = prefs.settings.homeSourceDomains as Record<string, string> | undefined;
   const categoryOf = (item: {source: string; manifest?: Record<string, unknown>}) => {
     const id = grouping?.[item.source];
@@ -788,7 +798,7 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
   const changeSelected = async (enabled: boolean | 'uninstall', single?: Source) => {
     const removing = enabled === 'uninstall';
     const scope = single ? [single] : selected;
-    const targets = removing ? scope.filter(canUninstall) : scope.filter(item => Boolean(item.enabled) !== enabled);
+    const targets = removing ? scope.filter(canUninstall) : scope.filter(item => !item.restriction && Boolean(item.enabled) !== enabled);
     if (!targets.length || busy) return;
     const label = removing ? t('卸载') : enabled ? t('启用站点') : t('停用站点');
     const names = targets.map(item => String(item.manifest?.name ?? item.source) + ' (' + item.source + ')').join('\n');
@@ -835,6 +845,7 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
     setReview(undefined);
     try {
       const value = (await api.source(source.trim())) as ReviewSource;
+      if (value.candidateRestriction) throw new Error(pluginReason(value.candidateRestriction));
       if (!value.candidate) throw new Error(t('服务端未提供可信候选包'));
       setReview(value);
     } catch (error) {
@@ -908,6 +919,23 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
         }}>{t('安装站点')}</button>}
       </PageHeader>
       <MaintenanceStatus />
+      <details className="browse-tools">
+        <summary>{t('显示的分类')}</summary>
+        <p>{t('隐藏的分类不会出现在发现和搜索中。站点的启停状态不变。')}</p>
+        <div className="multi-pill-group">
+          {[...new Set([...order, ...domainOrder])].map(id => {
+            const shown = !hidden.includes(id);
+            return (
+              <button key={id} type="button" className={shown ? 'chip active' : 'chip'} aria-pressed={shown}
+                disabled={!prefs.ready || prefs.busy}
+                onClick={() => void prefs.save({hiddenDomains: shown ? [...hidden, id] : hidden.filter(key => key !== id)})}>
+                {t(categoryLabels[id] ?? id)}
+              </button>
+            );
+          })}
+        </div>
+        {prefs.error && <p role="alert">{prefs.error}</p>}
+      </details>
       {review ? (
         <SourcePackageReview
           item={review}
@@ -923,6 +951,8 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
       {message ? <p role="status">{message}</p> : null}
       <StateView loading={state.loading} error={state.error} empty={!state.loading && !state.error && !state.data?.length}>
         {filters.controls}
+        <SiteDiagnostics names={Object.fromEntries(visibleInstalled.map(s=>[s.source,String(s.manifest?.name ?? s.source)]))}
+          sources={(selecting ? selected : visibleInstalled).filter(s=>s.enabled).map(s=>s.source)} />
         {selecting ? (
           <SourceSelectionBar visible={visibleInstalled} selected={selected} grouping={grouping} busy={busy}
             onReview={reviewBatch} message={message}
@@ -978,7 +1008,8 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
                 ) : <a href={href} onClick={(event) => navigateClick(event, navigate, href)}>{name}</a>}
                 <div className="site-row-actions">
                   <span className="chapter-state">
-                    {item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')} ·{' '}
+                    {item.restriction ? t('已暂停使用') + ' · ' + pluginReason(item.restriction) :
+                      item.installed === false ? t('未安装') : item.enabled ? t('已启用') : t('已停用')} ·{' '}
                     {categoryTitle(categoryOf(item))} · {String(item.manifest?.version ?? '')}
                   </span>
                   {!selecting && item.installed !== false ? (
@@ -986,7 +1017,7 @@ export function SourcesPage({ navigate }: { navigate: (to: string) => void }) {
                       type="button"
                       className={removable ? 'chip danger-action' : 'chip'}
                       aria-label={t(removable ? '卸载' : item.enabled ? '停用站点' : '启用站点') + ' · ' + name}
-                      disabled={busy}
+                      disabled={busy || (!!item.restriction && !removable)}
                       onClick={event => {
                         event.currentTarget.focus({ preventScroll: true });
                         void changeSelected(removable ? 'uninstall' : !item.enabled, item);
@@ -1174,6 +1205,7 @@ export function SourcePage({
     setMessage('');
     try {
       const value = (await api.source(source)) as ReviewSource;
+      if (value.candidateRestriction) throw new Error(pluginReason(value.candidateRestriction));
       if (!value.candidate) throw new Error(t('服务端未提供可信候选包'));
       setReview(value);
     } catch (error) {
@@ -1282,8 +1314,11 @@ export function SourcePage({
               {t('短视频')}
             </button>
           ) : null}
-          <button
+          {result && <button
+            type="button"
             className="chip"
+            aria-controls="source-management"
+            aria-label={t('站点设置')}
             onClick={() => {
               const panel = document.getElementById('source-management') as HTMLDetailsElement | null;
               if (panel) {
@@ -1293,8 +1328,8 @@ export function SourcePage({
               }
             }}
           >
-            <span className="mobile-browse-only"><NavigationIcon name="more" /></span><span className="browse-action-label">{t('更多')}</span>
-          </button>
+            <span className="mobile-browse-only"><NavigationIcon name="/settings" /></span><span className="browse-action-label">{t('站点设置')}</span>
+          </button>}
         </PageHeader>
 
         <div className="source-quick-actions" role="group" aria-label={t('站点工具')}>
@@ -1653,17 +1688,19 @@ export function SourcePage({
           <div className="action-row">
             <button
               className="secondary-link"
-              disabled={busy}
+              disabled={busy || !!result[0].restriction}
               onClick={() => void run('enable', { enabled: !result[0].enabled })}
             >
               {result[0].enabled ? t('停用站点') : t('启用站点')}
             </button>
-            <button className="secondary-link" disabled={busy} onClick={() => void prepareUpdate()}>
+            {result[0].candidateRestriction && !result[0].restriction &&
+              <span className="chapter-state">{pluginReason(result[0].candidateRestriction)}</span>}
+            <button className="secondary-link" disabled={busy || !!result[0].candidateRestriction} onClick={() => void prepareUpdate()}>
               {details?.installed === false ? t('安装') : t('更新')}
             </button>
             <button
               className="secondary-link"
-              disabled={busy || details?.installed === false}
+              disabled={busy || details?.installed === false || !result[0].rollbackVersion}
               onClick={async () => {
                 const current = result[0].version ?? manifest.version;
                 const target = result[0].rollbackVersion;
@@ -1715,7 +1752,6 @@ export function SourcePage({
               source={source}
               manifest={manifest}
               enabled={details?.enabled === true}
-              onOpenAccount={hasAccount ? openAccount : undefined}
               account={account}
               managedVersion={managedVersion}
             />

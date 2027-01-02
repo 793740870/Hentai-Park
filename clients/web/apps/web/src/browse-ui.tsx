@@ -106,6 +106,14 @@ export function homeDomain(item: Source, grouping?: Record<string, string>) {
   return group && domainOrder.includes(group) ? group : String(item.manifest?.category ?? 'other');
 }
 
+export function hiddenDomains(settings: Record<string, unknown>): string[] {
+  return Array.isArray(settings.hiddenDomains) ? settings.hiddenDomains as string[] : [];
+}
+
+export function visibleSource(item: Source, settings: Record<string, unknown>) {
+  return !hiddenDomains(settings).includes(homeDomain(item, settings.homeSourceDomains as Record<string, string> | undefined));
+}
+
 export function discoveryScope(settings: Record<string, unknown>, params: URLSearchParams) {
   const urlDim = params.get('dimension');
   const urlMedia = params.get('media');
@@ -124,7 +132,7 @@ export function discoveryScope(settings: Record<string, unknown>, params: URLSea
 
   const ordered = Array.isArray(settings.domainOrder) ? settings.domainOrder as string[] : [];
   const orderedDomains = [...new Set([...ordered, ...domainOrder])].filter(
-    id => domainOrder.includes(id) && categoryInScope(id, dimension, media),
+    id => domainOrder.includes(id) && !hiddenDomains(settings).includes(id) && categoryInScope(id, dimension, media),
   );
   return { dimension, media, orderedDomains };
 }

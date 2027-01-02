@@ -1,11 +1,19 @@
 import { useId, useState, type MouseEventHandler } from 'react';
 import { preferenceDefinitions as defaults } from '@hentai-park/domain-model';
-import { preferenceLabel } from './preference-fields.js';
+import { comicGroups, novelGroups, preferenceDescription, preferenceLabel, shelfGroups } from './preference-fields.js';
 import { settingsSectionTitles as titles } from './app/app-context.js';
 import { languageNames, t } from './i18n.js';
 import { PageHeader } from './page-ui.js';
 
 type Section = keyof typeof titles;
+
+const directory: [string, (Section | 'sites')[]][] = [
+  ['界面与浏览', ['appearance', 'search', 'filter']],
+  ['阅读与播放', ['reading', 'playback', 'shortVideo']],
+  ['书库', ['shelf', 'subscriptions']],
+  ['站点与服务', ['sites', 'network', 'tavern']],
+  ['应用与数据', ['privacy', 'storage', 'backup', 'about']],
+];
 
 const symbols: Record<Section | 'sites', string> = {
   appearance: 'M21 12a9 9 0 1 0-9 9c3 0 0-5 3-5h2q4 0 4-4ZM7 10v1m4-5v1m5 1v1',
@@ -29,24 +37,25 @@ const symbols: Record<Section | 'sites', string> = {
 // headings and explanatory text without mounting the editors or reading values.
 const sectionLabels: Record<string, string[]> = {
   appearance: ['主题', '主题强调色', '自定义强调色', '界面语言', '首页内容与顺序', '站点顺序', '选择展示站点', '测速并自动排序'],
-  reading: ['漫画阅读', '小说阅读', '重置滤镜'],
-  shelf: ['管理分类', '查看后台下载与进度', '同时下载站点数', '每站同时下载任务数', '每任务同时下载资源数'],
-  tavern: ['已保存模型连接', '新连接', '服务地址', 'API密钥', '模型', '拉取模型列表', '系统提示词（可选）'],
+  reading: [...comicGroups, ...novelGroups].map(group => group.title).concat('漫画阅读', '小说阅读', '重置滤镜'),
+  shelf: [...shelfGroups.map(group => group.title), '同时下载上限', '历史记录显示位置', '继续看', '管理分类', '查看后台下载与进度', '同时下载的站点数', '每个站点同时下载的任务数', '每个任务同时下载的文件数'],
+  sites: ['站点管理'],
+  tavern: ['模型连接设置', 'AI连接设置', '已保存模型连接', '新连接', '服务地址', 'API密钥', '模型', '拉取模型列表', '系统提示词（可选）'],
   search: ['标签词包', '内容翻译', '启用内容和多语言搜索翻译', '按站点语言补充译词，无痕模式下暂停', '排除聚合搜索站点', '搜索翻译目标语言',
     '手动或自动翻译时，文字会发送至 Google 翻译。若遇限流或连接故障，文字会发送至微软翻译。原文始终保留。'],
-  network: ['管理站点与验证状态', '实例网络', '出站代理', '自定义 DoH', '允许内网代理', '允许 TUN Fake-IP', '酒馆模型', '允许回环地址', '可信内网模型地址'],
+  network: ['管理站点与验证状态', '实例网络', '出站代理', '自定义加密 DNS 地址（DoH）', '允许内网代理', '允许 TUN Fake-IP', '酒馆模型', '允许回环地址', '可信内网模型地址'],
   privacy: ['暂停记录历史、阅读进度与已读状态', '暂停在线联想和自动联网检查。酒馆临时会话不会保存。',
-    '在线搜索联想', '开启后，输入中的关键词、链接或编号会发送给本实例，并可能发送给站点。无痕模式下暂停。',
-    '模糊封面', '启用应用锁', '应用锁 PIN', '立即锁定', '已确认18+', '退出会话',
+    '联网获取搜索建议', '开启后，输入中的关键词、链接或编号会发送给本实例，并可能发送给站点。无痕模式下暂停。',
+    '模糊封面', '启用应用锁', '应用锁 PIN', '立即锁定', '我已年满 18 周岁', '退出会话',
     '应用锁触发时以毛玻璃遮罩锁定画面，不会卸载阅读或播放进度。'],
-  subscriptions: ['启用后台订阅检查', '订阅检查周期（分钟）', '订阅更新通知'],
-  filter: ['近期屏蔽更改', '隐藏仅预览内容', '屏蔽词（每行一个）', '屏蔽作者（每行一个）', '屏蔽作品（每行一个source:id）',
-    '新增屏蔽规则', '屏蔽词别名', '作者关联作品', '启用预设', '同时匹配标题', '启用强规则'],
+  subscriptions: ['自动检查订阅更新', '订阅检查周期（分钟）', '接收订阅更新通知'],
+  filter: ['近期屏蔽更改', '隐藏只有预览的作品', '屏蔽词（每行一个）', '屏蔽作者（每行一个）', '屏蔽作品（每行一个，格式为站点 ID:作品 ID）',
+    '新增屏蔽规则', '屏蔽词别名', '作者关联作品', '启用预设', '同时匹配标题', '匹配更宽泛的关键词'],
   storage: ['浏览器缓存', '仅清除当前浏览器中的缓存，不删除收藏或下载。', '清除主页数据缓存', '清除封面缓存',
-    '实例下载', '删除已读章节的下载', '书库数据库', '全部下载', '备份文件',
-    '清除某个站点的 Cookie', '清除 Cookie 可能使此实例退出所选站点。'],
-  backup: ['加密备份', '备份密码', '导出 .parkbak 备份', '导出 JSON 备份', '导入备份', '备份合并预览',
-    '下载元数据', '站点Cookie（敏感）'],
+    '服务器上的下载文件', '删除已读章节的下载文件', '服务器存储用量', '书库数据库', '全部下载', '备份文件',
+    '清除站点 Cookie', '清除后可能需要重新登录或再次通过站点验证。'],
+  backup: ['导出备份', '书库备份不含离线章节和媒体缓存。', '用密码加密备份', '备份密码', '导出 .parkbak 备份', '导出 JSON 备份', '导入备份', '备份合并预览',
+    '下载任务记录（不含文件）', '站点Cookie（敏感）'],
   about: ['运行与诊断日志', '开源许可与声明', '关于与诊断'],
 };
 
@@ -59,8 +68,8 @@ export function SettingsIndex({ server, section, active, settings, link, unsaved
   settings: Record<string, unknown>;
   link: MouseEventHandler<HTMLAnchorElement>;
 }) {
-  const saving = settings.dataSavingMode === 'super' ? t('站点也不自动加载作品')
-    : settings.dataSavingMode === 'standard' ? t('主页只显示站点入口') : t('已关闭');
+  const saving = settings.dataSavingMode === 'super' ? t('首页和站点页均不自动加载作品')
+    : settings.dataSavingMode === 'standard' ? t('首页只显示站点入口') : t('已关闭');
   const summary: Record<string, string> = {
     appearance:
       t(settings.theme === 'system' ? '跟随系统' : settings.theme === 'light' ? '浅色' : '深色') +
@@ -68,49 +77,26 @@ export function SettingsIndex({ server, section, active, settings, link, unsaved
       (languageNames[String(settings.language ?? '')] ?? t('跟随系统')),
     reading: t('朗读速度') + ' · ' + String(settings.novelSpeechRate ?? 1) + '×',
     playback: t('播放速度') + ' · ' + String(settings.playbackRate ?? defaults.playbackRate.default) + '×',
-    tavern: t('AI连接设置'),
-    shortVideo: t('预加载') + ' ' + String(settings.shortVideoPreloadCount ?? defaults.shortVideoPreloadCount.default) + ' · ' + t('保留已看') + ' ' + String(settings.shortVideoRetainedCount ?? defaults.shortVideoRetainedCount.default),
-    shelf: t('自动下载新章节') + ' · ' + t(settings.autoDownloadNew ? '已启用' : '已关闭')
-      + (settings.deleteAfterRead ? ' · ' + t('读完后删除下载') : ''),
+    tavern: t('酒馆模型'),
+    shortVideo: t('提前加载的视频数') + ' ' + String(settings.shortVideoPreloadCount ?? defaults.shortVideoPreloadCount.default) + ' · ' + t('保留供回看的视频数') + ' ' + String(settings.shortVideoRetainedCount ?? defaults.shortVideoRetainedCount.default),
+    shelf: t('自动下载收藏作品的新章节') + ' · ' + t(settings.autoDownloadNew ? '已启用' : '已关闭')
+      + (settings.deleteAfterRead ? ' · ' + t('自动删除已读章节的下载文件') : ''),
     search: t('启用内容和多语言搜索翻译') + ' · ' + t(settings.contentTranslationEnabled ? '已启用' : '已关闭'),
-    network: t('省流量模式') + ' · ' + saving + ' · ' + t('图片同时加载数') + ' ' + String(settings.imageConcurrency ?? defaults.imageConcurrency.default),
+    network: t('省流量模式') + ' · ' + saving + ' · ' + t('同时加载的图片数上限') + ' ' + String(settings.imageConcurrency ?? defaults.imageConcurrency.default),
     privacy: [settings.incognito ? t('无痕模式') : '', settings.coverBlur ? t('模糊封面') : '', settings.appLockEnabled ? t('应用锁') : ''].filter(Boolean).join(' · ') || t('无痕模式') + ' · ' + t('已关闭'),
-    storage: t('缓存与本地数据') + ' · ' + String(settings.cacheLimitMb ?? defaults.cacheLimitMb.default) + ' MiB',
-    subscriptions: t(settings.subscriptionsEnabled === false ? '已关闭' : '自动检查'),
+    storage: t('服务器图片与相册缓存上限') + ' · ' + String(settings.cacheLimitMb ?? defaults.cacheLimitMb.default) + ' MiB',
+    subscriptions: t('自动检查订阅更新') + ' · ' + t(settings.subscriptionsEnabled === false ? '已关闭' : '已启用'),
     filter: t('屏蔽词') + ' · ' + (Array.isArray(settings.blockedWords) ? settings.blockedWords.length : 0),
     backup: '.parkbak · JSON',
     about: 'HentaiPark · AGPL-3.0',
   };
 
-  const groups: Array<{ title: string; items: Array<{ key: string; title: string; href: string }> }> = [
-    {
-      title: '使用',
-      items: ['appearance', 'reading', 'playback', 'shortVideo', 'shelf', 'search', 'tavern'].map((key) => ({
-        key,
-        title: titles[key as Section],
-        href: '/settings?section=' + key,
-      })),
-    },
-    {
-      title: '连接与隐私',
-      items: ['network', 'privacy', 'subscriptions', 'filter'].map((key) => ({
-        key,
-        title: titles[key as Section],
-        href: '/settings?section=' + key,
-      })),
-    },
-    {
-      title: '数据',
-      items: [
-        { key: 'sites', title: '站点', href: '/sources' },
-        ...['storage', 'backup', 'about'].map((key) => ({
-          key,
-          title: titles[key as Section],
-          href: '/settings?section=' + key,
-        })),
-      ],
-    },
-  ];
+  const groups = directory.map(([title, keys]) => ({
+    title,
+    items: keys.map(key => key === 'sites'
+      ? { key, title: '站点', href: '/sources' }
+      : { key, title: titles[key], href: '/settings?section=' + key }),
+  }));
   const [query, setQuery] = useState('');
 
   const term = query.trim().toLocaleLowerCase();
@@ -124,7 +110,8 @@ export function SettingsIndex({ server, section, active, settings, link, unsaved
       if (matches(t(group.title)) || matches(t(item.title)) || matches(preview) || (dirty && matches(t('尚未保存')))) {
         return [{ ...item, preview: dirty && !term ? '' : preview }];
       }
-      const labels = [...(keyGroups[key] ?? []).map(preferenceLabel), ...(sectionLabels[key] ?? [])];
+      const preferences = keyGroups[key] ?? [];
+      const labels = [...preferences.map(preferenceLabel), ...(sectionLabels[key] ?? []), ...preferences.map(preferenceDescription)];
       if (server && key === 'privacy') labels.push('实例账号', '用户名', '新密码');
       const hit = labels.find(label => label && matches(t(label)));
       return hit ? [{ ...item, preview: t(hit) }] : [];
@@ -157,7 +144,7 @@ export function SettingsIndex({ server, section, active, settings, link, unsaved
             >
               <svg className="setting-symbol" width="21" height="21" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" aria-hidden="true">
-                <path d={symbols[item.key as keyof typeof symbols]} />
+                <path d={symbols[item.key]} />
               </svg>
               <span>
                 <strong>{t(item.title)}</strong>

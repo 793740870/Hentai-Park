@@ -61,18 +61,34 @@ export function useVerticalPlayback(enabled: boolean, change: Change, repeat = f
       latest.current.change(delta < 0 ? -1 : 1, video, false);
     };
     let drag: {video: HTMLVideoElement | null; id: number; x: number; y: number; at: number; vertical: boolean} | undefined;
-    const reset = () => {
+    let rebound: Animation | undefined;
+    const endDrag = (animate: boolean) => {
       if (drag?.vertical && drag.video) {
         const {video} = drag;
         const translate = video.style.translate;
         video.style.removeProperty('translate');
-        if (translate && !matchMedia('(prefers-reduced-motion: reduce)').matches)
-          video.animate([{translate}, {translate:'0 0'}], {duration: 155, easing:'ease-out'});
+        if (animate && translate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          const motion = video.animate([{translate}, {translate:'0 0'}], {duration: 155, easing:'ease-out'});
+          rebound = motion;
+          motion.onfinish = () => { if (rebound === motion) rebound = undefined; };
+        }
       }
       drag = undefined;
     };
+    const reset = () => endDrag(true);
+    const stopMotion = () => {
+      endDrag(false);
+      rebound?.cancel();
+      rebound = undefined;
+    };
+    const changeMode = () => {
+      stopMotion();
+      wheel.delta = 0;
+      wheel.time = 0;
+      wheel.stepped = false;
+    };
     const down = (event: PointerEvent) => {
-      reset();
+      stopMotion();
       const video = current();
       if (event.pointerType === 'touch' && (document.fullscreenElement || stage.hasAttribute('data-viewport-playback')) && event.clientY < 56) return;
       if (video === undefined || (video?.controls && !video.error) || !event.isPrimary || event.button !== 0 || !accepts(event.target, video)) return;
@@ -98,6 +114,10 @@ export function useVerticalPlayback(enabled: boolean, change: Change, repeat = f
       reset();
       if (step && video === current()) latest.current.change(dy < 0 ? 1 : -1, video, false);
     };
+    // Both the native fullscreen target and the viewport fallback belong to this stage.
+    const viewport = new MutationObserver(changeMode);
+    viewport.observe(stage, {attributes:true, attributeFilter:['data-viewport-playback']});
+    stage.addEventListener('fullscreenchange', changeMode);
     root.addEventListener('keydown', key);
     root.addEventListener('wheel', scroll, {passive:false});
     root.addEventListener('ended', ended, true);
@@ -107,7 +127,9 @@ export function useVerticalPlayback(enabled: boolean, change: Change, repeat = f
     root.addEventListener('pointercancel', reset, true);
     root.addEventListener('lostpointercapture', reset, true);
     return () => {
-      reset();
+      viewport.disconnect();
+      stage.removeEventListener('fullscreenchange', changeMode);
+      stopMotion();
       root.removeEventListener('keydown', key);
       root.removeEventListener('wheel', scroll);
       root.removeEventListener('ended', ended, true);

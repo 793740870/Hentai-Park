@@ -83,7 +83,10 @@ export type Session = {
 export type SearchSuggestion = { keyword: string; label: string; subtitle?: string };
 export type SuggestionSelection = { sources?: string; category?: string; aggregate?: 'true' };
 
+export type PluginRestriction = {kind:'minimum'|'maximum'|'api';version:string};
 export type Source = {
+  restriction?: PluginRestriction;
+  candidateRestriction?: PluginRestriction;
   bundledUpdate?: boolean;
   homeScope?: string;
   source: string;
@@ -110,6 +113,7 @@ export type WorkReaderMode = { mode: ComicReaderMode | null; version: number };
 export type ApiWork = {
   source: string;
   workId: string;
+  visitEpoch?: string;
   characterCount?: number;
   interactionAvailable?: boolean;
   relatedAvailable?: boolean;
@@ -367,6 +371,7 @@ export type DomainEvent = Omit<Partial<ModelDomainEvent<Record<string, unknown>>
   eventType: EventType | 'sync.required' | 'download.telemetry';
 };
 export type HistoryEntry = {
+  presentation?: ApiWork['presentation'];
   interactionAvailable?: boolean;
   nodeType?: VoiceNodeType | null;
   source: string;
@@ -898,6 +903,7 @@ export const api = {
     body: {
       query: string;
       keywords?: string[];
+      aggregate?: boolean;
       sources?: string[];
       mediaKind?: string;
       category?: string;
@@ -1072,6 +1078,10 @@ export const api = {
           { scope: { source, categories: categories === undefined ? undefined : categories.split(',').filter(Boolean) } }),
         requestKey: requestKey(),
       }),
+    }),
+  recordWorkVisit: (source: string, workId: string, visitEpoch: string) =>
+    request<{ saved: boolean }>('/api/v1/history', {
+      method: 'POST', body: JSON.stringify({ source, workId, visitEpoch, requestKey: requestKey() }), keepalive: true,
     }),
   saveHistory: (
     source: string,

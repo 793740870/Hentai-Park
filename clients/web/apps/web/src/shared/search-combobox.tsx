@@ -135,7 +135,7 @@ export function SearchBox({
     source,
     sources: selected && JSON.stringify(selected),
     category: !suggestionSources && category ? category : undefined,
-    excluded: JSON.stringify(prefs.settings.aggregateExcluded),
+    excluded: JSON.stringify([prefs.settings.aggregateExcluded, prefs.settings.hiddenDomains, prefs.settings.homeSourceDomains]),
   });
 
   useEffect(() => {

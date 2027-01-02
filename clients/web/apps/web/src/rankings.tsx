@@ -5,7 +5,7 @@ import { AdaptiveSheet, EmptyState, StatusMessage, showToast } from '@hentai-par
 import { ApiError, expiredCursor, allPages, api, type ApiWork, type RankingItem, type Source } from './api.js';
 import { DiscoveryTitle } from './discovery-translation.js';
 import { useChoiceLabel } from './language-tools.js';
-import { categoryLabels } from './browse-ui.js';
+import { categoryLabels, hiddenDomains, visibleSource } from './browse-ui.js';
 import { CoverImage } from './cover-image.js';
 import {
   detailPreferenceKey,
@@ -212,10 +212,13 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
 
   const sources = useRankingQuery(() => allPages(api.sources), 'sources:' + revision);
 
+  const visibleSites = useMemo(() => prefs.ready
+    ? (sources.data ?? []).filter(item => visibleSource(item, prefs.settings)) : [],
+    [sources.data, prefs.ready, prefs.settings.hiddenDomains, prefs.settings.homeSourceDomains]);
   const allBoards = useMemo<BoardEntry[]>(() => {
     const commercial: BoardEntry[] = [];
     const community: BoardEntry[] = [];
-    for (const src of sources.data ?? []) {
+    for (const src of visibleSites) {
       if (src.installed === false || !src.enabled || !Array.isArray(src.manifest?.rankings)) continue;
       const manifest = src.manifest ?? {};
       const sourceName = pluginText(manifest, String(manifest.name ?? src.source));
@@ -225,6 +228,7 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
         const key = typeof raw.key === 'string' ? raw.key : '';
         if (!key) continue;
         const category = typeof raw.category === 'string' && raw.category ? raw.category : defaultCategory;
+        if (hiddenDomains(prefs.settings).includes(category)) continue;
         const section = typeof raw.section === 'string' && raw.section ? raw.section : (rankingOnly ? 'market' : 'site');
         const kind = typeof raw.kind === 'string' && raw.kind ? raw.kind : 'work';
         if (!(SECTION_ORDER as readonly string[]).includes(section) || !(KIND_ORDER as readonly string[]).includes(kind)) continue;
@@ -249,7 +253,7 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
       }
     }
     return [...commercial, ...community];
-  }, [sources.data]);
+  }, [visibleSites, prefs.settings.hiddenDomains]);
 
   const categories = useMemo(() => {
     const order = Array.isArray(prefs.settings.domainOrder) ? (prefs.settings.domainOrder as string[]) : [];
@@ -292,13 +296,13 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
   const activeCategory = activeBoard?.category || categoryParam || '';
 
   const searchSites = useMemo(
-    () => (activeCategory ? rankingSearchChoices(sources.data ?? [], activeCategory, prefs.settings.homeSourceOrder) : []),
-    [sources.data, activeCategory, prefs.settings.homeSourceOrder],
+    () => (activeCategory ? rankingSearchChoices(visibleSites, activeCategory, prefs.settings.homeSourceOrder) : []),
+    [visibleSites, activeCategory, prefs.settings.homeSourceOrder],
   );
   const searchTarget = rankingTarget(prefs.settings[preferenceKey(activeCategory)], searchSites);
   const detailSites = useMemo(
-    () => (activeCategory ? rankingDetailChoices(sources.data ?? [], activeCategory, activeSource) : []),
-    [sources.data, activeCategory, activeSource],
+    () => (activeCategory ? rankingDetailChoices(visibleSites, activeCategory, activeSource) : []),
+    [visibleSites, activeCategory, activeSource],
   );
   const detailPrefRaw = activeCategory ? prefs.settings[detailPreferenceKey(activeCategory)] : '';
   const detailPref = typeof detailPrefRaw === 'string' && detailSites.some((s) => s.source === detailPrefRaw) ? detailPrefRaw : '';
@@ -848,8 +852,8 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
             const originForCat = allBoards.some((b) => b.sourceKey === activeSource && b.category === cat)
               ? activeSource
               : undefined;
-            const dSites = rankingDetailChoices(sources.data ?? [], cat, originForCat);
-            const sSites = rankingSearchChoices(sources.data ?? [], cat, prefs.settings.homeSourceOrder);
+            const dSites = rankingDetailChoices(visibleSites, cat, originForCat);
+            const sSites = rankingSearchChoices(visibleSites, cat, prefs.settings.homeSourceOrder);
             const dKey = detailPreferenceKey(cat);
             const sKey = preferenceKey(cat);
             const dVal = typeof prefs.settings[dKey] === 'string' && dSites.some((s) => s.source === prefs.settings[dKey])
@@ -905,7 +909,7 @@ export function RankingsPage({ search, navigate }: { search: string; navigate: (
           category={resolving.category}
           origin={resolving.origin}
           pinned={resolving.pinned}
-          candidates={rankingDetailChoices(sources.data ?? [], resolving.category, resolving.origin)}
+          candidates={rankingDetailChoices(visibleSites, resolving.category, resolving.origin)}
           navigate={navigate}
           onClose={() => setResolving(null)}
         />

@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { EmptyState, SegmentedTabs, StatusMessage, confirmAction } from '@hentai-park/design-system';
+import { EmptyState, StatusMessage, confirmAction } from '@hentai-park/design-system';
 import { workIdentityKey } from '@hentai-park/domain-model';
 import { ApiError, type Source, allPages, api, historyScopeKey, request, type ApiWork, type LibraryEntry, type LibraryUpdateItem } from '../api.js';
 import {openFromList} from '../playback-list.js';
@@ -81,7 +81,9 @@ export function LibraryPage({
   navigate,
   view,
   category,
+  favoritesHref = '/library',
 }: {
+  favoritesHref?: string;
   navigate: (to: string, replace?: boolean) => void;
   view: 'favorites' | 'history' | 'continue' | 'recent';
   category: string;
@@ -507,20 +509,24 @@ export function LibraryPage({
     ...sourceFilter,
   ])];
 
+  const historyTab = p.showHistoryTab === true && !remote &&
+    (view === 'favorites' || (historyMode && params.get('from') === 'library'));
+  const updatesLink = view === 'favorites' && !selecting && !selected.length ? (
+    <a className="chip shelf-updates" href="/library?view=recent"
+       onClick={event => navigateClick(event, navigate, '/library?view=recent')}>{t('近期更新')}</a>
+  ) : null;
+
   return (
     <>
-      <PageHeader title={t(historyMode ? '历史' : remote ? '原站收藏' : '书架')}>
-        {!remote && (!emptyShelf || !!updatesFeed.data?.items.length) && !historyMode ? (
-          <SegmentedTabs
-            ariaLabel={t('书架视图')}
-            value={view === 'recent' ? 'recent' : 'favorites'}
-            onChange={(next) => navigate(next === 'recent' ? '/library?view=recent' : '/library')}
-            items={[
-              { value: 'favorites', label: t('收藏') },
-              { value: 'recent', label: t('更新'), badge: updatesFeed.data?.cursor ? undefined : updatesFeed.data?.items.length || undefined },
-            ]}
-          />
-        ) : null}
+      <PageHeader title={t(historyMode ? '历史' : remote ? '原站收藏' : view === 'recent' ? '收藏更新' : '收藏')}>
+        {historyTab && (
+          <nav className="shelf-tabs" aria-label={t('书架视图')}>
+            {historyMode ? <a href={favoritesHref} onClick={event => navigateClick(event, navigate, favoritesHref)}>{t('收藏')}</a>
+              : <span aria-current="page">{t('收藏')}</span>}
+            {historyMode ? <span aria-current="page">{t('历史')}</span>
+              : <a href="/history?from=library" onClick={event => navigateClick(event, navigate, '/history?from=library')}>{t('历史')}</a>}
+          </nav>
+        )}
         {remote && <a className="chip" href={url({favoriteSite: ''})}
           onClick={event => navigateClick(event, navigate, url({favoriteSite: ''}))}>{t('本地收藏')}</a>}
         {view === 'favorites' && !selecting && !selected.length && origins.length > 0 &&
@@ -532,13 +538,6 @@ export function LibraryPage({
               {String(site.manifest?.name ?? site.source)}
             </option>)}
           </select>}
-        <a
-          className="shelf-history-link"
-          href={historyMode ? '/library' : '/history'}
-          onClick={(event) => navigateClick(event, navigate, event.currentTarget.getAttribute('href')!)}
-        >
-          {t(historyMode ? '书架' : '历史')} <span aria-hidden="true">›</span>
-        </a>
         {historyMode && clearCount > 0 ? (
           <button className="chip danger-action" disabled={selectionBusy || !clearCount || !!selected.length}
             onClick={() => void clearHistoryScope()}>
@@ -619,7 +618,7 @@ export function LibraryPage({
 
       {!emptyHistory && <ShelfTools reveal={manage} compact={emptyShelf} title={t(historyMode ? '搜索' : '查找收藏')} value={filter}
         onChange={value => navigate(url({ q: value, page: '' }), true)} total={total}
-        lookup={!emptyShelf && view !== 'recent'}
+        lookup={!emptyShelf && view !== 'recent'} lookupAction={updatesLink}
         filtered={historyMode ? Boolean(historySource || historyCategories) :
           !!(sourceFilter.length || p.libraryFilterKind !== 'all' || p.libraryFilterDownloaded || p.libraryFilterUnread)}>
         {!emptyShelf && !emptyHistory && view !== 'recent' && (
@@ -725,7 +724,7 @@ export function LibraryPage({
             {checking ? t('取消') : t('检查收藏更新')}
           </button>
         </div>}
-        {!historyMode && (
+        {view === 'favorites' && (
           <div className="shelf-management">
             <AuthorShelf />
             <details ref={management} className="browse-tools">
@@ -768,7 +767,8 @@ export function LibraryPage({
             <ul className={'chapter-list ' + (display === 'grid' ? 'history-grid' : '')}>
               {visibleHistory.map((entry) => {
                 const work = byKey.get(workIdentityKey({ source: entry.source, id: entry.workId }));
-                const workHref = '/work/' + [entry.source, entry.workId].map(encodeURIComponent).join('/');
+                const workHref = (entry.presentation === 'post' ? '/post/' : '/work/') +
+                  [entry.source, entry.workId].map(encodeURIComponent).join('/');
                 const play = entry.nodeType
                   ? ['audio', 'video'].includes(entry.nodeType)
                   : (entry.mediaKind ?? work?.mediaKind) === 'video' || (entry.mediaKind ?? work?.mediaKind) === 'voice';

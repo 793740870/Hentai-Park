@@ -126,7 +126,7 @@ export function InstanceNetwork({ session }: { session: Session }) {
       <label>{t('允许内网代理')}
         <input type="checkbox" role="switch" name="allowLocalProxy" defaultChecked={value.allowLocalProxy} />
       </label>
-      <label>{t('自定义 DoH')}
+      <label>{t('自定义加密 DNS 地址（DoH）')}
         <input type="url" name="doh" dir="ltr" autoComplete="off" defaultValue={value.doh}
           placeholder="https://dns.google/dns-query" />
       </label>

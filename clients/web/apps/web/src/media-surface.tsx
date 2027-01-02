@@ -1,6 +1,7 @@
 import { usePreferences } from './preferences.js';
+import { useAdjustmentHint } from './adjustment-hint.js';
 import { playbackTime as time, timelineStyle, useSeekPreview } from './seek-preview.js';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { t } from './i18n.js';
 import './media-surface.css';
 
@@ -124,10 +125,12 @@ export function MediaSurface({
   const panelId = useId();
   const [full, setFull] = useState(false);
   const [brightness, setBrightness] = useState(1);
+  const [feedback, flash] = useAdjustmentHint();
   const [transform, setTransform] = useState({ x: 0, y: 0, scale: 1, angle: 0 });
   const pinch = useRef<{ x: number; y: number; distance: number; angle: number; start: typeof transform } | null>(null);
   const resetPicture = () => {
     pinch.current = null;
+    flash('');
     setBrightness(1);
     setTransform({ x: 0, y: 0, scale: 1, angle: 0 });
   };
@@ -143,13 +146,8 @@ export function MediaSurface({
       angle: (Math.atan2(b.clientY - a.clientY, b.clientX - a.clientX) * 180) / Math.PI,
     };
   };
-  const [feedback, setFeedback] = useState('');
-  const notice = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const flash = (text: string) => {
-    clearTimeout(notice.current);
-    setFeedback(text);
-    notice.current = setTimeout(() => setFeedback(''), 850);
-  };
+  const showVolume = (element: HTMLMediaElement) =>
+    flash(element.muted ? t('静音') : t('音量') + ' ' + Math.round(element.volume * 100) + '%');
   const reveal = () => {
     setAwake(true);
     clearTimeout(idle.current);
@@ -195,6 +193,7 @@ export function MediaSurface({
       setBoost(false);
     }
     if (drag.vertical && !commit && drag.initial !== undefined) {
+      flash('');
       if (drag.vertical === 'light') setBrightness(drag.initial);
       else {
         media.volume = drag.initial;
@@ -233,14 +232,14 @@ export function MediaSurface({
         setTarget(null);
         setError('');
         if (!next) setOpen(false);
-        setFeedback('');
+        flash('');
       }
     };
     const observer = new MutationObserver(attach);
     observer.observe(picture, { childList: true, subtree: true });
     attach();
     return () => observer.disconnect();
-  }, []);
+  }, [flash]);
   useEffect(() => {
     const element = media;
     if (!element) return;
@@ -297,7 +296,6 @@ export function MediaSurface({
     document.addEventListener('visibilitychange', cancel);
     return () => {
       cancel();
-      clearTimeout(notice.current);
       window.removeEventListener('blur', cancel);
       window.removeEventListener('hp:app-locked', cancel);
       document.removeEventListener('visibilitychange', cancel);
@@ -315,48 +313,66 @@ export function MediaSurface({
     setTarget(next);
     setPosition(next);
     media.currentTime = next;
+    return next;
   };
-  const { preview: seekPreview, handlers: seekHandlers } = useSeekPreview(media, seek);
+  const skipTo = (value: number) => {
+    if (!media) return;
+    const from = media.currentTime;
+    const next = seek(value);
+    if (next === undefined) return;
+    const delta = Math.round(next - from);
+    const change = delta ? (delta > 0 ? '+' : '−') + Math.abs(delta) + ' · ' : '';
+    flash(change + time(next) + ' / ' + time(duration));
+  };
+  const { preview: seekPreview, handlers: seekHandlers, cancelDrag: cancelPreview } = useSeekPreview(media, seek);
   const close = () => {
     setOpen(false);
     menuButton.current?.focus();
   };
   const video =
     media instanceof HTMLVideoElement ? (media as HTMLVideoElement & { webkitEnterFullscreen?: () => void }) : null;
-  useEffect(() => {
-    const update = () => {
-      const fullRoot = document.fullscreenElement ?? root.current?.closest('[data-viewport-playback]');
-      const inFullscreen = active && !!fullRoot && !!root.current && fullRoot.contains(root.current);
-      setFull(inFullscreen);
-      if (!inFullscreen) {
-        cancelTap();
-        finish();
-        resetPicture();
-      }
-    };
-    update();
+  const fullscreenHost = useRef<Element | null>(null);
+  const cancelGestures = () => {
+    cancelTap();
+    cancelPreview();
+    finish();
+    resetPicture();
+  };
+  const syncFullscreen = () => {
+    const fullRoot = document.fullscreenElement ?? root.current?.closest('[data-viewport-playback]');
+    const host = active && root.current && fullRoot?.contains(root.current) ? fullRoot : null;
+    if (fullscreenHost.current === host) return;
+    fullscreenHost.current = host;
+    cancelGestures();
+    setFull(!!host);
+  };
+  useLayoutEffect(() => {
+    syncFullscreen();
     const escape = (event: KeyboardEvent) => {
       const host = root.current?.closest('[data-viewport-playback]');
       if (event.key !== 'Escape' || !active || !host || event.defaultPrevented) return;
       host.removeAttribute('data-viewport-playback');
-      update();
+      syncFullscreen();
     };
-    document.addEventListener('fullscreenchange', update);
+    document.addEventListener('fullscreenchange', syncFullscreen);
     document.addEventListener('keydown', escape);
+    video?.addEventListener('webkitbeginfullscreen', cancelGestures);
+    video?.addEventListener('webkitendfullscreen', cancelGestures);
     return () => {
-      document.removeEventListener('fullscreenchange', update);
+      document.removeEventListener('fullscreenchange', syncFullscreen);
       document.removeEventListener('keydown', escape);
+      video?.removeEventListener('webkitbeginfullscreen', cancelGestures);
+      video?.removeEventListener('webkitendfullscreen', cancelGestures);
     };
   }, [media, active]);
   const toggleFullscreen = async () => {
     setError('');
     try {
       const host = root.current?.closest('[data-vertical-playback]')?.closest('.short-video-page, .watch-host');
-      if (document.fullscreenElement) return await document.exitFullscreen();
+      if (document.fullscreenElement?.contains(root.current)) return await document.exitFullscreen();
       if (host?.hasAttribute('data-viewport-playback')) {
         host.removeAttribute('data-viewport-playback');
-        setFull(false);
-        resetPicture();
+        syncFullscreen();
         return;
       }
       if (document.fullscreenEnabled && root.current) {
@@ -367,9 +383,9 @@ export function MediaSurface({
         }
       }
       // iPhone's video-only fullscreen moves input outside the document.
-      if (host) {
+      if (host?.isConnected && host.contains(root.current)) {
         host.setAttribute('data-viewport-playback', '');
-        setFull(true);
+        syncFullscreen();
       } else video?.webkitEnterFullscreen?.();
     } catch {
       setError(t('全屏不可用'));
@@ -381,6 +397,7 @@ export function MediaSurface({
       media.volume = 0.5;
       media.muted = false;
     } else media.muted = !media.muted;
+    showVolume(media);
   };
   // Progressive media may be playing before the browser knows its total length.
   const displayedTime = duration ? Math.min(seekPreview ?? preview ?? target ?? position, duration) : position;
@@ -409,6 +426,7 @@ export function MediaSurface({
         onChange={(event) => {
           media.muted = false;
           media.volume = Number(event.target.value);
+          showVolume(media);
         }}
       />
     </label>
@@ -487,33 +505,23 @@ export function MediaSurface({
         else if (key === 'arrowleft' || key === 'arrowright') {
           if (!live && duration) {
             const delta = key === 'arrowleft' ? -10 : 10;
-            seek(media.currentTime + delta);
-            flash((delta > 0 ? '+' : '−') + '10');
+            skipTo(media.currentTime + delta);
           }
         } else {
           media.muted = false;
           media.volume = Math.max(0, Math.min(1, media.volume + (key === 'arrowup' ? 0.05 : -0.05)));
-          flash(Math.round(media.volume * 100) + '%');
+          showVolume(media);
         }
       }}
     >
       <div
         className="media-picture"
         style={
-          full && !native
-            ? {
-                transform:
-                  'translate(' +
-                  transform.x +
-                  'px,' +
-                  transform.y +
-                  'px) rotate(' +
-                  transform.angle +
-                  'deg) scale(' +
-                  transform.scale +
-                  ')',
-                filter: brightness === 1 ? undefined : 'brightness(' + brightness + ')',
-              }
+          full && !native && adjusted
+            ? ({
+                '--picture-transform': `translate(${transform.x}px, ${transform.y}px) rotate(${transform.angle}deg) scale(${transform.scale})`,
+                '--picture-filter': brightness === 1 ? undefined : `brightness(${brightness})`,
+              } as CSSProperties)
             : undefined
         }
         onTouchStart={(event) => {
@@ -528,6 +536,7 @@ export function MediaSurface({
           const next = measure(event.touches),
             start = original.start;
           const scale = Math.min(4, Math.max(0.4, (start.scale * next.distance) / original.distance));
+          flash(t('缩放比例') + ' ' + Math.round(scale * 100) + '%');
           const dx = event.currentTarget.clientWidth * 0.45,
             dy = event.currentTarget.clientHeight * 0.45;
           setTransform({
@@ -544,7 +553,10 @@ export function MediaSurface({
           reveal();
         }}
         onTouchCancel={() => {
-          if (pinch.current) setTransform(pinch.current.start);
+          if (pinch.current) {
+            setTransform(pinch.current.start);
+            flash('');
+          }
           pinch.current = null;
         }}
         onPointerDown={(event) => {
@@ -570,6 +582,7 @@ export function MediaSurface({
               cancelTap();
               drag.rate = video.playbackRate;
               video.playbackRate = holdRate;
+              flash('');
               setBoost(true);
             }, 450);
         }}
@@ -596,12 +609,14 @@ export function MediaSurface({
               1,
               Math.max(drag.vertical === 'light' ? 0.15 : 0, drag.initial! - dy / Math.max(1, innerHeight * 0.7)),
             );
-            if (drag.vertical === 'light') setBrightness(value);
-            else {
+            if (drag.vertical === 'light') {
+              setBrightness(value);
+              flash(t('亮度') + ' ' + Math.round(value * 100) + '%');
+            } else {
               video.muted = false;
               video.volume = value;
+              showVolume(video);
             }
-            flash(Math.round((drag.vertical === 'light' ? value : video.volume) * 100) + '%');
             return;
           }
           if (drag.seek === undefined) {
@@ -659,8 +674,7 @@ export function MediaSurface({
           const delta = fraction < 0.2 ? -seconds : fraction > 0.8 ? seconds : 0;
           if (!delta) toggle();
           else if (!live && duration) {
-            seek(video.currentTime + delta);
-            flash((delta > 0 ? '+' : '−') + seconds);
+            skipTo(video.currentTime + delta);
           }
           reveal();
         }}
@@ -696,7 +710,13 @@ export function MediaSurface({
       {media && !native && !audio && !open && (
         <>
           {full && adjusted && (
-            <button type="button" className="media-reset" onClick={resetPicture}>
+            <button type="button" className="media-reset" onClick={() => {
+              resetPicture();
+              const changes = [];
+              if (transform.scale !== 1) changes.push(t('缩放比例') + ' 100%');
+              if (brightness !== 1) changes.push(t('亮度') + ' 100%');
+              flash(changes.join(' · ') || t('重置'));
+            }}>
               {t('重置')}
             </button>
           )}
@@ -759,7 +779,7 @@ export function MediaSurface({
                     disabled={!duration}
                     type="button"
                     aria-label={t('后退15秒')}
-                    onClick={() => seek(position - 15)}
+                    onClick={() => skipTo(position - 15)}
                   >
                     <svg
                       width="24"
@@ -779,7 +799,7 @@ export function MediaSurface({
                     disabled={!duration}
                     type="button"
                     aria-label={t('前进15秒')}
-                    onClick={() => seek(position + 15)}
+                    onClick={() => skipTo(position + 15)}
                   >
                     <svg
                       width="24"
@@ -879,12 +899,12 @@ export function MediaSurface({
             </label>
           ))}
         {video && !live && <>
-          <label>{t('双击快进/快退秒数')}
+          <label>{t('双击快进或快退的时长')}
             <select value={seconds} disabled={!prefs.ready} onChange={event=>void prefs.save({videoDoubleTapSeekSeconds:Number(event.target.value)})}>
-              {[5,10,15,30].map(value=><option key={value} value={value}>{value}</option>)}
+              {[5,10,15,30].map(value=><option key={value} value={value}>{value} {t('秒')}</option>)}
             </select>
           </label>
-          <label>{t('长按倍速')}
+          <label>{t('长按时的播放速度')}
             <select value={holdRate} disabled={!prefs.ready} onChange={event=>void prefs.save({videoLongPressSpeed:Number(event.target.value)})}>
               {[2,3,4].map(value=><option key={value} value={value}>{value}×</option>)}
             </select>

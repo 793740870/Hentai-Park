@@ -396,7 +396,7 @@
   }
   .app-shell .settings-layout .page-header h1 { margin: 0; font-size: 1.5rem; }
   .settings-index-link .setting-preview, .settings-index-link svg { display: none; }
-  .app-shell .settings-index-link { min-height: 40px; padding-block: 8px; }
+  .app-shell .settings-index-link { min-height: 40px; padding-block: 8px; padding-inline-start: 28px; overflow-wrap: anywhere; }
   .app-shell .settings-index-link:not(.active) strong { font-weight: 500; }
   .settings-index-link:hover { background: var(--control-hover); }
   .app-shell .settings-index-group { margin-block: 16px; }
@@ -1423,14 +1423,32 @@ html .app-shell .tavern-conversation .tavern-tools:not([hidden]) {
 .app-shell button.plain-tool:disabled { color: var(--browse-muted); }
 .app-shell button.plain-tool:not(:disabled):hover { background: var(--control-hover); }
 
-.page-header-actions:has(.shelf-history-link) { align-items: center; }
-.page-header-actions:has(.shelf-history-link) .segmented-tabs { margin: 0; }
-.shelf-history-link { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin-inline-start: 8px; }
-@media (min-width: 840px) and (any-pointer: fine) {
-  .shelf-history-link { min-height: 40px; }
-  .page-header-actions:has(.shelf-history-link) > :is(select, .chip, .button) { min-height: 40px; height: 40px; }
+.history-choices { margin: 0; padding: 0; min-inline-size: 0; border: 0; }
+.history-choices legend { font-weight: 600; }
+.history-choices small { display: block; line-height: 1.5; color: var(--browse-muted); }
+.shelf-tabs { display: none; }
+.app-shell .shelf-updates { flex: none; white-space: normal; max-inline-size: 42%; }
+@media (min-width: 840px) {
+  .app-shell .discover-history-link { display: none; }
 }
-.shelf-history-link:dir(rtl) span { transform: scaleX(-1); }
+@media (max-width: 839px) {
+  .app-shell #page-content:has(> .page-header .shelf-tabs) > .desktop-back { display: none; }
+  .app-shell .page-header:has(.shelf-tabs) { padding-inline-end: 44px; }
+  .app-shell .page-header:has(.shelf-tabs) > div:first-child {
+    position: absolute; width: 1px; max-width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .app-shell .page-header-actions:has(.shelf-tabs) { width: 100%; flex-wrap: wrap; align-items: center; }
+  .app-shell .shelf-tabs { display: flex; gap: 12px; margin-inline-end: auto; }
+  .app-shell .shelf-tabs > :is(a, span) {
+    display: inline-flex; min-height: 44px; align-items: center; justify-content: center;
+    min-width: 44px; color: var(--browse-muted); border-block-end: 2px solid transparent; text-decoration: none;
+  }
+  .app-shell .shelf-tabs [aria-current] {
+    color: var(--control-accent); border-color: currentColor; font-weight: 600;
+  }
+  .app-shell .shelf-lookup:has(.shelf-updates) input[type=search] { min-width: min(8rem, 44%); }
+  .app-shell .shelf-lookup:has(.shelf-updates) .chapter-state { order: 1; }
+}
 .task-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .status-text { font-size: .875rem; line-height: 1.5; color: var(--browse-muted); }
 .app-shell .tavern-composer .compose-action { min-width: 8em; }

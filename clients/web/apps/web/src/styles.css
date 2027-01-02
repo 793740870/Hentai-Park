@@ -347,7 +347,7 @@ html[data-theme='dark'] .collection-tag { background: var(--control-soft); color
 .settings-index-link small.settings-match { color: var(--browse-muted); white-space: normal; overflow-wrap: anywhere; }
 .settings-index{min-width:0}.settings-index .page-header{margin-bottom:16px}.settings-index-group{margin:24px 0}.settings-index-group h2{font-size:14px;color:var(--browse-muted);margin-bottom:8px}
 .settings-index-link{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 12px;min-height:56px;text-decoration:none;border-radius:8px}.settings-index-link.active{background:var(--browse-active)}.settings-index-link span{min-width:0}.settings-index-link strong{display:block}.settings-index-link small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;margin-top:4px}.settings-index-link svg{flex-shrink:0}[dir=rtl] .settings-index-link svg{transform:rotate(180deg)}
-.settings-toggle{display:flex!important;align-items:center;justify-content:space-between;gap:20px;min-height:52px}.settings-toggle span{min-width:0}.settings-toggle small{display:block;margin-top:4px}.settings-toggle input{flex-shrink:0}.settings-incognito{padding:12px}.settings-section-content{min-width:0}.settings-section-content .settings-panel{margin-top:16px}.settings-feedback{grid-column:1/-1}.table-scroll{max-width:100%;overflow-x:auto}
+.settings-toggle{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:52px}.settings-toggle span{min-width:0}.settings-toggle small{display:block;margin-top:4px}.settings-toggle input{flex-shrink:0}.settings-incognito{padding:12px}.settings-section-content{min-width:0}.settings-section-content .settings-panel{margin-top:16px}.settings-feedback{grid-column:1/-1}.table-scroll{max-width:100%;overflow-x:auto}
 @media(max-width:900px){.settings-layout{display:block}.settings-root .settings-section-content{display:none}.settings-detail .settings-index{display:none}.settings-index-link{padding:16px 0;border-bottom:1px solid var(--browse-border)}.settings-index-link.active{background:none}.settings-index-group h2{margin-top:28px}.settings-incognito{padding:12px 0}.settings-index-link small{max-width:70vw}}
 
 .dimension-filter { display: flex; gap: 12px; margin-bottom: 20px; }
@@ -988,15 +988,18 @@ html .nav-link.active,html .tab.active { background:var(--navigation-selected);c
 .app-shell .tag-values .tag-choice[aria-pressed=true], .reverse-engines button[aria-pressed=true] {
   color: var(--control-accent); background: var(--control-soft);
 }
+.search-progress { align-items: center; margin-block: 8px; }
 .reverse-search {
-  width: min(100%, 728px); margin: 0 auto 24px; display: grid; grid-template-columns: minmax(0, 1fr);
+  container: reverse / inline-size;
+  width: min(100%, 1200px); margin: 0 auto 24px; display: grid; grid-template-columns: minmax(0, 1fr);
   gap: 10px; color: var(--control-text); overflow-wrap: anywhere;
 }
+.reverse-search:not(:has(.reverse-layout)) { max-width: 728px; }
+.reverse-search > .browse-tools { margin-block: 0; }
 .reverse-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
 .reverse-col-media, .reverse-col-services { display: grid; align-content: start; gap: 10px; min-width: 0; }
 .reverse-col-services > .primary-link { min-height: 44px; justify-content: center; }
-@media (min-width: 1024px) {
-  .reverse-search { width: min(100%, 1200px); gap: 16px; }
+@container reverse (min-width: 800px) {
   .reverse-layout { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 24px; align-items: start; }
 }
 .reverse-search :is(h2,h3,h4,p) { margin: 0; }

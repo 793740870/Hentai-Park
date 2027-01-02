@@ -17,7 +17,7 @@ export function PreviewGrid({ title, className, loading, children }: {
     <div className="preview-grid-header">
       <h2>{title}</h2>
       {!loading && <select
-        aria-label={t('每行预览数')}
+        aria-label={t('详情页每行预览图数')}
         value={columns}
         disabled={!prefs.ready}
         onChange={event => void prefs.save({ previewColumns: Number(event.target.value) })}

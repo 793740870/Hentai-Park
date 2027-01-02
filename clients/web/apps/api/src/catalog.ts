@@ -30,6 +30,7 @@ type CatalogPending = { item?: Row; section?: CatalogSection };
 type CatalogPage = { items: Row[]; sections?: Array<CatalogSection & { items: Row[] }>; page: { limit: number; nextCursor: string | null } };
 type MediaCandidate={url:string;format?:string;hls?:InlineHls;mediaContext?:string};
 export interface CatalogHost {
+  restriction?(manifest: PluginManifest): import('@hentai-park/source-host').PluginRestriction | undefined;
   registry: { list(): Array<{ source: string; manifest: PluginManifest; enabled: boolean; packagePath: string }>; get(source: string): { manifest: PluginManifest; enabled: boolean; packagePath: string } | undefined };
   invoke(manifest: PluginManifest, path: string, method: string, params?: unknown, options?: { signal?: AbortSignal; timeoutMs?: number; searchDeadlineAt?: number }): Promise<unknown>;
   fetchResource?(source: string, url: string, options?: {signal?: AbortSignal; range?: string; method?: 'GET'|'HEAD'; mediaContext?:string;image?:boolean}): Promise<Response>;
@@ -166,7 +167,7 @@ export class SourceCatalog {
   private readonly albumResources:AlbumResources;
   readonly webPlayers?:ControlledWebPlayers;
   constructor(private readonly db: AppDatabase, readonly host: CatalogHost,private readonly browser?:BrowserWorker,private readonly sourceOrder:ReadonlyMap<string,number>=new Map()) {const baseDir=db.path===':memory:'?(process.env.DATA_DIR??'test/album-resources'):dirname(db.path);this.albumResources=new AlbumResources(join(baseDir,'album-cache'),()=>{const row=db.db.prepare('SELECT value_json FROM app_settings WHERE key=?').get('cacheLimitMb');return (row?Number(JSON.parse(String(row.value_json))):1024)*1024*1024;});if(browser)this.webPlayers=new ControlledWebPlayers(browser,host);}
-  private registered(source: string) { const record = this.host.registry.get(source); const persisted=this.db.db.prepare('SELECT enabled FROM source_registry WHERE source=?').get(source); if (!record || !record.enabled || persisted?.enabled===0) throw fail('CONFIG', 409); return record; }
+  private registered(source: string) { const record = this.host.registry.get(source); const persisted=this.db.db.prepare('SELECT enabled FROM source_registry WHERE source=?').get(source); if (!record || !record.enabled || this.host.restriction?.(record.manifest) || persisted?.enabled===0) throw fail('CONFIG', 409); return record; }
   manifest(source: string) { return this.registered(source).manifest; }
   async invoke(source: string, method: string, params?: unknown, signal?: AbortSignal, deadlineAt?: number) {
     const record = this.registered(source);
@@ -175,7 +176,7 @@ export class SourceCatalog {
     active.throwIfAborted();
     const capability=operationCapability(method);if(!capability||record.manifest.capabilities?.[capability] !== true) throw fail('UNSUPPORTED', 422);
     const searchDeadlineAt = method === 'search' || method === 'metadataSearch' ? deadlineAt : undefined;
-    const operationTimeout = method === 'reverseSearch' || method === 'reverseSearchMore' ? 120_000 : 30_000;
+    const operationTimeout = method === 'diagnose' ? 180_000 : method === 'reverseSearch' || method === 'reverseSearchMore' ? 120_000 : 30_000;
     const timeoutMs = deadlineAt === undefined || searchDeadlineAt !== undefined ? operationTimeout : Math.max(1, deadlineAt - Date.now());
     try { const result=await this.host.invoke(record.manifest, record.packagePath, method, params, { signal:active, timeoutMs, searchDeadlineAt });active.throwIfAborted();if(this.registered(source).packagePath!==record.packagePath)throw fail('CONFIG',409);return result; }
     catch (error) {
@@ -640,14 +641,28 @@ export class SourceCatalog {
       return {...next,coverAuthorization:this.coverAuthorization(source,`ranking:${JSON.stringify([source,item.workId??item.title,cover])}`,cover,sessionId)};
     });
   }
-  private searchRecords(input: {scope: string; source?: string; sources?: string[]; category?: string}) {
+  private visibleCategory() {
+    const read = this.db.db.prepare('SELECT value_json FROM app_settings WHERE key=?');
+    const hidden = new Set<string>(JSON.parse(String(read.get('hiddenDomains')?.value_json ?? '[]')));
+    const groups: Record<string, string> = JSON.parse(String(read.get('homeSourceDomains')?.value_json ?? '{}'));
+    return (source: string, category: string) => {
+      const id = Object.hasOwn(groups, source) ? groups[source]! : category;
+      return hidden.has(id) ? undefined : id;
+    };
+  }
+
+  private searchRecords(input: {scope: string; source?: string; sources?: string[]; category?: string; aggregate?: boolean}) {
+    // Aggregate pages also request one source at a time. A deliberate in-site search stays available.
+    const aggregate = !input.source || input.aggregate;
+    const visible = this.visibleCategory();
     const excludedRow=this.db.db.prepare('SELECT value_json FROM app_settings WHERE key=?').get('aggregateExcluded'),excluded:string[]=excludedRow?JSON.parse(String(excludedRow.value_json)):[];
     return this.host.registry.list().filter(record => {
       const manifest = record.manifest, caps = manifest.capabilities;
-      if (!record.enabled || (!input.source && excluded.includes(record.source))) return false;
+      const category = aggregate ? visible(record.source, manifest.category) : manifest.category;
+      if (!record.enabled || this.host.restriction?.(record.manifest) || category === undefined || (aggregate && excluded.includes(record.source))) return false;
       if (input.source && record.source !== input.source) return false;
       if (!input.source && input.sources?.length && !input.sources.includes(record.source)) return false;
-      if (input.category && manifest.category !== input.category) return false;
+      if (input.category && category !== input.category) return false;
       if (input.scope === 'metadata') {
         if ((!input.source || input.category) && (!manifest.metadataOnly || manifest.rankingOnly)) return false;
         if (!(manifest.metadataOnly && caps?.search || caps?.metadataSearch)) return false;
@@ -662,10 +677,10 @@ export class SourceCatalog {
       source, online: manifest.capabilities?.searchSuggestions === true,
     }));
   }
-  async search(input: {query:string;scope:string;source?:string;sources?:string[];mediaKind?:string;category?:string;cursor?:string;limit:number;filters?:Record<string,unknown>},signal?:AbortSignal) {
+  async search(input: {query:string;scope:string;source?:string;sources?:string[];aggregate?:boolean;mediaKind?:string;category?:string;cursor?:string;limit:number;filters?:Record<string,unknown>},signal?:AbortSignal) {
     return this.searchKeywords(input,[input.query],signal);
   }
-  async searchKeywords(input: {query:string;scope:string;source?:string;sources?:string[];mediaKind?:string;category?:string;cursor?:string;limit:number;filters?:Record<string,unknown>},keywords:string[],signal?:AbortSignal) {
+  async searchKeywords(input: {query:string;scope:string;source?:string;sources?:string[];aggregate?:boolean;mediaKind?:string;category?:string;cursor?:string;limit:number;filters?:Record<string,unknown>},keywords:string[],signal?:AbortSignal) {
     if(input.sources!==undefined&&(!Array.isArray(input.sources)||input.sources.length>100||input.sources.some(source=>!isSourceKey(source))))throw fail('BAD_REQUEST',400);if(input.mediaKind&&!sourceContract.mediaKinds.includes(input.mediaKind as never))throw fail('BAD_REQUEST',400);if(input.category)contentText(input.category,100);if(!Array.isArray(keywords)||!keywords.length||keywords.length>8)throw fail('BAD_REQUEST',400);keywords=[...new Set(keywords.map(keyword=>contentText(keyword,512,Boolean(input.source&&input.filters&&Object.keys(input.filters).length))))];
     const sources = this.searchRecords(input);
     if(input.source&&!sources.length)throw fail('UNSUPPORTED',422);
@@ -788,7 +803,13 @@ export class SourceCatalog {
     const result={items,page:{limit:input.limit,nextCursor},sources:statuses};if(prior)prior.result=result;return result;
   }
   async discovery(source?:string,signal?:AbortSignal,category?:string,categories?:string[],forceRefresh=false){
-    const records=this.host.registry.list().filter(value=>value.enabled&&value.manifest.capabilities?.feed&&(!source||value.source===source)&&(!category||value.manifest.category===category)&&(categories===undefined||categories.includes(value.manifest.category))&&this.db.db.prepare('SELECT enabled FROM source_registry WHERE source=?').get(value.source)?.enabled!==0);
+    const visible = this.visibleCategory();
+    const records = this.host.registry.list().filter(value => {
+      const id = visible(value.source, value.manifest.category);
+      return id !== undefined && value.enabled && !this.host.restriction?.(value.manifest) && value.manifest.capabilities?.feed && (!source || value.source === source)
+        && (!category || id === category) && (!categories || categories.includes(id))
+        && this.db.db.prepare('SELECT enabled FROM source_registry WHERE source=?').get(value.source)?.enabled !== 0;
+    });
     const reusable = () => {
       const pref = this.db.db.prepare('SELECT value_json FROM app_settings WHERE key=?').get('incognito');
       return !pref || JSON.parse(String(pref.value_json)) !== true;
@@ -1011,7 +1032,8 @@ export class SourceCatalog {
     return {...(playing?{current:publicRow(playing)}:{}),...(offline?{category:current.category,workTitle:current.work_title,title:current.title,nodeType:current.node_type,mediaKind:current.media_kind}:{}),previous:publicRow(prior),next:publicRow(following),items:rows.slice(0,200).map(publicRow),page:{nextCursor:rows.length>200?String(offset+200):null}};
   }
   async resolveInput(input:string,source?:string,signal?:AbortSignal,eligible?: (site: string) => boolean){
-    contentText(input,4096);const candidates:Row[]=[];const records=this.host.registry.list().filter(r=>r.enabled&&(!source||source===r.source)&&(!eligible || eligible(r.source))&&this.db.db.prepare('SELECT enabled FROM source_registry WHERE source=?').get(r.source)?.enabled!==0);
+    const visible = this.visibleCategory();
+    contentText(input,4096);const candidates:Row[]=[];const records=this.host.registry.list().filter(r=>r.enabled&&!this.host.restriction?.(r.manifest)&&(source||visible(r.source, r.manifest.category))&&(!source||source===r.source)&&(!eligible || eligible(r.source))&&this.db.db.prepare('SELECT enabled FROM source_registry WHERE source=?').get(r.source)?.enabled!==0);
     const matches = await matchLinks(input, records.map(({ manifest }) => ({
       linkPatterns: manifest.linkPatterns, idPattern: manifest.idPattern,
     })), signal);

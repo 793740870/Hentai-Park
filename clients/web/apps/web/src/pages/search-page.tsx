@@ -26,13 +26,14 @@ import {
   // 将错误码映射到现有本地化提示。
   request,
   requestErrorMessage,
+  type Source,
 } from '../api.js';
 import { SourceCatalog, SourceNames, navigateClick, searchSelectionQuery } from '../app/app-context.js';
-import { ContentShelf, categoryLabels } from '../browse-ui.js';
+import { ContentShelf, categoryLabels, homeDomain, hiddenDomains } from '../browse-ui.js';
 import { CoverImage } from '../cover-image.js';
 import { t } from '../i18n.js';
 import { useSharedState } from '../native.js';
-import { PageHeader, StateView, errorMessage, useAsync } from '../page-ui.js';
+import { PageHeader, PageLoading, StateView, errorMessage, useAsync } from '../page-ui.js';
 import { SourceSearchForm, withinWorkDates } from './source-page.js';
 import { usePreferences } from '../preferences.js';
 import { ReverseHistory } from '../reverse-history.js';
@@ -90,7 +91,8 @@ const reverseGroups = [['general', '通用'], ['gallery', '本子'], ['anime', '
 
 export function ReverseSearch({ navigate, standalone = false }: { navigate: (to: string) => void; standalone?: boolean }) {
   const sourceNames = useContext(SourceNames);
-  const services = useAsync(() => allPages(api.sources), []);
+  const [attempt, setAttempt] = useState(0);
+  const services = useAsync(() => allPages(api.sources), [attempt]);
   const picker = useRef<HTMLInputElement>(null);
   const [serviceInfo, setServiceInfo] = useState<{name: string; note: string}>();
   const [source, setSource] = useState(
@@ -140,6 +142,7 @@ export function ReverseSearch({ navigate, standalone = false }: { navigate: (to:
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  const ready = !services.loading && !services.error && available.length > 0;
   const selected = available.map(item => item.source).filter(key => chosenSources.includes(key) || key === source);
   const resultServices = available.filter(item => cursors.get(item.source) || items.some(row => row.source === item.source));
   const currentService = resultServices.find(item => item.source === activeService)?.source ?? resultServices[0]?.source;
@@ -266,15 +269,17 @@ export function ReverseSearch({ navigate, standalone = false }: { navigate: (to:
   return (
     <section
       className="reverse-search"
-      tabIndex={0}
+      tabIndex={ready ? 0 : undefined}
       aria-label={t('图片反搜')}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
+        if (!ready) return;
         const next = event.dataTransfer.files[0];
         if (next) void acceptPreparedFile(next);
       }}
       onPaste={(event) => {
+        if (!ready) return;
         const next = Array.from(event.clipboardData.files).find((item) => item.type.startsWith('image/'));
         if (next) {
           event.preventDefault();
@@ -290,69 +295,84 @@ export function ReverseSearch({ navigate, standalone = false }: { navigate: (to:
           <p>{t('从截图或插画查找出处，再用作品名或番号搜索资源')}</p>
         </header>
       )}
-      <input hidden ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif"
-        onChange={event => {
-          const next = event.target.files?.[0];
-          if (next) void acceptPreparedFile(next);
-          event.target.value = '';
-        }} />
-      <div className="reverse-layout">
-        <div className="reverse-col-media">
-          <p id="reverse-privacy">{t('点击搜索后，图片会经本实例上传至所选服务。请勿上传私人或敏感图片。')}</p>
-          <button className="reverse-picker" aria-describedby="reverse-privacy" aria-label={t('选择图片')} onClick={() => picker.current?.click()}>
-            {preview ? <img className="reverse-preview" src={preview} alt={t('本次反搜图片预览')} /> : <>
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/>
-                <path d="m4 18 5-5 3 3 4-5 5 6" strokeLinejoin="round"/>
-              </svg>
-              <strong>{t('选择图片')}</strong>
-              <small>{t('支持截图、插画和照片')}</small>
-            </>}
-          </button>
-          <div className="reverse-tools">
-            <button className="reverse-toggle" onClick={() => void paste()}>{t('粘贴图片')}</button>
-            {file && <>
-              <button className="reverse-toggle" onClick={() => setRawCropFile(file)}>{t('裁剪图片')}</button>
-              <button className="reverse-toggle" onClick={() => {resetResults(); setFile(undefined);}}>{t('移除图片')}</button>
-            </>}
-            <ReverseHistory file={file} source={selected[0]} onLoadFile={(f) => void acceptPreparedFile(f)} />
+      {!ready ? <>
+        {services.loading ? <PageLoading /> : services.error ? (
+          <StatusMessage tone="danger" title={t('反搜服务读取失败')}>
+            <p>{errorMessage(services.error)}</p>
+            <button className="chip" onClick={() => setAttempt(value => value + 1)}>{t('重试加载')}</button>
+          </StatusMessage>
+        ) : (
+          <StatusMessage title={t('暂无可用反搜服务')}>
+            <p>{t('请先在站点管理中安装并启用支持图片反搜的服务。')}</p>
+            <a className="primary-link" href="/sources" onClick={event => navigateClick(event, navigate, '/sources')}>{t('站点管理')}</a>
+          </StatusMessage>
+        )}
+        <ReverseHistory />
+      </> : <>
+        <input hidden ref={picker} type="file" accept="image/png,image/jpeg,image/webp,image/gif"
+          onChange={event => {
+            const next = event.target.files?.[0];
+            if (next) void acceptPreparedFile(next);
+            event.target.value = '';
+          }} />
+        <div className="reverse-layout">
+          <div className="reverse-col-media">
+            <p id="reverse-privacy">{t('点击搜索后，图片会经本实例上传至所选服务。请勿上传私人或敏感图片。')}</p>
+            <button className="reverse-picker" aria-describedby="reverse-privacy" aria-label={t('选择图片')} onClick={() => picker.current?.click()}>
+              {preview ? <img className="reverse-preview" src={preview} alt={t('本次反搜图片预览')} /> : <>
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/>
+                  <path d="m4 18 5-5 3 3 4-5 5 6" strokeLinejoin="round"/>
+                </svg>
+                <strong>{t('选择图片')}</strong>
+                <small>{t('支持截图、插画和照片')}</small>
+              </>}
+            </button>
+            <div className="reverse-tools">
+              <button className="reverse-toggle" onClick={() => void paste()}>{t('粘贴图片')}</button>
+              {file && <>
+                <button className="reverse-toggle" onClick={() => setRawCropFile(file)}>{t('裁剪图片')}</button>
+                <button className="reverse-toggle" onClick={() => {resetResults(); setFile(undefined);}}>{t('移除图片')}</button>
+              </>}
+              <ReverseHistory file={file} source={selected[0]} onLoadFile={(f) => void acceptPreparedFile(f)} />
+            </div>
+          </div>
+          <div className="reverse-col-services">
+            <div className="reverse-heading">
+              {standalone ? <h2>{t('选择服务（可多选）')}</h2> : <h3>{t('选择服务（可多选）')}</h3>}
+              {selectButton(available.map(item => item.source), t('选择服务（可多选）'))}
+            </div>
+            {reverseGroups.map(([group, label]) => {
+              const members = available.filter(item => {
+                const category = item.manifest?.reverseSearchCategory;
+                return (reverseGroups.some(([key]) => key === category) ? category : 'general') === group;
+              });
+              if (!members.length) return null;
+              return <section className="reverse-group" key={group}>
+                {members.length < available.length && (
+                  <div className="reverse-heading">
+                    {standalone ? <h3>{t(label)}</h3> : <h4>{t(label)}</h4>}
+                    {selectButton(members.map(item => item.source), t(label))}
+                  </div>
+                )}
+                <div className="reverse-engines">{members.map(({source: key, manifest}) => {
+                  const checked = selected.includes(key);
+                  const name = String(manifest?.name ?? key);
+                  const note = [typeof manifest?.description === 'string' && manifest.description,
+                    (manifest?.network as {vpnHint?: boolean})?.vpnHint && t('在中国大陆访问可能需要 VPN 或代理')].filter(Boolean).join(' · ');
+                  return <button key={key} aria-pressed={checked} title={note || undefined} disabled={busy}
+                    onContextMenu={event => {if (note) {event.preventDefault(); setServiceInfo({name, note});}}}
+                    onClick={() => selectGroup([key])}>
+                    <span aria-hidden="true">{checked ? '✓' : ''}</span>{name}
+                  </button>;
+                })}</div>
+              </section>;
+            })}
+            {busy ? <button type="button" className="chip" onClick={() => {cancel(); setMessage(t('本次反搜已取消，可重新提交。'));}}>{t('取消反搜')}</button>
+              : <button className="primary-link" disabled={!file || !selected.length} onClick={() => void submit()}>{t('开始反搜')}</button>}
           </div>
         </div>
-        {available.length > 0 && <div className="reverse-col-services">
-          <div className="reverse-heading">
-            {standalone ? <h2>{t('选择服务（可多选）')}</h2> : <h3>{t('选择服务（可多选）')}</h3>}
-            {selectButton(available.map(item => item.source), t('选择服务（可多选）'))}
-          </div>
-          {reverseGroups.map(([group, label]) => {
-            const members = available.filter(item => {
-              const category = item.manifest?.reverseSearchCategory;
-              return (reverseGroups.some(([key]) => key === category) ? category : 'general') === group;
-            });
-            if (!members.length) return null;
-            return <section className="reverse-group" key={group}>
-              {members.length < available.length && (
-                <div className="reverse-heading">
-                  {standalone ? <h3>{t(label)}</h3> : <h4>{t(label)}</h4>}
-                  {selectButton(members.map(item => item.source), t(label))}
-                </div>
-              )}
-              <div className="reverse-engines">{members.map(({source: key, manifest}) => {
-                const checked = selected.includes(key);
-                const name = String(manifest?.name ?? key);
-                const note = [typeof manifest?.description === 'string' && manifest.description,
-                  (manifest?.network as {vpnHint?: boolean})?.vpnHint && t('在中国大陆访问可能需要 VPN 或代理')].filter(Boolean).join(' · ');
-                return <button key={key} aria-pressed={checked} title={note || undefined} disabled={busy}
-                  onContextMenu={event => {if (note) {event.preventDefault(); setServiceInfo({name, note});}}}
-                  onClick={() => selectGroup([key])}>
-                  <span aria-hidden="true">{checked ? '✓' : ''}</span>{name}
-                </button>;
-              })}</div>
-            </section>;
-          })}
-          {busy ? <button type="button" className="chip" onClick={() => {cancel(); setMessage(t('本次反搜已取消，可重新提交。'));}}>{t('取消反搜')}</button>
-            : <button className="primary-link" disabled={!file || !selected.length} onClick={() => void submit()}>{t('开始反搜')}</button>}
-        </div>}
-      </div>
+      </>}
       {serviceInfo && <AdaptiveSheet open title={serviceInfo.name} closeLabel={t('关闭')} onClose={() => setServiceInfo(undefined)}>
         <p>{serviceInfo.note}</p>
       </AdaptiveSheet>}
@@ -367,16 +387,6 @@ export function ReverseSearch({ navigate, standalone = false }: { navigate: (to:
         }}
       />
 
-      {services.error ? (
-        <StatusMessage tone="danger" title={t('反搜服务读取失败')}>
-          {errorMessage(services.error)}
-        </StatusMessage>
-      ) : !services.loading && !available.length ? (
-        <StatusMessage title={t('暂无可用反搜服务')}>
-          {t('请先在站点管理中安装并启用支持图片反搜的服务。')}
-          <a href="/sources" onClick={event => navigateClick(event, navigate, '/sources')}>{t('站点管理')}</a>
-        </StatusMessage>
-      ) : null}
       {message ? <p role="status">{message}</p> : null}
       {error ? (
         <StatusMessage tone="danger" title={t('反搜失败')}>
@@ -529,7 +539,7 @@ async function queryGroup(
   params: Parameters<typeof api.search>[0],
   signal: AbortSignal,
 ): Promise<SearchBatch> {
-  const result = await api.search({ ...params, source, limit: 12 }, signal);
+  const result = await api.search({ ...params, source, aggregate: true, limit: 12 }, signal);
   return {
     keywords: params.keywords,
     items: result.items,
@@ -641,7 +651,13 @@ export function SearchPage({
   const { current, change: setViewInUrl } = useBrowseView();
   const override = current === 'list' || current === 'grid' ? current : undefined;
   const parsedSelection = JSON.parse(selection) as { sources?: string[]; mediaKind?: string; category?: string };
-  const candidates = searchable(sourceCatalog.data ?? [], initialScope);
+  const hidden = hiddenDomains(prefs.settings);
+  const grouping = prefs.settings.homeSourceDomains as Record<string, string> | undefined;
+  const candidates = searchable(sourceCatalog.data ?? [], initialScope).flatMap<Source>(item => {
+    const category = homeDomain(item, grouping);
+    if (hidden.includes(category)) return [];
+    return [{ ...item, manifest: { ...item.manifest, category } }];
+  });
   const eligibleMultiSources = candidates.filter(item => !excluded.includes(item.source)
     && (!parsedSelection.sources?.length || parsedSelection.sources.includes(item.source))
     && (!parsedSelection.category || item.manifest?.category === parsedSelection.category)).map(item => item.source);
@@ -1135,7 +1151,6 @@ export function SearchPage({
       {initialSource ? <bdi>{sourceLabel(initialSource)}</bdi> : awaitingCatalog ? t('正在加载') :
         <>{t('参与搜索的站点')} · <bdi className="search-count">{eligibleMultiSources.length} / {candidates.length}</bdi></>}
       {!initialSource && eligibleMultiSources.length > 0 && eligibleMultiSources.length <= 5 && ' · ' + eligibleMultiSources.map(sourceLabel).join('、')}
-      {streamingProgress ? ` · ${t('已完成')} ${streamingProgress.done} / ${streamingProgress.total}` : ''}
     </span>
   );
 
@@ -1165,6 +1180,23 @@ export function SearchPage({
         />
       </PageHeader>
 
+      {loading && (
+        <div className="action-row search-progress">
+          <span role="status">{streamingProgress
+            ? <>{t('已完成')} <bdi>{streamingProgress.done} / {streamingProgress.total}</bdi></>
+            : t('正在加载')}</span>
+          <button className="chip" type="button" onClick={event => {
+            // WebKit leaves focus on the page when the button is clicked with a pointer.
+            if (event.detail > 0 || document.activeElement === event.currentTarget) {
+              event.currentTarget.closest('.search-page')?.querySelector<HTMLInputElement>('.search-box input')?.focus();
+            }
+            abortRef.current?.abort();
+            setLoading(false);
+            setStreamingProgress(undefined);
+            setCancelled(true);
+          }}>{t('取消搜索')}</button>
+        </div>
+      )}
       <div className="search-controls">
         {emptyScope && !candidates.length ? (
           <p role="status" id={scopeDescriptionId}>
@@ -1173,7 +1205,7 @@ export function SearchPage({
             <a className="chip" href="/sources" onClick={event => navigateClick(event, navigate, '/sources')}>{t('管理站点')}</a>
           </p>
         ) : awaitingCatalog ? scopeLabel : (
-          <SearchScope key={JSON.stringify([initialSource, initialScope, selection, excluded])}
+          <SearchScope key={JSON.stringify([initialSource, initialScope, selection, excluded, hidden, grouping])}
             summary={scopeLabel} navigate={navigate} sources={candidates} excluded={excluded} empty={emptyScope} />
         )}
         {emptyScope && candidates.length > 0 && (
@@ -1221,20 +1253,6 @@ export function SearchPage({
             <button className="chip" type="button" onClick={clear}>
               {t('清空结果')}
             </button>
-            {loading ? (
-              <button
-                className="chip"
-                type="button"
-                onClick={() => {
-                  abortRef.current?.abort();
-                  setLoading(false);
-                  setStreamingProgress(undefined);
-                  setCancelled(true);
-                }}
-              >
-                {t('取消搜索')}
-              </button>
-            ) : null}
           </div>
           <div className="filter-row" role="group" aria-label={t('范围')}>
             <a
