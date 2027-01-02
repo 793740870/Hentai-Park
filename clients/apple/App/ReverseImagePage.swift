@@ -663,7 +663,7 @@ private struct ReverseCropView:View {
     }
   }
 
-  var body:some View {
+  private func makeReverseBody() -> AnyView {
     AnyView(Group {
       if let keyword {
         AggregateSearchPage(session:session,locale:locale,incognito:incognito,tr:tr,back:{self.keyword=nil},initialKeyword:keyword)
@@ -730,7 +730,9 @@ private struct ReverseCropView:View {
     .parkSheet(item:$detail){item in matchView(item.row)}
     .onChange(of:incognito){_ in clearInFlight(); history = []; erase = nil; showHistory = false }
     .onDisappear{clearInFlight()}
+    )
   }
+  var body: some View { makeReverseBody() }
   private func clearInFlight() {
     pendingDrop = nil
     upload = nil
