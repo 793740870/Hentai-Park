@@ -680,7 +680,7 @@ private struct ReverseCropView:View {
         .libraryPageCommands(refresh: canReload ? reloadEngines : nil, back: back)
         #endif
       }
-    })
+    }
     .task(id: attempt) {
       loadingEngines = true
       do {
