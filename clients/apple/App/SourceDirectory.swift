@@ -2603,7 +2603,7 @@ struct DirectoryVisit {
   }
 
   var body: some View {
-    Group {
+    AnyView(Group {
       if let target = selected?.id ?? randomTarget {
         if referenceDomain != nil {
           ReferenceDetailPage(session: session, library: library, site: site, id: target, locale:locale, incognito:incognito, domain:referenceDomain, tr: tr) {
@@ -2662,7 +2662,7 @@ struct DirectoryVisit {
                              refresh: canRefreshResults && !showAuthors ? refreshResults : nil, back: goBack)
         #endif
       }
-    }
+    })
     .modifier(LoadedCardRules(session: session, source: site.key,
                               works: works, parent: directoryOrigin?.works ?? [], hidden: $blockedIDs))
     .onAppear {
@@ -3164,46 +3164,55 @@ struct DirectoryVisit {
     selected = rows[index + delta]
   }
 
-  var body: some View {
-    Group {
-      if vertical && rows == nil {
-        ParkPageLoading()
-      } else if let rows, site.category == "shortvideo", detail == nil,
-                rows.contains(where: { $0.id == workId }) {
-        ShortVideoSequence(session: session, library: library, site: site, locale: locale, initialID: workId,
-          seed: rows, seedPage: homePage ?? searchPage, seedCursor: cursor, seedCursors: visited,
-          seedNext: more, seedReveal: false, filter: { items in
-            items.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)
-              || $0.subtitle?.localizedCaseInsensitiveContains(search) == true }
-          }, incognito: incognito, tr: tr,
-          close: close, showDetails: { detail = $0 }, remember: { _ in }) { number, token, reveal, ticket in
-            if let aggregate {
-              let result = try await aggregate.playbackPage(site: site.key, page: number)
-              let hidden = try await session.hiddenSiteIDs(source: site.key, works: result.items)
-              let items = result.items.filter {
-                !$0.id.isEmpty && (reveal || !hidden.contains($0.id)) && !(hideSearchPreviews && $0.onlyPreviews)
-              }
-              return SiteWorkPage(items: items, hasNext: result.hasNext, cursor: nil, receivedCount: result.items.count)
-            }
-            if favorites {
-              return try await session.siteFavorites(library, site: site, folder: folder,
-                page: number, cursor: token, confirmation: ticket)
-            }
-            if homePage != nil {
-              return try await session.sitePage(library, site: site, keyword: "", page: number,
-                cursor: token, confirmation: ticket, revealBlocked: reveal)
-            }
-            return SiteWorkPage(items: rows, hasNext: false, cursor: nil, receivedCount: rows.count)
-          }
-      } else {
-        SiteDetails(session: session, library: library, site: site, workId: detail?.id ?? id,
-          preview: detail ?? selected ?? preview, locale: locale, incognito: incognito, tr: tr,
-          startChapter: selected == nil ? resume : nil, libraryPath: libraryPath,
-          startVertical: selected != nil,
-          moveWork: site.category == "aiDrama" && (rows?.count ?? 0) > 1 && rows?.contains(where: { $0.id == id }) == true ? move : nil, close: close)
-          .id(detail?.id ?? id)
+  private func loadShortVideoPage(_ number: Int, cursor token: String?, reveal: Bool,
+                                  confirmation ticket: ManualRead?) async throws -> SiteWorkPage {
+    if let aggregate {
+      let result = try await aggregate.playbackPage(site: site.key, page: number)
+      let hidden = try await session.hiddenSiteIDs(source: site.key, works: result.items)
+      let items = result.items.filter {
+        !$0.id.isEmpty && (reveal || !hidden.contains($0.id)) && !(hideSearchPreviews && $0.onlyPreviews)
       }
-    }.task {
+      return SiteWorkPage(items: items, hasNext: result.hasNext, cursor: nil, receivedCount: result.items.count)
+    }
+    if favorites {
+      return try await session.siteFavorites(library, site: site, folder: folder,
+        page: number, cursor: token, confirmation: ticket)
+    }
+    if homePage != nil {
+      return try await session.sitePage(library, site: site, keyword: "", page: number,
+        cursor: token, confirmation: ticket, revealBlocked: reveal)
+    }
+    return SiteWorkPage(items: rows ?? [], hasNext: false, cursor: nil, receivedCount: rows?.count ?? 0)
+  }
+
+  @ViewBuilder private var playbackContent: some View {
+    if vertical && rows == nil {
+      ParkPageLoading()
+    } else if let rows, site.category == "shortvideo", detail == nil,
+              rows.contains(where: { $0.id == workId }) {
+      ShortVideoSequence(session: session, library: library, site: site, locale: locale, initialID: workId,
+        seed: rows, seedPage: homePage ?? searchPage, seedCursor: cursor, seedCursors: visited,
+        seedNext: more, seedReveal: false, filter: { items in
+          items.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search)
+            || $0.subtitle?.localizedCaseInsensitiveContains(search) == true }
+        }, incognito: incognito, tr: tr,
+        close: close, showDetails: { detail = $0 }, remember: { _ in },
+        load: { number, token, reveal, ticket in
+          try await loadShortVideoPage(number, cursor: token, reveal: reveal, confirmation: ticket)
+        })
+    } else {
+      SiteDetails(session: session, library: library, site: site, workId: detail?.id ?? id,
+        preview: detail ?? selected ?? preview, locale: locale, incognito: incognito, tr: tr,
+        startChapter: selected == nil ? resume : nil, libraryPath: libraryPath,
+        startVertical: selected != nil,
+        moveWork: site.category == "aiDrama" && (rows?.count ?? 0) > 1 && rows?.contains(where: { $0.id == id }) == true ? move : nil,
+        close: close)
+        .id(detail?.id ?? id)
+    }
+  }
+
+  var body: some View {
+    playbackContent.task {
       guard vertical, rows == nil else { return }
       do {
         let hidden = try await session.hiddenSiteIDs(source: site.key, works: siblings)

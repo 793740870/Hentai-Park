@@ -664,7 +664,7 @@ private struct ReverseCropView:View {
   }
 
   var body:some View {
-    Group {
+    AnyView(Group {
       if let keyword {
         AggregateSearchPage(session:session,locale:locale,incognito:incognito,tr:tr,back:{self.keyword=nil},initialKeyword:keyword)
       } else {
@@ -680,7 +680,7 @@ private struct ReverseCropView:View {
         .libraryPageCommands(refresh: canReload ? reloadEngines : nil, back: back)
         #endif
       }
-    }
+    })
     .task(id: attempt) {
       loadingEngines = true
       do {
