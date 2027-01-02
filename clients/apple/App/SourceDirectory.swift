@@ -2602,6 +2602,20 @@ struct DirectoryVisit {
     }
   }
 
+  #if os(macOS)
+  private var authorSearchButton: AnyView {
+    AnyView(Button {
+      authorProfile = nil
+      showAuthors = true
+    } label: { Label(tr("作者"), systemImage: "person.crop.circle") }
+      .padding(.trailing)
+      .parkSheet(isPresented: $showAuthors) {
+        SiteAuthors(session: session, library: library, site: site, locale: locale,
+          incognito: incognito, tr: tr, initial: authorProfile, close: { showAuthors = false })
+      })
+  }
+  #endif
+
   private func makeDirectoryBody() -> AnyView {
     AnyView(Group {
       if let target = selected?.id ?? randomTarget {
@@ -3156,20 +3170,6 @@ struct DirectoryVisit {
           rows.indices.contains(index + delta) else { return }
     selected = rows[index + delta]
   }
-
-  #if os(macOS)
-  private var authorSearchButton: AnyView {
-    AnyView(Button {
-      authorProfile = nil
-      showAuthors = true
-    } label: { Label(tr("作者"), systemImage: "person.crop.circle") }
-      .padding(.trailing)
-      .parkSheet(isPresented: $showAuthors) {
-        SiteAuthors(session: session, library: library, site: site, locale: locale,
-          incognito: incognito, tr: tr, initial: authorProfile, close: { showAuthors = false })
-      })
-  }
-  #endif
 
   private func loadShortVideoPage(_ number: Int, cursor token: String?, reveal: Bool,
                                   confirmation ticket: ManualRead?) async throws -> SiteWorkPage {
