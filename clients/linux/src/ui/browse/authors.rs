@@ -31,6 +31,7 @@ pub(super) fn bind_search(
     list: &Rc<Catalog>,
     page: &Page,
     toolbar: &gtk::Box,
+    modes: &gtk::Box,
     work_tools: &gtk::Box,
 ) {
     let shell = &list.shell;
@@ -43,10 +44,8 @@ pub(super) fn bind_search(
     entry.set_hexpand(true);
     entry.set_visible(false);
     work_tools.set_hexpand(true);
-    // 原工具栏末尾保留站点账号和设置菜单。
-    toolbar.prepend(&entry);
-    toolbar.prepend(work_tools);
-    toolbar.prepend(&mode);
+    toolbar.insert_child_after(&entry, Some(work_tools));
+    modes.prepend(&mode);
 
     let panel = column(10);
     panel.set_visible(false);

@@ -400,7 +400,7 @@ fn game(shell: Rc<Shell>, source: String, id: String, title: String) {
                             if let Some(text) = &reply {
                                 let ask = gtk::AlertDialog::builder()
                                     .message(s.tr("回复解锁并获取链接"))
-                                    .detail(text)
+                                    .detail(format!("{}\n{}", s.tr("将用你的账号在原站公开发送这条回复。"), text))
                                     .buttons([s.tr("取消"), s.tr("回复解锁并获取链接")])
                                     .default_button(0)
                                     .cancel_button(0)

@@ -65,7 +65,8 @@ pub(super) struct Shelf {
     selected: RefCell<HashSet<Identity>>,
     committing: Cell<bool>,
     select: gtk::Button,
-    origins: gtk::Box,
+    navigation: gtk::FlowBox,
+    selection_tools: gtk::Box,
     selection: gtk::Box,
     count: gtk::Label,
     all: gtk::Button,
@@ -78,6 +79,8 @@ pub(super) struct Shelf {
     search: gtk::SearchEntry,
     list: gio::ListStore,
     status: gtk::Box,
+    empty: gtk::Box,
+    empty_scroll: gtk::ScrolledWindow,
     viewport: gtk::ScrolledWindow,
     entries: RefCell<Vec<Rc<LibraryEntry>>>,
     matches: RefCell<Vec<Rc<LibraryEntry>>>,
@@ -132,20 +135,37 @@ pub(super) fn open_history(shell: Rc<Shell>) {
     open_mode(shell, false);
 }
 
+fn command_flow() -> gtk::FlowBox {
+    gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .min_children_per_line(1)
+        .column_spacing(6)
+        .row_spacing(6)
+        .halign(gtk::Align::Start)
+        .build()
+}
+
 fn open_mode(shell: Rc<Shell>, initial_favorites: bool) {
     let title = shell.tr(if initial_favorites { "收藏" } else { "历史" });
     let page = shell.page(&title, true);
     let top = row(8);
-    let bar = row(6);
+    let bar = command_flow();
+    let tools = column(6);
+    let tool_scroll = gtk::ScrolledWindow::builder()
+        .child(&tools)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .propagate_natural_height(true)
+        .max_content_height(220)
+        .build();
     let search = gtk::SearchEntry::new();
     search.set_hexpand(true);
     search.set_placeholder_text(Some(&shell.tr("搜索作品名、标签或作者")));
     top.append(&search);
     top.append(&shell.recent_changes_menu());
-    page.body.append(&top);
+    tools.append(&top);
 
     let fav_btn = gtk::ToggleButton::with_label(&shell.tr("收藏"));
-    let hist_btn = gtk::ToggleButton::with_label(&shell.tr("最近阅读"));
+    let hist_btn = gtk::ToggleButton::with_label(&shell.tr("历史"));
     hist_btn.set_group(Some(&fav_btn));
     fav_btn.set_active(initial_favorites);
     hist_btn.set_active(!initial_favorites);
@@ -153,15 +173,16 @@ fn open_mode(shell: Rc<Shell>, initial_favorites: bool) {
     views.add_css_class("linked");
     views.append(&fav_btn);
     views.append(&hist_btn);
-    bar.append(&views);
-    bar.append(&gtk::Separator::new(gtk::Orientation::Vertical));
+    append_chip(&bar, &views);
+    let filters = row(6);
     let s = shell.clone();
     let categories = button(&shell.tr("分类"), move || categories::open(s.clone(), None));
     categories.add_css_class("flat");
-    bar.append(&categories);
+    filters.append(&categories);
     let origins = row(6);
     origins.set_visible(initial_favorites);
-    bar.append(&origins);
+    filters.append(&origins);
+    append_chip(&bar, &filters);
     let more = gtk::Popover::new();
     let actions = column(4);
     for (title, folders_only) in [("只读文件夹", true), ("酒馆", false)] {
@@ -172,16 +193,16 @@ fn open_mode(shell: Rc<Shell>, initial_favorites: bool) {
         }));
     }
     more.set_child(Some(&actions));
-    bar.append(&gtk::MenuButton::builder().label(shell.tr("更多")).popover(&more).build());
-    page.body.append(&bar);
+    append_chip(&bar, &gtk::MenuButton::builder().label(shell.tr("更多")).popover(&more).build());
+    tools.append(&bar);
     load_origins(shell.clone(), page.scope.clone(), origins.clone());
 
     // The GridView must own its viewport for recycling to work.
     page.scroll.set_vscrollbar_policy(gtk::PolicyType::Never);
     let status = column(8);
-    page.body.append(&status);
+    tools.append(&status);
     let selection = column(4);
-    let commands = row(6);
+    let commands = command_flow();
     let cancel = gtk::Button::with_label(&shell.tr("取消选择"));
     let select = gtk::Button::with_label(&shell.tr("选择作品"));
     let count = label("");
@@ -196,13 +217,35 @@ fn open_mode(shell: Rc<Shell>, initial_favorites: bool) {
     context.append(&count);
     context.append(&all);
     selection.append(&context);
-    commands.append(&mark);
-    commands.append(&remove);
-    selection.append(&commands);
-    selection.append(&private);
+    let selection_tools = column(6);
+    append_chip(&commands, &mark);
+    append_chip(&commands, &remove);
+    selection_tools.append(&commands);
+    selection_tools.append(&private);
+    selection_tools.set_visible(false);
+    tools.append(&selection_tools);
     selection.set_visible(false);
     page.body.append(&selection);
+    page.body.append(&tool_scroll);
+
+    // A history selection has a single command. Keep it directly accessible.
+    let compact_commands = column(6);
+    let extra = more_menu(&compact_commands, &shell.tr("更多"));
+    extra.set_visible(false);
+    context.append(&extra);
+    for button in [&mark, &remove] {
+        let menu = extra.downgrade();
+        button.connect_clicked(move |_| {
+            if let Some(menu) = menu.upgrade() { menu.popdown(); }
+        });
+    }
+    let empty = column(8);
+    let empty_scroll = gtk::ScrolledWindow::builder().child(&empty)
+        .hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).visible(false).build();
+    page.body.append(&empty_scroll);
     let shelf = Rc::new(Shelf {
+        empty,
+        empty_scroll,
         selecting: Cell::new(false),
         selected: RefCell::default(),
         committing: Cell::new(false),
@@ -211,7 +254,8 @@ fn open_mode(shell: Rc<Shell>, initial_favorites: bool) {
         mark,
         remove,
         select,
-        origins,
+        navigation: bar,
+        selection_tools,
         selection,
         private,
         shell: shell.clone(),
@@ -230,7 +274,39 @@ fn open_mode(shell: Rc<Shell>, initial_favorites: bool) {
         pending: RefCell::default(),
         loading: Cell::new(false),
     });
-    shell.library.replace(Rc::downgrade(&shelf));
+    if initial_favorites { shell.library.replace(Rc::downgrade(&shelf)); }
+    let compact = Cell::new(false);
+    let weak = Rc::downgrade(&shelf);
+    let page_view = page.scroll.downgrade();
+    let resize = Rc::new(move || {
+        let (Some(page), Some(shelf)) = (page_view.upgrade(), weak.upgrade()) else { return };
+        let height = page.height();
+        if height <= 0 { return; }
+        // Share the space inside both margins. A hidden selection row can still
+        // report its previous allocation after cancelling a selection.
+        let fixed = if shelf.selection.get_visible() { shelf.selection.height().max(44) + 14 } else { 0 };
+        tool_scroll.set_max_content_height(((height - 36) / 2 - fixed).max(36));
+        let short = height < 440;
+        if compact.replace(short) == short { return; }
+        if !short { extra.popdown(); }
+        for button in [&shelf.mark, &shelf.remove] {
+            if short {
+                if let Some(wrapper) = button.parent().and_downcast::<gtk::FlowBoxChild>() {
+                    wrapper.set_child(gtk::Widget::NONE);
+                    commands.remove(&wrapper);
+                }
+                if initial_favorites { compact_commands.append(button); } else { context.append(button); }
+            } else {
+                if initial_favorites { compact_commands.remove(button); } else { context.remove(button); }
+                append_chip(&commands, button);
+            }
+        }
+        commands.set_visible(!short);
+        extra.set_visible(short && initial_favorites);
+    });
+    let adjust = resize.clone();
+    page.scroll.vadjustment().connect_changed(move |_| adjust());
+    shelf.selection.connect_visible_notify(move |_| resize());
     for (b, enable) in [(&shelf.select, true), (&cancel, false)] {
         let weak = Rc::downgrade(&shelf);
         b.connect_clicked(move |_| {
@@ -326,36 +402,22 @@ fn open_mode(shell: Rc<Shell>, initial_favorites: bool) {
     page.set_search_focus(move || {
         search.grab_focus();
     });
-    for (selected, current, other) in [(true, &fav_btn, &hist_btn), (false, &hist_btn, &fav_btn)] {
-        let weak = Rc::downgrade(&shelf);
-        let inactive = other.downgrade();
-        current.connect_toggled(move |b| {
-            if !b.is_active() {
-                return;
-            }
-            let Some(shelf) = weak.upgrade() else { return };
-            if shelf.committing.get() {
-                if selected != shelf.favorites.get() {
-                    if let Some(other) = inactive.upgrade() {
-                        other.set_active(true);
-                    }
-                }
-                return;
-            }
-            if shelf.favorites.replace(selected) != selected {
-                shelf.selecting.set(false);
-                shelf.selected.borrow_mut().clear();
-                shelf.selection.set_visible(false);
-                shelf.entries.borrow_mut().clear();
-                shelf.matches.borrow_mut().clear();
-                shelf.list.remove_all();
-            }
-            shelf.origins.set_visible(selected && !shelf.selecting.get());
-            shelf.reload();
-        });
-    }
+    // Each tab owns its own stack, query, scroll position and selection.
+    let (current, destination, target) = if initial_favorites {
+        (fav_btn, hist_btn, Tab::History)
+    } else {
+        (hist_btn, fav_btn, Tab::Library)
+    };
     let weak = Rc::downgrade(&shelf);
-    grid.connect_map(move |grid| {
+    destination.connect_clicked(move |_| {
+        current.set_active(true);
+        if let Some(shelf) = weak.upgrade().filter(|s| !s.committing.get()) {
+            shelf.shell.switch_tab(target);
+        }
+    });
+    let weak = Rc::downgrade(&shelf);
+    // Showing the grid again after clearing an empty filter is not a tab change.
+    page.scroll.connect_map(move |_| {
         if let Some(shelf) = weak.upgrade() {
             grid.set_max_columns(grid_columns(&shelf.shell.app, 8));
             if !shelf.favorites.get() && !shelf.loading.get() {
@@ -398,6 +460,10 @@ impl Shelf {
         self.loading.set(true);
         self.viewport.set_sensitive(false);
         self.selection.set_sensitive(false);
+        self.selection_tools.set_sensitive(false);
+        self.empty_scroll.set_visible(false);
+        self.viewport.set_visible(true);
+        self.status.set_visible(true);
         clear(&self.status);
         self.status.append(&dim_label(&self.shell.tr("加载中…")));
         let favorites = self.favorites.get();
@@ -451,8 +517,10 @@ impl Shelf {
                         shelf.filter();
                     }
                     Err(key) => {
-                        clear(&shelf.status);
-                        failure(&shelf.status, &shelf.shell.app, key, move || {
+                        shelf.status.set_visible(false);
+                        shelf.viewport.set_visible(false);
+                        shelf.empty_scroll.set_visible(true);
+                        failure(&shelf.empty, &shelf.shell.app, key, move || {
                             if let Some(shelf) = weak.upgrade() {
                                 shelf.reload();
                             }
@@ -513,7 +581,11 @@ impl Shelf {
         let count = self.matches.borrow().len();
         let filtered = !self.search.text().trim().is_empty();
         self.update_selection();
-        if total > 0 && !self.selecting.get() {
+        clear(&self.empty);
+        self.empty_scroll.set_visible(count == 0);
+        self.viewport.set_visible(count != 0);
+        self.status.set_visible(total > 0 && !self.selecting.get());
+        if self.status.get_visible() {
             let header = row(8);
             let number = if filtered {
                 format!("{count}/{total}")
@@ -555,12 +627,12 @@ impl Shelf {
             } else {
                 "document-open-recent-symbolic"
             };
-            self.status.append(&page_message(icon, &text));
+            self.empty.append(&page_message(icon, &text));
             if favorites && total == 0 {
                 let hint = dim_label(&shell.tr("在作品详情页点“收藏”，作品就会出现在这里"));
                 hint.set_halign(gtk::Align::Center);
                 hint.set_justify(gtk::Justification::Center);
-                self.status.append(&hint);
+                self.empty.append(&hint);
             }
         }
     }
@@ -598,7 +670,10 @@ impl Shelf {
     fn update_selection(&self) {
         let active = self.selecting.get();
         self.selection.set_visible(active);
-        self.origins.set_visible(self.favorites.get() && !active);
+        self.navigation.set_visible(!active);
+        self.navigation.set_sensitive(!self.committing.get());
+        self.selection_tools.set_visible(active);
+        self.selection_tools.set_sensitive(!self.loading.get() && !self.committing.get());
         if !active {
             return;
         }
@@ -757,7 +832,7 @@ impl Shelf {
                         Ok(()) => {
                             shelf.selecting.set(false);
                             shelf.selected.borrow_mut().clear();
-                            shelf.selection.set_visible(false);
+                            shelf.update_selection();
                             s.toast(&s.tr("完成"));
                             shelf.reload();
                         }

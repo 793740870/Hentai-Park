@@ -112,7 +112,7 @@ pub(super) fn toolbar(
     let settings = gtk::Button::from_icon_name("preferences-system-symbolic");
     settings.set_hexpand(true);
     settings.set_halign(gtk::Align::End);
-    let hint = app.tr("下载并发设置");
+    let hint = app.tr("同时下载上限");
     settings.set_tooltip_text(Some(&hint));
     settings.update_property(&[gtk::accessible::Property::Label(&hint)]);
     settings.connect_clicked(move |_| {
@@ -122,13 +122,13 @@ pub(super) fn toolbar(
     });
     tools.append(&settings);
     let (weak, a) = (window.downgrade(), app.clone());
-    let cleanup = control(&app.tr("删除已读章节的下载"), move || {
+    let cleanup = control(&app.tr("删除已读章节的下载文件"), move || {
         let Some(window) = weak.upgrade() else { return };
         let app = a.clone();
         glib::spawn_future_local(async move {
             let confirm = gtk::AlertDialog::builder()
-                .message(app.tr("删除已读章节的下载"))
-                .detail(app.tr("已下载的文件也会一并删除。"))
+                .message(app.tr("删除已读章节的下载文件"))
+                .detail(app.tr("只删除已读漫画章节的下载文件。再次离线阅读需重新下载。本地导入的作品不受影响。"))
                 .buttons([app.tr("取消"), app.tr("删除")])
                 .default_button(0)
                 .cancel_button(0)
@@ -245,9 +245,9 @@ fn bulk(window: &gtk::ApplicationWindow, app: Rc<App>, resume: bool, shown: Targ
 pub(crate) fn limit_fields(body: &gtk::Box, app: &App) -> Vec<(&'static str, gtk::SpinButton, u64)> {
     let mut fields = Vec::new();
     for (key, title, default) in [
-        ("downloadSiteConcurrency", "同时下载站点数", 3),
-        ("downloadTaskConcurrency", "每站同时下载作品数", 1),
-        ("downloadConcurrency", "每个下载任务的并发页数", 3),
+        ("downloadSiteConcurrency", "同时下载的站点数", 3),
+        ("downloadTaskConcurrency", "每个站点同时下载的作品数", 1),
+        ("downloadConcurrency", "每个任务同时下载的漫画页数", 3),
     ] {
         let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let name = gtk::Label::new(Some(&app.tr(title)));
@@ -266,7 +266,7 @@ pub(crate) fn limit_fields(body: &gtk::Box, app: &App) -> Vec<(&'static str, gtk
 }
 
 fn limits(parent: &gtk::ApplicationWindow, app: Rc<App>) {
-    let window = child(&app, parent, &app.tr("下载并发设置"), 460, 300);
+    let window = child(&app, parent, &app.tr("同时下载上限"), 460, 300);
     let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
     let fields = limit_fields(&body, &app);
     let save = gtk::Button::with_label(&app.tr("保存"));

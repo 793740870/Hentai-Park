@@ -132,6 +132,9 @@ impl App {
     pub fn pref(&self, key: &str) -> Value {
         self.preferences.borrow()[key].clone()
     }
+    pub fn hidden_domains(&self) -> std::collections::HashSet<String> {
+        serde_json::from_value(self.pref("hiddenDomains")).unwrap_or_default()
+    }
     pub fn pref_str(&self, key: &str) -> String {
         self.preferences.borrow()[key]
             .as_str()

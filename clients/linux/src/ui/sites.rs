@@ -30,6 +30,11 @@ pub(super) fn discover(shell: Rc<Shell>) {
                     return;
                 }
             };
+            let mut data = data;
+            let hidden = shell.app.hidden_domains();
+            if let Some(sites) = data.as_array_mut() {
+                sites.retain(|site| !hidden.contains(site["category"].as_str().unwrap_or("other")));
+            }
             clear(&p.body);
             let shortcuts = row(8);
             let available = |cap: &str| {
@@ -113,7 +118,11 @@ pub(super) fn discover(shell: Rc<Shell>) {
                 search.set_visible(false);
                 p.body.append(&crate::ui::page_message(
                     "network-workgroup-symbolic",
-                    &shell.tr("还没有启用的站点"),
+                    &shell.tr(if hidden.is_empty() {
+                        "还没有启用的站点"
+                    } else {
+                        "可在站点管理中选择要显示的分类。"
+                    }),
                 ));
             }
             let empty = dim_label(&shell.tr("没有找到"));
@@ -260,6 +269,54 @@ impl ManagedSites {
     }
 }
 
+fn domain_visibility(shell: &Rc<Shell>) -> gtk::Expander {
+    let panel = gtk::Expander::new(Some(&shell.tr("显示的分类")));
+    let options = column(4);
+    panel.set_child(Some(&options));
+    options.append(&dim_label(&shell.tr("隐藏的分类不会出现在发现和搜索中。站点的启停状态不变。")));
+    let order = serde_json::from_value(shell.app.pref("domainOrder")).unwrap_or_default();
+    let hidden = shell.app.hidden_domains();
+    for id in park_ffi::discovery_domains(order, "all".into(), "all".into()) {
+        let check = gtk::CheckButton::with_label(&shell.tr(crate::app::category_name(&id)));
+        check.set_active(!hidden.contains(&id));
+        let weak = Rc::downgrade(shell);
+        let list = options.downgrade();
+        check.connect_toggled(move |check| {
+            let (Some(s), Some(list)) = (weak.upgrade(), list.upgrade()) else { return };
+            let mut next = s.app.hidden_domains();
+            let changed = if check.is_active() { next.remove(&id) } else { next.insert(id.clone()) };
+            if !changed { return; }
+            list.set_sensitive(false);
+            let (store, check) = (s.app.store.clone(), check.clone());
+            let value = json!(next);
+            let encoded = value.to_string();
+            glib::spawn_future_local(async move {
+                let result = gio::spawn_blocking(move || {
+                    store.save_preference("hiddenDomains".into(), encoded)
+                }).await;
+                if matches!(result, Ok(Ok(_))) {
+                    s.app.set_pref_in_memory("hiddenDomains", value);
+                    for page in s.tabs.borrow().values().flatten() {
+                        if page.global_search.get() {
+                            page.scope.cancel();
+                        }
+                    }
+                    for tab in [Tab::Discover, Tab::Rankings] {
+                        s.reset_tab(tab);
+                        if s.active_tab.get() == tab { s.switch_tab(tab); }
+                    }
+                } else {
+                    check.set_active(!check.is_active());
+                    show_toast(&s.window, &s.tr("保存失败，请重试"));
+                }
+                list.set_sensitive(true);
+            });
+        });
+        options.append(&check);
+    }
+    panel
+}
+
 pub(super) fn manage(shell: Rc<Shell>) {
     let page = shell.page(&shell.tr("站点管理"), true);
     loading(&page.body, &shell.app);
@@ -370,7 +427,27 @@ pub(super) fn manage(shell: Rc<Shell>) {
             });
             actions.append(&batch);
             page.body.append(&actions);
+            page.body.append(&domain_visibility(&shell));
             let bar = column(2);
+            let s = shell.clone();
+            let items = sites.clone();
+            let names = items.borrow().entries.iter().zip(&descriptions)
+                .map(|(entry, info)| (string(entry, "key"), string(info, "name")))
+                .collect::<std::collections::HashMap<_, _>>();
+            let paused: std::collections::HashSet<_> = descriptions.iter().enumerate()
+                .filter(|(_, info)| info["restriction"].is_object()).map(|(i, _)| i).collect();
+            bar.append(&button(&shell.tr("站点诊断"), move || {
+                let entries = items.borrow();
+                let keys = entries
+                    .visible
+                    .iter()
+                    .filter(|&&i| !paused.contains(&i))
+                    .map(|&i| &entries.entries[i])
+                    .filter(|site| site["enabled"] != false)
+                    .map(|site| string(site, "key"))
+                    .collect();
+                site_settings::diagnose(s.clone(), keys, names.clone(), None)
+            }));
             let s = shell.clone();
             bar.append(&button(&shell.tr("站点测速排序"), move || {
                 tools::speed(s.clone())
@@ -428,6 +505,10 @@ pub(super) fn manage(shell: Rc<Shell>) {
                                 if !version.is_empty() {
                                     text.append(&dim_label(&format!("{key} · {version}")));
                                 }
+                                if description["restriction"].is_object() {
+                                    text.append(&dim_label(&format!("{} · {}", build_shell.tr("已暂停使用"),
+                                        plugin_reason(&build_shell, &description["restriction"]))));
+                                }
                                 caption.set_child(Some(&text));
                                 caption.set_hexpand(true);
                                 line.append(&caption);
@@ -479,7 +560,8 @@ pub(super) fn manage(shell: Rc<Shell>) {
                                 let hint = format!("{} · {}", build_shell.tr("启用"), title);
                                 toggle.set_tooltip_text(Some(&hint));
                                 toggle.update_property(&[gtk::accessible::Property::Label(&hint)]);
-                                toggle.set_active(enabled);
+                                toggle.set_sensitive(description["restriction"].is_null());
+                                toggle.set_active(enabled && toggle.is_sensitive());
                                 let (s, service) = (build_shell.clone(), build_shell.app.service.clone());
                                 let (items, button) = (Rc::downgrade(&build_sites), toggle.downgrade());
                                 let save = build_scope.choice(
@@ -568,13 +650,37 @@ fn import(shell: Rc<Shell>, page: Page) {
                 file.take(4 * 1024 * 1024 + 1)
                     .read_to_end(&mut bytes)
                     .map_err(|_| "无法读取文件，请重试")?;
-                service
-                    .preview_plugin_file(bytes, env!("CARGO_PKG_VERSION").into(), r)
-                    .map_err(source_error)
+                Ok(service.preview_plugin_file(bytes, env!("CARGO_PKG_VERSION").into(), r))
             },
-            move |r| review(shell, page, r),
+            move |r| review_manual(shell, page, r),
         );
     });
+}
+
+fn plugin_reason(shell: &Shell, reason: &Value) -> String {
+    let key = match reason["kind"].as_str() {
+        Some("minimum") => "此插件需要 HentaiPark {version} 或更高版本",
+        Some("maximum") => "此插件仅支持低于 {version} 的 HentaiPark 版本",
+        _ => "下载的站点 API 与当前应用不兼容",
+    };
+    shell.tr(key).replace("{version}", &string(reason, "version"))
+}
+
+fn software_check(shell: &Shell, group: &gtk::Box) {
+    super::updates::controls(group, shell.window.upcast_ref(), &shell.app);
+}
+
+fn review_manual(shell: Rc<Shell>, page: Page, result: UiResult<Result<Arc<PluginOffer>, SourceFailure>>) {
+    match result {
+        Ok(Err(SourceFailure::PluginVersion {kind, version})) => {
+            let reason = json!({"kind":kind, "version":version});
+            page.body.prepend(&label(&plugin_reason(&shell, &reason)));
+            if kind == "minimum" {
+                software_check(&shell, &page.body);
+            }
+        }
+        other => review(shell, page, other.and_then(|res| res.map_err(source_error))),
+    }
 }
 
 pub(super) fn updates(shell: Rc<Shell>) {
@@ -595,8 +701,22 @@ pub(super) fn updates(shell: Rc<Shell>) {
                     if updates.incomplete() {
                         page.body
                             .append(&label(&shell.tr("无法检查官方插件更新，请检查网络后重试")));
-                    } else if updates.items().is_empty() {
+                    } else if updates.items().is_empty() && updates.restricted().is_empty() {
                         page.body.append(&label(&shell.tr("站点已是最新版本")));
+                    }
+                    let restricted = updates.restricted();
+                    if !restricted.is_empty() {
+                        page.body.append(&section_heading(&shell.tr("{count} 个插件更新与当前版本不兼容")
+                            .replace("{count}", &restricted.len().to_string())));
+                        let mut upgrade = false;
+                        for change in restricted {
+                            let Ok(info) = parse(&change.description()) else { continue };
+                            let entry = &info["entry"];
+                            upgrade |= entry["restriction"]["kind"] == "minimum";
+                            page.body.append(&dim_label(&format!("{} · {} · {}", string(entry, "name"),
+                                string(entry, "version"), plugin_reason(&shell, &entry["restriction"]))));
+                        }
+                        if upgrade { software_check(&shell, &page.body); }
                     }
                     let batch: VecDeque<_> = updates.items().into_iter().filter(|change|
                         parse(&change.description()).is_ok_and(|info| info["entry"].is_object())
@@ -624,15 +744,13 @@ pub(super) fn updates(shell: Rc<Shell>) {
                                     (s.app.service.clone(), change.clone(), s.clone(), p.clone());
                                 p.scope.clone().run(
                                     move |r| {
-                                        service
-                                            .preview_plugin_change(
+                                        Ok(service.preview_plugin_change(
                                                 c,
                                                 env!("CARGO_PKG_VERSION").into(),
                                                 r,
-                                            )
-                                            .map_err(source_error)
+                                            ))
                                     },
-                                    move |r| review(s, p, r),
+                                    move |r| review_manual(s, p, r),
                                 );
                             },
                         ));
@@ -653,9 +771,14 @@ fn review_updates(shell: Rc<Shell>, page: Page, mut queue: VecDeque<Arc<park_ffi
     let next = page.clone();
     page.body.set_sensitive(false);
     page.scope.clone().run(
-        move |r| service.preview_plugin_change(change, env!("CARGO_PKG_VERSION").into(), r).map_err(source_error),
+        move |r| Ok(service.preview_plugin_change(change, env!("CARGO_PKG_VERSION").into(), r)),
         move |offer| {
             page.body.set_sensitive(true);
+            if matches!(offer, Ok(Err(SourceFailure::PluginVersion { .. }))) {
+                review_manual(shell, page, offer);
+                return;
+            }
+            let offer = offer.and_then(|result| result.map_err(source_error));
             review_then(shell, page, offer, move |shell| review_updates(shell, next, queue))
         },
     );

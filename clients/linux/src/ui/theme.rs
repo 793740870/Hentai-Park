@@ -316,7 +316,7 @@ button.park-sidebar-row {{
     font-weight: 500;
 }}
 
-button.park-sidebar-row:hover {{
+button.park-sidebar-row:hover:not(:disabled) {{
     background-color: {high};
 }}
 
@@ -326,8 +326,9 @@ button.park-sidebar-active {{
     font-weight: 600;
 }}
 
-button.park-sidebar-active:hover {{
+button.park-sidebar-active:hover:not(:disabled) {{
     background-color: {accent_soft};
+    border-color: {accent_soft_fg};
 }}
 
 .park-directory-grid > flowboxchild {{
@@ -580,7 +581,7 @@ button.park-service:checked {{
 }}
 
 button.park-action-tag:focus-visible, button.park-service:focus-visible,
-button.park-chip:focus-visible {{
+button.park-chip:focus-visible, button.park-sidebar-row:focus-visible {{
     outline: 2px solid currentColor;
     outline-offset: -3px;
 }}
@@ -768,6 +769,18 @@ button.park-audio-play {{
     font-weight: 600;
 }}
 
+.park-hero-title.park-compact-title {{
+    font-size: 18px;
+}}
+
+button.park-title-toggle {{
+    color: {accent};
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+}}
+
 .park-shelf-header,
 .park-site-row {{
     border-bottom: 1px solid {outline};
@@ -857,15 +870,34 @@ button.park-audio-play {{
     color: #ECE9E3;
 }}
 
-.park-reader-chrome button {{
-    background-color: rgba(255, 255, 255, 0.12);
-    color: #ECE9E3;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+/* GTK themes can paint a light gradient over the dark reader chrome. */
+.park-reader-chrome button,
+.park-reader-chrome spinbutton,
+.park-reader-chrome spinbutton text,
+.park-reader-chrome popover contents {{
+    background-image: none;
+    background-color: #3F3D39;
+    color: #F6F4EF;
+    text-shadow: none;
+    box-shadow: none;
 }}
 
-.park-reader-chrome button:hover {{
-    background-color: rgba(217, 119, 87, 0.35);
+.park-reader-chrome button {{
+    border: 1px solid rgba(255, 255, 255, 0.18);
+}}
+
+.park-reader-chrome button:hover:not(:disabled),
+.park-reader-chrome button:checked {{
+    background-color: #615B55;
     border-color: {accent};
+}}
+
+.park-reader-chrome button:checked {{
+    box-shadow: inset 0 -2px #F6F4EF;
+}}
+
+.park-reader-chrome button:disabled {{
+    color: #ADA9A3;
 }}
 
 .park-canvas-dark {{

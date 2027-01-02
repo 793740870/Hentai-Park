@@ -30,8 +30,11 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
         }
         let list = Catalog::new(s.clone(), works, Rc::new(m), feed, false);
         let search = gtk::SearchEntry::new();
-        let toolbar = row(8);
-        let work_tools = if author_mode { row(8) } else { toolbar.clone() };
+        let toolbar = column(6);
+        let modes = row(6);
+        toolbar.append(&modes);
+        let work_tools = column(6);
+        toolbar.append(&work_tools);
         let can_search = list.manifest["capabilities"]["search"] == true;
         let target = Rc::downgrade(&list);
         let search_works = button(&s.tr("搜索作品"), move || {
@@ -66,7 +69,6 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
             });
             work_tools.append(&choices);
         }
-        p.body.append(&toolbar);
         if can_search {
             let directory = filters::directory(&list).is_some_and(|d| d.first);
             search.set_visible(!directory);
@@ -75,13 +77,14 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
             work_tools.append(&search);
             work_tools.append(&search_works);
         } else {
+            work_tools.set_visible(feeds.len() > 1);
             bind_directory_focus(&list, &p);
         }
         let actions = column(2);
         let (s1, m) = (s.clone(), list.manifest.clone());
-        actions.append(&button(&s.tr("站点设置"), move || {
+        let settings = button(&s.tr("站点设置"), move || {
             super::site_settings::open(s1.clone(), m.clone())
-        }));
+        });
         if list.manifest["account"].is_object() {
             let (s1, m) = (s.clone(), list.manifest.clone());
             actions.append(&button(&s.tr("站点账号"), move || {
@@ -101,13 +104,59 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
             }));
         }
         community::actions(&list, &actions);
-        let more = more_menu(&actions, &s.tr("更多"));
-        more.set_hexpand(!can_search);
+        // Album availability changes with the current channel and filters. If it is
+        // the only other action, keep both controls inline so hiding it needs no menu.
+        let album_only = actions.first_child().is_some_and(|first| {
+            first.next_sibling().is_none() && list.album_button.upgrade().is_some_and(|album| album == first)
+        });
+        let more: gtk::Widget = if actions.first_child().is_none() || album_only {
+            settings.set_icon_name("emblem-system-symbolic");
+            settings.set_tooltip_text(Some(&s.tr("站点设置")));
+            settings.update_property(&[gtk::accessible::Property::Label(&s.tr("站点设置"))]);
+            actions.set_orientation(gtk::Orientation::Horizontal);
+            actions.append(&settings);
+            actions.upcast()
+        } else {
+            actions.prepend(&settings);
+            more_menu(&actions, &s.tr("更多")).upcast()
+        };
+        more.set_hexpand(true);
         more.set_halign(gtk::Align::End);
-        toolbar.append(&more);
+        modes.append(&more);
+        let outer = toolbar.clone();
+        let fields = work_tools.clone();
+        let group = modes.clone();
+        let feed = fields.first_child().and_downcast::<gtk::DropDown>();
+        let compact = Cell::new(true);
+        p.body.append(&responsive(&toolbar, move |width, _| {
+            use gtk::Orientation::{Horizontal, Vertical};
+            let channel = feed.as_ref().map_or(0, |v| v.measure(Horizontal, -1).1 + 8);
+            let mode = group.first_child().filter(|_| author_mode)
+                .map_or(0, |v| v.measure(Horizontal, -1).1 + 8);
+            let input = if can_search { 220 } else { 0 };
+            let required = mode + channel + more.measure(Horizontal, -1).1 + 8 + input;
+            let narrow = width < required || (can_search && width < 440);
+            let stack = narrow && width < 440;
+            fields.set_orientation(if stack { Vertical } else { Horizontal });
+            fields.set_spacing(if narrow { 6 } else { 8 });
+            if compact.replace(narrow) == narrow { return; }
+            // Keep both entries rooted. Only the menu moves beside the mode in a narrow window.
+            if let Some(menu) = more.downcast_ref::<gtk::MenuButton>() { menu.popdown(); }
+            if narrow {
+                outer.remove(&more);
+                group.append(&more);
+            } else {
+                group.remove(&more);
+                outer.append(&more);
+            }
+            group.set_visible(narrow || author_mode);
+            more.set_hexpand(narrow || !can_search);
+            outer.set_orientation(if narrow { Vertical } else { Horizontal });
+            outer.set_spacing(if narrow { 6 } else { 8 });
+        }));
         list.mount();
         if author_mode {
-            authors::bind_search(&list, &p, &toolbar, &work_tools);
+            authors::bind_search(&list, &p, &toolbar, &modes, &work_tools);
         }
         if !list.feed.borrow().is_empty() {
             list.enter_feed();
@@ -117,7 +166,9 @@ pub(super) fn site(shell: Rc<Shell>, source: String, name: String) {
 
 fn bind_site_search(list: &Rc<Catalog>, search: &gtk::SearchEntry) {
     search.set_hexpand(true);
-    search.set_placeholder_text(Some(&list.shell.tr("在此站点搜索")));
+    let hint = list.shell.tr("在此站点搜索");
+    search.set_placeholder_text(Some(&hint));
+    search.update_property(&[gtk::accessible::Property::Label(&hint)]);
     let c = list.clone();
     let pending = Scope::default();
     let request = pending.clone();
@@ -1812,7 +1863,7 @@ fn prepare_detail(shell: Rc<Shell>, page: Page, manifest: Rc<Value>, item: Value
     loading(&page.body, &shell.app);
     let store = shell.app.store.clone();
     let locale = shell.app.locale();
-    let summary = item.to_string();
+    let summary = park_storage::library::work_summary(&item).to_string();
     let id = string(&item, "id");
     let private = shell.app.incognito() || manifest["metadataOnly"] == true;
     page.scope.clone().run(
@@ -1854,6 +1905,88 @@ fn prepare_detail(shell: Rc<Shell>, page: Page, manifest: Rc<Value>, item: Value
             }
         },
     );
+}
+
+// Measure the translated text at the allocated column width, independent of the
+// current ellipsis state. A window can span two monitors or share a split view.
+fn detail_titles(shell: &Shell, title: &gtk::Label, subtitle: Option<&str>) -> gtk::Box {
+    use gtk::pango::{EllipsizeMode, WrapMode, SCALE};
+
+    let group = column(6);
+    group.append(title);
+    let secondary = subtitle.map(|text| {
+        let l = dim_label(text);
+        l.set_wrap_mode(WrapMode::WordChar);
+        l.set_selectable(true);
+        group.append(&l);
+        l
+    });
+    let toggle = gtk::Button::new();
+    toggle.add_css_class("flat");
+    toggle.add_css_class("park-title-toggle");
+    toggle.set_halign(gtk::Align::Start);
+    toggle.set_visible(false);
+    group.append(&toggle);
+    let probe = gtk::DrawingArea::new();
+    probe.set_content_height(1);
+    group.append(&probe);
+
+    let expanded = Rc::new(Cell::new(false));
+    let update = {
+        let sample = gtk::Label::new(None);
+        sample.add_css_class("park-hero-title");
+        let title = title.downgrade();
+        let toggle = toggle.downgrade();
+        let expand = shell.tr("展开");
+        let collapse = shell.tr("收起");
+        let expanded = expanded.clone();
+        Rc::new(move |width: i32| {
+            let (Some(title), Some(toggle)) = (title.upgrade(), toggle.upgrade()) else {
+                return;
+            };
+            if width <= 0 {
+                return;
+            }
+            let lines = |label: &gtk::Label| {
+                let layout = label.create_pango_layout(Some(&label.text()));
+                layout.set_wrap(WrapMode::WordChar);
+                layout.set_width(width * SCALE);
+                layout.line_count()
+            };
+            // A separate style probe avoids alternating sizes near the two-line threshold.
+            sample.set_text(&title.text());
+            if width < 480 && lines(&sample) > 2 {
+                title.add_css_class("park-compact-title");
+            } else {
+                title.remove_css_class("park-compact-title");
+            }
+            let clipped = lines(&title) > 4 || secondary.as_ref().is_some_and(|l| lines(l) > 2);
+            if !clipped {
+                expanded.set(false);
+            }
+            let open = expanded.get();
+            for (l, limit) in [(Some(&title), 4), (secondary.as_ref(), 2)] {
+                if let Some(l) = l {
+                    l.set_lines(if open { -1 } else { limit });
+                    l.set_ellipsize(if open { EllipsizeMode::None } else { EllipsizeMode::End });
+                }
+            }
+            toggle.set_label(if open { &collapse } else { &expand });
+            toggle.set_visible(clipped);
+        })
+    };
+    let resize = update.clone();
+    probe.connect_resize(move |_, width, _| resize(width));
+    let change = update.clone();
+    title.connect_label_notify(move |l| change(l.width()));
+    let weak = title.downgrade();
+    toggle.connect_clicked(move |_| {
+        if let Some(title) = weak.upgrade() {
+            expanded.set(!expanded.get());
+            update(title.width());
+        }
+    });
+    group
 }
 
 fn render_detail(
@@ -1906,16 +2039,10 @@ fn render_detail(
     }
     let info = column(10);
     info.set_hexpand(true);
-    info.append(&title);
-    if let Some(subtitle) = item["subtitle"]
+    let subtitle = item["subtitle"]
         .as_str()
-        .filter(|v| !v.is_empty() && *v != title.text())
-    {
-        let text = dim_label(subtitle);
-        text.set_wrap_mode(gtk::pango::WrapMode::WordChar);
-        text.set_selectable(true);
-        info.append(&text);
-    }
+        .filter(|v| !v.trim().is_empty() && *v != title.text());
+    info.append(&detail_titles(&shell, &title, subtitle));
     if let Some(count) = item["characterCount"].as_u64() {
         info.append(&dim_label(&format!("{} · {count}", shell.tr("字数"))));
     }
@@ -1945,7 +2072,7 @@ fn render_detail(
             shell.app.store.clone(),
             shell.clone(),
             site.clone(),
-            item.to_string(),
+            park_storage::library::work_summary(&item).to_string(),
         );
         let source_for_fav = site.clone();
         let work_for_fav = string(&item, "id");
@@ -2026,10 +2153,15 @@ fn render_detail(
                 });
                 management.append(&toggle);
             }
-            let more_label = shell.tr("更多");
-            let more = more_menu(&management, &more_label);
-            more.set_label(&more_label);
-            actions.append(&more);
+            if let Some(action) = management.first_child().filter(|item| item.next_sibling().is_none()) {
+                management.remove(&action);
+                actions.append(&action);
+            } else {
+                let more_label = shell.tr("更多");
+                let more = more_menu(&management, &more_label);
+                more.set_label(&more_label);
+                actions.append(&more);
+            }
         }
     }
     if m["capabilities"]["comments"] == true && item["commentsAvailable"] != false {
@@ -2857,7 +2989,7 @@ fn thumbnails(shell: Rc<Shell>, page: Page, manifest: Rc<Value>, work: Rc<Value>
             controls.set_halign(gtk::Align::End);
             let picker = gtk::DropDown::from_strings(&["2", "3", "4", "5", "6", "7", "8"]);
             picker.set_selected(columns - 2);
-            let text = shell.tr("每行预览数");
+            let text = shell.tr("详情页每行预览图数");
             picker.update_property(&[gtk::accessible::Property::Label(&text)]);
             controls.append(&label(&text));
             controls.append(&picker);

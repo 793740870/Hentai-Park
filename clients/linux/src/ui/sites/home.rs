@@ -1,6 +1,7 @@
 use super::*;
 use std::time::{Duration, Instant};
 
+mod recent;
 mod snapshot;
 
 fn member(app: &App, name: &str, key: &str) -> bool {
@@ -95,6 +96,7 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
         reset.bind_property("visible", &cell, "visible").sync_create().build();
     }
     body.append(&controls);
+    let refresh_recent = recent::bind(shell, sites, body);
     let titles = Rc::new(Titles::default());
     let order = serde_json::from_value(app.pref("domainOrder")).unwrap_or_default();
     let domains = park_ffi::discovery_domains(order, "all".into(), "all".into());
@@ -225,6 +227,7 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
     // The existing viewport check below schedules work only for visible shelves.
     let show = {
         let reset = reset.downgrade();
+        let refresh_recent = refresh_recent.clone();
         move |(dimension, media): (u32, u32)| {
             let domains = park_ffi::discovery_domains(
                 Vec::new(),
@@ -238,6 +241,7 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
                 section.set_visible(visible);
             }
             empty.set_visible(!any);
+            refresh_recent();
             if let Some(reset) = reset.upgrade() {
                 reset.set_visible(dimension != 0 || media != 0);
             }
@@ -299,6 +303,8 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
     append_chip(&controls, &translate);
     let (s, p, token) = (shell.clone(), page.clone(), page.scope.token());
     let mut filter_revision = app.filter_revision();
+    let mut active = shell.window.is_active();
+    let mut show_recent = app.pref("showContinueShelf") != false;
     glib::timeout_add_local(Duration::from_millis(150), move || {
         if !p.scope.current(&token) {
             titles.scope.cancel();
@@ -309,6 +315,13 @@ pub(super) fn render(shell: &Rc<Shell>, page: &Page, sites: &[Value], body: &gtk
             return glib::ControlFlow::Break;
         }
         let revision = s.app.filter_revision();
+        let was_active = active;
+        active = s.window.is_active();
+        let visible = s.app.pref("showContinueShelf") != false;
+        if filter_revision != revision || (active && !was_active) || show_recent != visible {
+            show_recent = visible;
+            refresh_recent();
+        }
         if filter_revision != revision {
             filter_revision = revision;
             for shelf in &shelves {

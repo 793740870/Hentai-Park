@@ -1,4 +1,5 @@
 use super::{child, downloads, live, voice, App};
+use crate::ui::AdjustmentHint;
 use gst::prelude::*;
 use gtk::gdk::prelude::DeviceExt as _;
 use gtk::{gdk, gio, glib, prelude::*};
@@ -125,7 +126,7 @@ struct Player {
     paused: Cell<bool>,
     boosted: Cell<bool>,
     audio_only: Cell<bool>,
-    boost_label: gtk::Label,
+    adjustment: Rc<AdjustmentHint>,
     status: gtk::Label,
     clock: gtk::Label,
     seek: gtk::Scale,
@@ -154,7 +155,7 @@ impl Player {
         system::remove(self);
         self.boosted.set(false);
         self.audio_only.set(false);
-        self.boost_label.set_visible(false);
+        self.adjustment.clear();
         self.save();
         if let (Some(a), Some(c)) = (&self.album, &self.captions) {
             a.cues.borrow_mut()[a.index.get()] = c.lines();
@@ -383,7 +384,7 @@ impl Player {
         self.stopped.set(true);
         self.restore_rate.set(true);
         self.boosted.set(false);
-        self.boost_label.set_visible(false);
+        self.adjustment.clear();
         self.preview.set(false);
         self.resume.set(0);
         self.seek.set_value(0.);
@@ -471,9 +472,26 @@ impl Player {
             self.apply_rate(self.speed.get());
         }
         self.boosted.set(held);
-        self.boost_label.set_label(&format!("{}×",self.hold_rate()));
-        self.boost_label.set_visible(held);
+        self.adjustment
+            .hold(held.then(|| format!("{}×", self.hold_rate())));
         system::notify_status(self);
+    }
+
+    fn show_volume(&self, level: f64) {
+        let percent = format!("{:.0}", level * 100.);
+        self.adjustment
+            .show(&self.app.tr("音量 {percent}%").replace("{percent}", &percent));
+    }
+
+    fn timeline_position(&self, seconds: u64, duration: u64) -> (u64, u64) {
+        let Some(album) = self.album.as_ref().filter(|a| a.combined()) else {
+            return (seconds, duration);
+        };
+        let times = album.lengths.borrow();
+        (
+            seconds + times[..album.index.get()].iter().sum::<u64>(),
+            times.iter().sum(),
+        )
     }
 
     fn skip(&self, delta: i64) {
@@ -484,11 +502,15 @@ impl Player {
             self.pipeline.query_position::<gst::ClockTime>(),
             self.pipeline.query_duration::<gst::ClockTime>(),
         ) {
-            self.seek_to(
-                pos.seconds()
-                    .saturating_add_signed(delta)
-                    .min(end.seconds()),
-            );
+            let target = pos.seconds().saturating_add_signed(delta).min(end.seconds());
+            if self.seek_to(target) {
+                let (elapsed, total) = self.timeline_position(target, end.seconds());
+                self.adjustment.show(&format!(
+                    "{} / {}",
+                    playback_time(elapsed),
+                    playback_time(total)
+                ));
+            }
         }
     }
 
@@ -624,22 +646,12 @@ impl Player {
             .query_duration::<gst::ClockTime>()
             .map(|t| t.seconds())
             .unwrap_or(0);
-        let (elapsed, total) = if let Some(a) = &self.album {
+        if let Some(a) = &self.album {
             if duration > 0 {
                 a.lengths.borrow_mut()[a.index.get()] = duration
             }
-            if a.combined() {
-                let times = a.lengths.borrow();
-                (
-                    seconds + times[..a.index.get()].iter().sum::<u64>(),
-                    times.iter().sum(),
-                )
-            } else {
-                (seconds, duration)
-            }
-        } else {
-            (seconds, duration)
-        };
+        }
+        let (elapsed, total) = self.timeline_position(seconds, duration);
         if self.seek.is_sensitive() != (duration > 0) {
             self.seek.set_sensitive(duration > 0);
             system::notify_status(self);
@@ -927,16 +939,7 @@ pub(super) fn mount(
     surfaces.add_named(&picture, Some("video"));
     stage.set_child(Some(&surfaces));
     stage.set_vexpand(true);
-    let boost_label = gtk::Label::builder()
-        .label("2×")
-        .halign(gtk::Align::Center)
-        .valign(gtk::Align::Start)
-        .margin_top(12)
-        .can_target(false)
-        .visible(false)
-        .build();
-    boost_label.add_css_class("osd");
-    stage.add_overlay(&boost_label);
+    let adjustment = AdjustmentHint::install(&stage, 12);
     outer.append(&stage);
     let captions = (!subtitles.is_empty())
         .then(|| voice::Captions::install(window, outer, &app, &key, &origin, subtitles));
@@ -958,7 +961,7 @@ pub(super) fn mount(
         advance.set_active(a.autoplay.get());
         let state = a.clone();
         advance.connect_toggled(move |b| state.autoplay.set(b.is_active()));
-        let background = gtk::CheckButton::with_label(&app.tr("后台播放"));
+        let background = gtk::CheckButton::with_label(&app.tr("在后台继续播放音声"));
         background.set_active(app.pref_bool("voiceBackgroundPlayback"));
         let owner = app.clone();
         background.connect_toggled(move |button| {
@@ -1024,7 +1027,7 @@ pub(super) fn mount(
         live: Cell::new(false),
         boosted: Cell::new(false),
         audio_only: Cell::new(false),
-        boost_label,
+        adjustment,
         speed: Cell::new(speed),
         status,
         clock,
@@ -1187,6 +1190,7 @@ pub(super) fn mount(
     volume.connect_value_changed(move |_, value| {
         if let Some(p) = weak.upgrade() {
             p.pipeline.set_property("volume", value);
+            p.show_volume(value);
             if let Some(next) = &p.next { next.playback.volume.set(value); }
             if let Some(album) = &p.album {
                 album.volume.set(value);
@@ -1197,7 +1201,11 @@ pub(super) fn mount(
     let win = window.downgrade();
     let button = full.downgrade();
     let language = player.app.clone();
-    let changed = window.connect_fullscreened_notify(move |window| {
+    picture.set_focusable(true);
+    let overlay = Rc::new(chrome::Chrome::install(&stage, outer, &panel, &picture));
+    let chrome = overlay.clone();
+    let sync_fullscreen = move |window: &gtk::ApplicationWindow| {
+        chrome.set_fullscreen(window.is_fullscreen());
         if window.is_fullscreen() {
             window.add_css_class("park-fullscreen-video");
         } else {
@@ -1213,14 +1221,15 @@ pub(super) fn mount(
             button.set_tooltip_text(Some(&language.tr(label)));
             button.update_property(&[gtk::accessible::Property::Label(&language.tr(label))]);
         }
-    });
-    let changed = RefCell::new(Some(changed));
+    };
+    // A replacement episode can mount in an already full-screen window.
+    sync_fullscreen(window);
+    let changed = RefCell::new(Some(window.connect_fullscreened_notify(sync_fullscreen)));
     full.connect_clicked(move |_| {
         if let Some(w) = win.upgrade() {
             fullscreen(&w);
         }
     });
-    picture.set_focusable(true);
     let tap = gtk::GestureClick::new();
     tap.set_button(1);
     let weak = Rc::downgrade(&player);
@@ -1358,7 +1367,12 @@ pub(super) fn mount(
             gdk::Key::Right => p.skip(10),
             gdk::Key::Up | gdk::Key::Down => {
                 let delta = if key == gdk::Key::Up { 0.05 } else { -0.05 };
-                volume.set_value((volume.value() + delta).clamp(0., 1.));
+                let next = (volume.value() + delta).clamp(0., 1.);
+                if next == volume.value() {
+                    p.show_volume(next);
+                } else {
+                    volume.set_value(next);
+                }
             }
             gdk::Key::m => {
                 if volume.value() == 0. {
@@ -1374,7 +1388,6 @@ pub(super) fn mount(
     });
     outer.add_controller(keys);
     surfaces.add_named(&audio_view(&player), Some("audio"));
-    let overlay = chrome::Chrome::install(&stage, outer, &panel, &picture);
     let surface = surfaces.downgrade();
     let fullscreen_button = full.downgrade();
     let speed_picker = rate.clone();
@@ -1400,7 +1413,7 @@ pub(super) fn mount(
                 p.toggle.set_visible(!audio);
             }
         }
-        overlay.update(!audio && p.playing.get() && !p.retry.is_visible());
+        overlay.update_visibility(!audio && p.playing.get() && !p.retry.is_visible());
         glib::ControlFlow::Continue
     });
     if matches!(player.origin, Origin::Online) {

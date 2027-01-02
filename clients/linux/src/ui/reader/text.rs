@@ -8,6 +8,42 @@ use std::{
 mod tools;
 mod viewport;
 
+// Keep the scroll surface full width. Use the actual viewport after GTK allocates the scrollbar.
+fn center_column(
+    horizontal: &gtk::Adjustment,
+    min_margin: i32,
+    set_margins: impl Fn(i32, i32) + 'static,
+) {
+    const MAX_COLUMN_WIDTH: i32 = 720;
+    let update = Rc::new(move |adj: &gtk::Adjustment| {
+        let space = (adj.page_size() as i32 - MAX_COLUMN_WIDTH).max(2 * min_margin);
+        set_margins(space / 2, space - space / 2);
+    });
+    update(horizontal);
+    horizontal.connect_page_size_notify(move |adj| {
+        // During allocation the translation panel can still report its previous child width.
+        let (weak, update) = (adj.downgrade(), update.clone());
+        glib::idle_add_local_once(move || {
+            if let Some(adj) = weak.upgrade() {
+                update(&adj);
+            }
+        });
+    });
+}
+
+fn center_text(view: &gtk::TextView, min_margin: i32) {
+    let Some(horizontal) = view.hadjustment() else {
+        return;
+    };
+    let weak = view.downgrade();
+    center_column(&horizontal, min_margin, move |left, right| {
+        if let Some(view) = weak.upgrade() {
+            view.set_left_margin(left);
+            view.set_right_margin(right);
+        }
+    });
+}
+
 fn page_action(
     app: Rc<App>,
     scroll: &gtk::ScrolledWindow,
@@ -145,8 +181,6 @@ pub(super) fn load(
                 .editable(false)
                 .cursor_visible(false)
                 .wrap_mode(gtk::WrapMode::WordChar)
-                .left_margin(20)
-                .right_margin(20)
                 .top_margin(16)
                 .bottom_margin(20)
                 .pixels_below_lines(6)
@@ -181,6 +215,12 @@ pub(super) fn load(
                 .child(&view)
                 .vexpand(true)
                 .build();
+            let margin = app
+                .pref_f64("novelMargin")
+                .unwrap_or(20.)
+                .clamp(8., 48.)
+                .round() as i32;
+            center_text(&view, margin);
             let bar = row(6);
             margins(&bar, 6);
             let options = column(8);
@@ -467,11 +507,19 @@ pub(super) fn load(
             });
             let preview = label("");
             preview.set_selectable(true);
+            preview.set_wrap_mode(gtk::pango::WrapMode::WordChar);
             let panel = gtk::ScrolledWindow::builder()
                 .height_request(120)
                 .child(&preview)
                 .visible(false)
                 .build();
+            let weak = preview.downgrade();
+            center_column(&panel.hadjustment(), margin, move |start, end| {
+                if let Some(preview) = weak.upgrade() {
+                    preview.set_margin_start(start);
+                    preview.set_margin_end(end);
+                }
+            });
             content.append(&panel);
             tools::add(
                 &bar,

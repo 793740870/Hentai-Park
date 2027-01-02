@@ -187,6 +187,8 @@ pub(super) fn show(
         .hscrollbar_policy(gtk::PolicyType::Automatic)
         .build();
     let zoom = Rc::new(Cell::new(1.0_f64));
+    let (chrome, zoom_hint) = super::mount_canvas(&content, &scroll, &toolbar);
+    let zoom_label = app.tr("缩放");
     let reset = gtk::Button::with_label("100%");
     let scale = zoom.clone();
     let display = reset.downgrade();
@@ -205,9 +207,11 @@ pub(super) fn show(
                 tile.resize(width);
             }
         }
+        let percent = format!("{:.0}%", value * 100.);
         if let Some(display) = display.upgrade() {
-            display.set_label(&format!("{:.0}%", value * 100.));
+            display.set_label(&percent);
         }
+        zoom_hint.show(&format!("{zoom_label} {percent}"));
     };
     for (control, name, step) in [
         (gtk::Button::with_label("−"), "缩小", -0.1),
@@ -221,12 +225,7 @@ pub(super) fn show(
         control.connect_clicked(move |_| change(step));
         toolbar.append(&control);
     }
-    super::attach_zoom(&scroll, move |step| {
-        if step != 0. {
-            change(step);
-        }
-    });
-    let chrome = super::mount_canvas(&content, &scroll, &toolbar);
+    super::attach_zoom(&scroll, change);
     let scroll_target = scroll.downgrade();
     super::attach_taps(&scroll, &chrome, &app, 0, move |step| {
         if let Some(view) = scroll_target.upgrade() {

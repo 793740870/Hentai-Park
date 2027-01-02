@@ -625,14 +625,20 @@ impl Cursor {
                     favorite.connect_clicked(move |b| update(b, true));
                     rail.append(&favorite);
                 }
-                let popover = gtk::Popover::new();
-                popover.set_child(Some(&menu));
-                let more = gtk::MenuButton::builder().icon_name("view-more-symbolic")
-                    .tooltip_text(seq.app.tr("更多")).popover(&popover).build();
-                more.set_halign(gtk::Align::End);
-                more.set_valign(gtk::Align::Start);
-                more.set_margin_top(12);
-                more.set_margin_end(12);
+                if let Some(first) = menu.first_child() {
+                    let commands = if first.next_sibling().is_none() {
+                        menu.remove(&first);
+                        first.add_css_class("osd");
+                        first
+                    } else {
+                        crate::ui::more_menu(&menu, &seq.app.tr("更多")).upcast()
+                    };
+                    commands.set_halign(gtk::Align::End);
+                    commands.set_valign(gtk::Align::Start);
+                    commands.set_margin_top(12);
+                    commands.set_margin_end(12);
+                    overlays.push(commands);
+                }
                 let caption = gtk::Box::new(gtk::Orientation::Vertical, 6);
                 caption.set_valign(gtk::Align::End);
                 caption.set_halign(gtk::Align::Start);
@@ -663,7 +669,7 @@ impl Cursor {
                     row.append(&choices);
                     caption.append(&row);
                 }
-                overlays.extend([rail.upcast::<gtk::Widget>(), more.upcast(), caption.upcast()]);
+                overlays.extend([rail.upcast::<gtk::Widget>(), caption.upcast()]);
                 for widget in &overlays {
                     widget.set_visible(!self.clean.get());
                     stage.add_overlay(widget);

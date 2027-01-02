@@ -243,7 +243,19 @@ impl DownloadView {
         name.set_wrap(true);
         name.set_wrap_mode(gtk::pango::WrapMode::WordChar);
         name.add_css_class("heading");
-        group.append(&name);
+        let summary = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        let details = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        details.set_hexpand(true);
+        details.append(&name);
+        let commands = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        commands.set_valign(gtk::Align::Center);
+        commands.set_halign(gtk::Align::Start);
+        summary.append(&details);
+        summary.append(&commands);
+        let line = summary.clone();
+        group.append(&crate::ui::responsive(&summary, move |width, _| {
+            line.set_orientation(if width >= 600 { gtk::Orientation::Horizontal } else { gtk::Orientation::Vertical });
+        }));
         let pending = row.pending_deletion.is_some();
         let state = self.app.tr(if pending {
             "删除失败，请重试"
@@ -264,7 +276,7 @@ impl DownloadView {
             _ if pending => Some("dialog-warning-symbolic"),
             Some(0) => Some("alarm-symbolic"),
             Some(2) => Some("media-playback-pause-symbolic"),
-            Some(3) => Some("emblem-ok-symbolic"),
+            Some(3) => Some("object-select-symbolic"),
             Some(4) => Some("dialog-error-symbolic"),
             _ => None,
         };
@@ -272,9 +284,9 @@ impl DownloadView {
             info.append(&gtk::Image::from_icon_name(name));
         }
         info.append(&label);
-        group.append(&info);
+        details.append(&info);
         let bar = gtk::ProgressBar::new();
-        group.append(&bar);
+        details.append(&bar);
         if !pending && matches!(row.download_status, Some(0 | 1 | 2 | 4)) {
             let resume = matches!(row.download_status, Some(2 | 4));
             let key = (row.source.clone(), row.work_id.clone());
@@ -291,7 +303,7 @@ impl DownloadView {
                     change_queue(&window, app.clone(), key.clone(), resume);
                 }
             });
-            group.append(&button);
+            commands.append(&button);
         }
         let secondary = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let remove =
@@ -320,27 +332,25 @@ impl DownloadView {
                 );
             }
         });
-        if pending {
-            group.append(&remove);
+        let chapters = !row.chapters.is_empty() && matches!(row.media.as_str(), "comic" | "novel" | "video" | "bundle");
+        if !pending { remove.add_css_class("park-danger"); }
+        if pending || secondary.first_child().is_none() {
+            commands.append(&remove);
         } else {
-            remove.add_css_class("park-danger");
-            if secondary.first_child().is_some() {
-                let row_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                row_actions.append(&remove);
-                let popover = gtk::Popover::new();
-                popover.set_child(Some(&secondary));
-                let more = gtk::MenuButton::builder()
-                    .label(self.app.tr("更多"))
-                    .halign(gtk::Align::Start)
-                    .popover(&popover)
-                    .build();
-                row_actions.append(&more);
-                group.append(&row_actions);
-            } else {
-                group.append(&remove);
-            }
+            secondary.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            secondary.append(&remove);
+            let popover = gtk::Popover::builder().child(&secondary).build();
+            let weak = popover.downgrade();
+            remove.connect_clicked(move |_| {
+                if let Some(pop) = weak.upgrade() { pop.popdown(); }
+            });
+            let more = gtk::MenuButton::builder()
+                .label(self.app.tr("更多"))
+                .popover(&popover)
+                .build();
+            commands.append(&more);
         }
-        if !row.chapters.is_empty() && matches!(row.media.as_str(), "comic" | "novel" | "video" | "bundle") {
+        if chapters {
             chapter_list(
                 &group, window, &self.app, row.source, row.work_id, row.media,
                 row.chapters, row.history_chapter.as_deref(), row.content_domain.as_deref(),

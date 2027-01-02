@@ -201,15 +201,17 @@ fn open_inner(shell: Rc<Shell>, initial_sites: Option<Vec<Value>>, root: bool) {
     let service = shell.app.service.clone();
     let locale = shell.app.locale();
     let fallback_sites = initial_sites.clone();
+    let hidden = shell.app.hidden_domains();
     page.scope.clone().run(
         move |request| {
-            let catalog = match initial_sites {
+            let mut catalog = match initial_sites {
                 Some(sites) => sites,
                 None => parse(&service.discovery_sources(request.clone()).map_err(source_error)?)?
                     .as_array()
                     .cloned()
                     .unwrap_or_default(),
             };
+            catalog.retain(|site| !hidden.contains(site["category"].as_str().unwrap_or("other")));
             let ranking_keys: Vec<String> = catalog
                 .iter()
                 .filter(|site| site["enabled"] != false && site["rankings"] == true)
@@ -289,6 +291,7 @@ fn open_inner(shell: Rc<Shell>, initial_sites: Option<Vec<Value>>, root: bool) {
                 }
             }
             commercial.extend(community);
+            commercial.retain(|board| !hidden.contains(&board.category));
             Ok((catalog, commercial))
         },
         move |res| {
@@ -314,7 +317,7 @@ fn open_inner(shell: Rc<Shell>, initial_sites: Option<Vec<Value>>, root: bool) {
                 sub.set_halign(gtk::Align::Center);
                 empty.append(&sub);
                 let s = shell.clone();
-                let manage = pill_button(&shell.tr("查看全部"), move || sites::manage(s.clone()));
+                let manage = pill_button(&shell.tr("查看全部"), move || s.switch_tab(Tab::Sites));
                 manage.set_halign(gtk::Align::Center);
                 empty.append(&manage);
                 page.body.append(&empty);
@@ -1730,11 +1733,12 @@ pub(super) fn resources(shell: Rc<Shell>, word: String, category: String) {
                 Ok(v) => v,
                 Err(e) => return page.body.append(&label(&shell.tr(e))),
             };
+            let hidden = shell.app.hidden_domains();
             let excluded = shell.app.exclusions.borrow();
             let selected = rows(&sites)
                 .iter()
                 .filter(|site| {
-                    collections::searchable(site)
+                    collections::visible_search_site(site, &hidden)
                         && !excluded.contains(&site["key"])
                         && (category.is_empty() || site["category"] == category)
                 })

@@ -80,7 +80,8 @@ pub(super) fn startup(shell: Rc<Shell>) {
         let ignored = shell.app.pref("ignoredSourceUpdates");
         let mut versions = ignored.as_object().cloned().unwrap_or_default();
         let mut count = 0;
-        for change in changes.items() {
+        let mut blocked = 0;
+        for change in changes.items().into_iter().chain(changes.restricted()) {
             let Ok(info) = parse(&change.description()) else {
                 continue;
             };
@@ -90,17 +91,17 @@ pub(super) fn startup(shell: Rc<Shell>) {
                 continue;
             }
             versions.insert(key, json!(version));
-            count += 1;
+            if info["entry"]["restriction"].is_object() { blocked += 1; } else { count += 1; }
         }
-        if count == 0 || !active() || shell.app.pref("autoSourceUpdates") == false {
+        if count + blocked == 0 || !active() || shell.app.pref("autoSourceUpdates") == false {
             return;
         }
         let d = dialog(parent, &shell.tr("站点管理"));
-        d.content_area().append(&label(
-            &shell
-                .tr("发现 {count} 个插件更新")
-                .replace("{count}", &count.to_string()),
-        ));
+        for (n, key) in [(count, "发现 {count} 个插件更新"), (blocked, "{count} 个插件更新与当前版本不兼容")] {
+            if n > 0 {
+                d.content_area().append(&label(&shell.tr(key).replace("{count}", &n.to_string())));
+            }
+        }
         d.add_button(&shell.tr("稍后"), gtk::ResponseType::Cancel);
         d.add_button(&shell.tr("不再提醒"), gtk::ResponseType::Reject);
         d.add_button(&shell.tr("查看"), gtk::ResponseType::Accept);

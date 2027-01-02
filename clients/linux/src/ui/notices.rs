@@ -48,6 +48,9 @@ impl Notice {
             let button = gtk::Button::with_label(caption);
             if let Some(label) = button.child().and_then(|c| c.downcast::<gtk::Label>().ok()) {
                 label.set_wrap(true);
+                label.set_wrap_mode(gtk::pango::WrapMode::Word);
+                label.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+                label.set_justify(gtk::Justification::Center);
                 label.set_max_width_chars(18);
             }
             line.append(&button);

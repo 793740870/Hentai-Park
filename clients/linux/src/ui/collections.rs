@@ -74,10 +74,11 @@ fn search_page(shell: Rc<Shell>, page: Page, show_actions: bool) {
                         return;
                     }
                 };
+                let hidden = s.app.hidden_domains();
                 let keys = Rc::new(
                     rows(&sites)
                         .iter()
-                        .filter(|v| searchable(v))
+                        .filter(|v| visible_search_site(v, &hidden))
                         .map(|v| v["key"].clone())
                         .collect::<Vec<_>>(),
                 );
@@ -109,7 +110,7 @@ fn search_page(shell: Rc<Shell>, page: Page, show_actions: bool) {
                     choices.append(&dim_label(&s.tr("暂无可用的搜索站点")));
                     let open = s.clone();
                     choices.append(&button(&s.tr("站点管理"), move || {
-                        sites::manage(open.clone())
+                        open.switch_tab(Tab::Sites)
                     }));
                     return;
                 }
@@ -125,7 +126,7 @@ fn search_page(shell: Rc<Shell>, page: Page, show_actions: bool) {
                         }
                     }
                 });
-                for site in rows(&sites).iter().filter(|v| searchable(v)) {
+                for site in rows(&sites).iter().filter(|v| visible_search_site(v, &hidden)) {
                     let check = gtk::CheckButton::with_label(&string(site, "name"));
                     let key = site["key"].clone();
                     let excluded = s.app.exclusions.clone();
@@ -199,6 +200,18 @@ fn search_page(shell: Rc<Shell>, page: Page, show_actions: bool) {
     }
     let out = column(8);
     page.body.append(&out);
+    let initial = RefCell::new(shell.app.hidden_domains());
+    let (weak, results, active) = (Rc::downgrade(&shell), out.clone(), page.scope.clone());
+    page.scroll.connect_map(move |_| {
+        if let Some(shell) = weak.upgrade() {
+            let hidden = shell.app.hidden_domains();
+            if *initial.borrow() != hidden {
+                initial.replace(hidden);
+                active.cancel();
+                clear(&results);
+            }
+        }
+    });
     let (results, active) = (out.clone(), page.scope.clone());
     query.connect_changed(move |entry| {
         shortcuts.set_visible(entry.text().trim().is_empty());
@@ -226,10 +239,11 @@ fn search_page(shell: Rc<Shell>, page: Page, show_actions: bool) {
                 match result {
                     Err(key) => out.append(&label(&s.tr(key))),
                     Ok(sites) => {
-                        let available = rows(&sites).iter().filter(|v| searchable(v)).count();
+                        let hidden = s.app.hidden_domains();
+                        let available = rows(&sites).iter().filter(|v| visible_search_site(v, &hidden)).count();
                         let sites: VecDeque<_> = rows(&sites)
                             .iter()
-                            .filter(|v| searchable(v) && !excluded.contains(&v["key"]))
+                            .filter(|v| visible_search_site(v, &hidden) && !excluded.contains(&v["key"]))
                             .cloned()
                             .collect();
                         out.append(&label(&format!(
@@ -268,6 +282,10 @@ fn search_page(shell: Rc<Shell>, page: Page, show_actions: bool) {
     });
 }
 
+pub(crate) fn visible_search_site(site: &Value, hidden: &HashSet<String>) -> bool {
+    searchable(site) && !hidden.contains(site["category"].as_str().unwrap_or("other"))
+}
+
 pub(crate) fn searchable(site: &Value) -> bool {
     site["search"] == true
         && site["enabled"] != false
@@ -297,7 +315,11 @@ pub(super) fn search_next(
     word: String,
     sites: Rc<RefCell<VecDeque<Value>>>,
 ) {
-    let Some(site) = sites.borrow_mut().pop_front() else {
+    // A queued group may have been selected before the user hid its category.
+    let hidden = shell.app.hidden_domains();
+    let Some(site) = std::iter::from_fn(|| sites.borrow_mut().pop_front())
+        .find(|site| !hidden.contains(site["category"].as_str().unwrap_or("other")))
+    else {
         return;
     };
     let key = string(&site, "key");
@@ -439,6 +461,7 @@ pub(super) fn search_next(
 #[derive(Clone)]
 struct SubscriptionList {
     view: gtk::Box,
+    check: glib::WeakRef<gtk::Button>,
     revision: Rc<Cell<u64>>,
 }
 
@@ -455,24 +478,28 @@ fn subscriptions_inner(shell: Rc<Shell>, root: bool) {
     let status = label("");
     status.set_accessible_role(gtk::AccessibleRole::Status);
     status.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    status.set_visible(false);
+    let check = gtk::Button::with_label(&shell.tr("检查订阅更新"));
+    check.set_halign(gtk::Align::Start);
+    check.set_visible(false);
     let list = SubscriptionList {
+        check: check.downgrade(),
         view: column(12),
         revision: Rc::new(Cell::new(0)),
     };
     let editor = column(8);
     page.body.append(&editor);
-    let check = gtk::Button::with_label(&shell.tr("检查订阅更新"));
-    wrap_chip(&check);
     page.body.append(&check);
     page.body.append(&status);
     page.body.append(&list.view);
 
     let (s, p, out) = (shell.clone(), page.clone(), list.clone());
     check.connect_clicked(move |button| {
-        if !button.is_sensitive() {
+        if !button.is_sensitive() || !button.is_visible() {
             return;
         }
         button.set_sensitive(false);
+        status.set_visible(true);
         status.set_text(&s.tr("加载中…"));
         let (service, store) = (s.app.service.clone(), s.app.store.clone());
         let (s, p, out, msg, b) = (
@@ -489,25 +516,28 @@ fn subscriptions_inner(shell: Rc<Shell>, root: bool) {
                         .check_subscriptions(store, true, r)
                         .map_err(source_error)?,
                 )?;
-                if stats["failed"].as_u64().unwrap_or(0) > 0 {
-                    return Err("操作失败，请重试");
-                }
-                Ok(())
+                Ok((stats["checked"].as_u64().unwrap_or(0), stats["failed"].as_u64().unwrap_or(0)))
             },
             move |result| {
                 b.set_sensitive(true);
-                msg.set_text(&s.tr(result.err().unwrap_or("完成")));
-                if result.is_ok() {
-                    show_system_notification(
-                        &s.window,
-                        &s.tr("订阅更新"),
-                        &s.tr("订阅更新检查完成"),
-                    );
+                match result {
+                    Ok((checked, failed)) => {
+                        let summary = s.tr("订阅检查成功 {checked} 项，失败 {failed} 项")
+                            .replace("{checked}", &checked.to_string())
+                            .replace("{failed}", &failed.to_string());
+                        msg.set_text(&summary);
+                        if checked + failed > 0 {
+                            show_system_notification(&s.window, &s.tr("订阅更新"), &summary);
+                        }
+                    }
+                    Err(key) => msg.set_text(&s.tr(key)),
                 }
                 load_subscriptions(s, p, out);
             },
         );
     });
+    let (s, p, current) = (shell.clone(), page.clone(), list.clone());
+    page.set_refresh(move || load_subscriptions(s.clone(), p.clone(), current.clone()));
     subscription_editor(shell.clone(), page.clone(), editor, list.clone());
     load_subscriptions(shell, page, list);
 }
@@ -524,28 +554,48 @@ fn subscription_editor(shell: Rc<Shell>, page: Page, editor: gtk::Box, list: Sub
         move |result| {
             let sites = match result {
                 Ok(sites) if sites.iter().any(|site| !site.dimensions.is_empty()) => sites,
-                other => {
-                    let failed = other.is_err();
-                    state.set_text(&shell.tr(if failed {
-                        "站点加载失败，请重试"
-                    } else {
-                        "在站点管理中启用或安装站点"
-                    }));
-                    let open = shell.clone();
+                Ok(_) => {
+                    clear(&editor);
+                    let empty = crate::ui::page_message("mail-unread-symbolic", &shell.tr("暂无订阅"));
+                    editor.append(&empty);
+                    state.set_text(&shell.tr("在站点管理中启用或安装站点"));
+                    state.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
+                    editor.append(&state);
                     let manage = button(&shell.tr("站点管理"), move || {
-                        sites::manage(open.clone())
+                        let root = shell.active_tab.get() == Tab::Subscriptions;
+                        shell.switch_tab(Tab::Sites);
+                        // The empty editor has no draft. Re-read available sites on return.
+                        if root {
+                            shell.reset_tab(Tab::Subscriptions);
+                        }
                     });
-                    wrap_chip(&manage);
-                    if !failed {
-                        editor.append(&manage);
-                    }
+                    editor.append(&manage);
+                    // The local list can finish before or after the site catalogue.
+                    let align = move |view: &gtk::Box| {
+                        let alone = !view.is_visible();
+                        let alignment = if alone { gtk::Align::Center } else { gtk::Align::Start };
+                        empty.set_visible(alone);
+                        state.set_halign(alignment);
+                        manage.set_halign(alignment);
+                        if alone {
+                            manage.add_css_class("suggested-action");
+                        } else {
+                            manage.remove_css_class("suggested-action");
+                        }
+                    };
+                    align(&list.view);
+                    list.view.connect_visible_notify(align);
+                    return;
+                }
+                Err(_) => {
+                    state.set_text(&shell.tr("站点加载失败，请重试"));
                     let weak = editor.downgrade();
                     let retry = button(&shell.tr("重试"), move || {
                         if let Some(editor) = weak.upgrade() {
                             subscription_editor(shell.clone(), page.clone(), editor, list.clone());
                         }
                     });
-                    wrap_chip(&retry);
+                    retry.set_halign(gtk::Align::Start);
                     editor.append(&retry);
                     return;
                 }
@@ -746,14 +796,30 @@ fn load_subscriptions(shell: Rc<Shell>, page: Page, out: SubscriptionList) {
             let data = match result {
                 Ok(v) => v,
                 Err(key) => {
+                    out.view.set_visible(true);
+                    if let Some(check) = out.check.upgrade() {
+                        check.set_visible(false);
+                    }
                     out.view.append(&label(&shell.tr(key)));
                     let again = out.clone();
-                    out.view.append(&button(&shell.tr("重试"), move || {
+                    let retry = button(&shell.tr("重试"), move || {
                         load_subscriptions(shell.clone(), page.clone(), again.clone());
-                    }));
+                    });
+                    retry.set_halign(gtk::Align::Start);
+                    out.view.append(&retry);
                     return;
                 }
             };
+            out.view.set_visible(!rows(&data["events"]).is_empty() || !rows(&data["targets"]).is_empty());
+            let enabled = rows(&data["targets"])
+                .iter()
+                .filter(|target| target["enabled"] == true)
+                .map(|target| string(target, "id"))
+                .collect::<std::collections::HashSet<_>>();
+            if let Some(check) = out.check.upgrade() {
+                check.set_visible(!enabled.is_empty());
+            }
+            let enabled = Rc::new(std::cell::RefCell::new(enabled));
             for target in rows(&data["targets"]) {
                 let line = column(6);
                 let title = format!("{} · {}", string(target, "source"), string(target, "label"));
@@ -776,10 +842,9 @@ fn load_subscriptions(shell: Rc<Shell>, page: Page, out: SubscriptionList) {
                 notice.set_visible(false);
                 let id = string(target, "id");
                 let remove = gtk::Button::with_label(&shell.tr("移除订阅"));
-                wrap_chip(&remove);
                 remove.add_css_class("park-danger");
                 remove.set_halign(gtk::Align::Start);
-                for (field, caption) in [("enabled", "自动检查订阅"), ("notify", "订阅通知")]
+                for (field, caption) in [("enabled", "自动检查订阅"), ("notify", "接收订阅更新通知")]
                 {
                     let toggle = gtk::CheckButton::new();
                     let text = label(&shell.tr(caption));
@@ -803,6 +868,8 @@ fn load_subscriptions(shell: Rc<Shell>, page: Page, out: SubscriptionList) {
                         notice.clone(),
                     );
                     let (store, button, view) = (s.app.store.clone(), toggle.downgrade(), out.clone());
+                    let active = enabled.clone();
+                    let target_id = id.clone();
                     let save = page.scope.choice(
                         toggle.is_active(),
                         move |on, _| {
@@ -823,6 +890,17 @@ fn load_subscriptions(shell: Rc<Shell>, page: Page, out: SubscriptionList) {
                                 msg.set_visible(true);
                             } else {
                                 msg.set_visible(false);
+                            }
+                            if field == "enabled" && result.is_ok() && view.revision.get() == revision {
+                                let mut active = active.borrow_mut();
+                                if saved {
+                                    active.insert(target_id.clone());
+                                } else {
+                                    active.remove(&target_id);
+                                }
+                                if let Some(check) = view.check.upgrade() {
+                                    check.set_visible(!active.is_empty());
+                                }
                             }
                             if view.revision.get() != revision {
                                 // 刷新可能先读取了写入前的值，写入结束后以书库当前状态为准。
@@ -889,7 +967,7 @@ fn load_subscriptions(shell: Rc<Shell>, page: Page, out: SubscriptionList) {
                 line.append(&notice);
                 out.view.append(&line);
             }
-            if rows(&data["events"]).is_empty() {
+            if rows(&data["events"]).is_empty() && !rows(&data["targets"]).is_empty() {
                 out.view.append(&crate::ui::page_message(
                     "mail-unread-symbolic",
                     &shell.tr("暂无订阅更新"),

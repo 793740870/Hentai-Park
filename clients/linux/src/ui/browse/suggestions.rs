@@ -137,6 +137,7 @@ impl Suggestions {
     }
     fn lookup(self: &Rc<Self>, word: String) {
         let service = self.app.service.clone();
+        let hidden = self.app.hidden_domains();
         let excluded = self.app.exclusions.borrow().clone();
         let single = self.site.clone();
         let s = self.clone();
@@ -149,7 +150,7 @@ impl Suggestions {
                 Ok(rows(&sites)
                     .iter()
                     .filter(|v| {
-                        searchable(v)
+                        crate::ui::collections::visible_search_site(v, &hidden)
                             && v["searchSuggestions"] == true
                             && !excluded.contains(&v["key"])
                     })

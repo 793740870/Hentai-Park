@@ -401,7 +401,20 @@ fn load_chapter(
                     .vexpand(true)
                     .child(&pictures)
                     .build();
-                let chrome = mount_canvas(&content, &viewport, &tools);
+                let (chrome, zoom_hint) = mount_canvas(&content, &viewport, &tools);
+                let pages = row(6);
+                tools.append(&pages);
+                let extras = column(6);
+                let pop = gtk::Popover::builder().child(&extras).build();
+                let more = gtk::MenuButton::builder()
+                    .icon_name("view-more-symbolic").tooltip_text(app.tr("更多"))
+                    .popover(&pop).build();
+                more.update_property(&[gtk::accessible::Property::Label(&app.tr("更多"))]);
+                tools.append(&more);
+                let weak = more.downgrade();
+                pop.connect_closed(move |_| {
+                    if let Some(btn) = weak.upgrade().filter(|btn| btn.is_mapped()) { btn.grab_focus(); }
+                });
                 let message = column(4);
                 message.set_visible(false);
                 content.append(&message);
@@ -409,16 +422,21 @@ fn load_chapter(
                 spin.set_value((index.clamp(0, i64::from(count - 1)) + 1) as f64);
                 let prev = gtk::Button::with_label(&app.tr("上一页"));
                 let next = gtk::Button::with_label(&app.tr("下一页"));
-                tools.append(&prev);
+                pages.append(&prev);
                 spin.update_property(&[gtk::accessible::Property::Label(&app.tr("页码"))]);
-                tools.append(&spin);
+                pages.append(&spin);
                 let position = gtk::ProgressBar::new();
                 position.set_fraction(spin.value() / count as f64);
                 position.set_visible(count > 1);
                 position.update_property(&[gtk::accessible::Property::Label(&app.tr("阅读进度"))]);
                 content.append(&position);
-                tools.append(&gtk::Label::new(Some(&format!("/ {count}"))));
-                tools.append(&next);
+                pages.append(&gtk::Label::new(Some(&format!("/ {count}"))));
+                pages.append(&next);
+                let strip_action;
+                for (button, name) in [(&prev, app.tr("上一页")), (&next, app.tr("下一页"))] {
+                    button.set_tooltip_text(Some(&name));
+                    button.update_property(&[gtk::accessible::Property::Label(&name)]);
+                }
                 {
                     let (w, c, s, a, k, t) = (
                         window.downgrade(),
@@ -428,7 +446,7 @@ fn load_chapter(
                         key.clone(),
                         title.clone(),
                     );
-                    tools.append(&button(&a.tr("上下滚动（条漫）"), move || {
+                    strip_action = button(&a.tr("上下滚动（条漫）"), move || {
                         let (Some(window), Some(content)) = (w.upgrade(), c.upgrade()) else {
                             return;
                         };
@@ -442,7 +460,7 @@ fn load_chapter(
                             offline,
                             0,
                         )
-                    }));
+                    });
                 }
                 let reader = Rc::new(Reader {
                     app: app.clone(),
@@ -457,6 +475,7 @@ fn load_chapter(
                     next: next.clone(),
                     zoom: Cell::new(1.0),
                     zoom_reset: gtk::Button::with_label("100%"),
+                    zoom_hint,
                     index: Cell::new(index as i32),
                     dual: Cell::new(false),
                     cover: Cell::new(app.pref("readerCoverSingle") != false),
@@ -485,8 +504,7 @@ fn load_chapter(
                     button.update_property(&[gtk::accessible::Property::Label(&name)]);
                     zoom.append(button);
                 }
-                tools.append(&gtk::Separator::new(gtk::Orientation::Vertical));
-                tools.append(&zoom);
+                extras.append(&zoom);
                 {
                     let r = reader.clone();
                     zoom_out.connect_clicked(move |_| {
@@ -507,11 +525,60 @@ fn load_chapter(
                     });
                 }
                 dual.set_tooltip_text(Some(&app.tr("双页阅读")));
-                tools.append(&dual);
-                let cover = gtk::CheckButton::with_label(&app.tr("首页单独显示"));
+                extras.append(&dual);
+                let cover = gtk::CheckButton::with_label(&app.tr("双页模式下单独显示第一页"));
                 cover.set_active(reader.cover.get());
                 cover.set_visible(false);
-                tools.append(&cover);
+                extras.append(&cover);
+                extras.append(&strip_action);
+                let adjust: Rc<dyn Fn()> = {
+                    let (host, p, n, bar) = (tools.downgrade(), prev.clone(), next.clone(), chrome.downgrade());
+                    let (previous, following) = (app.tr("上一页"), app.tr("下一页"));
+                    let icons = Cell::new(false);
+                    let inline = Cell::new(false);
+                    Rc::new(move || {
+                        let (Some(host), Some(bar)) = (host.upgrade(), bar.upgrade()) else { return };
+                        let width = bar.width();
+                        if width <= 0 { return; }
+                        let compact = width < 480;
+                        if icons.replace(compact) != compact {
+                            if compact {
+                                p.set_icon_name("go-previous-symbolic");
+                                n.set_icon_name("go-next-symbolic");
+                            } else {
+                                p.set_label(&previous);
+                                n.set_label(&following);
+                            }
+                        }
+                        let horizontal = gtk::Orientation::Horizontal;
+                        let mut required = pages.measure(horizontal, -1).1 + 20;
+                        let mut child = extras.first_child();
+                        while let Some(widget) = child {
+                            if widget.get_visible() { required += widget.measure(horizontal, -1).1 + 6; }
+                            child = widget.next_sibling();
+                        }
+                        let fits = width >= 820 && required <= width;
+                        if inline.replace(fits) == fits { return; }
+                        pop.popdown();
+                        more.set_visible(!fits);
+                        if fits {
+                            pop.set_child(gtk::Widget::NONE);
+                            extras.set_orientation(horizontal);
+                            host.append(&extras);
+                        } else {
+                            host.remove(&extras);
+                            extras.set_orientation(gtk::Orientation::Vertical);
+                            pop.set_child(Some(&extras));
+                        }
+                    })
+                };
+                let resize = adjust.clone();
+                chrome.hadjustment().connect_changed(move |_| resize());
+                let weak = Rc::downgrade(&adjust);
+                chrome.connect_map(move |_| adjust());
+                cover.connect_visible_notify(move |_| {
+                    if let Some(adjust) = weak.upgrade() { adjust(); }
+                });
                 let owner = reader.clone();
                 cover.connect_toggled(move |button| {
                     owner.cover.set(button.is_active());
@@ -754,7 +821,7 @@ fn attach_zoom(scroll: &gtk::ScrolledWindow, change: impl Fn(f64) + 'static) {
     let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
     wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
     wheel.connect_scroll(move |event, _, dy| {
-        if !event.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) {
+        if dy == 0. || !event.current_event_state().contains(gdk::ModifierType::CONTROL_MASK) {
             return glib::Propagation::Proceed;
         }
         change(-dy.clamp(-1., 1.) * 0.1);
@@ -768,7 +835,7 @@ fn mount_canvas(
     content: &gtk::Box,
     view: &gtk::ScrolledWindow,
     tools: &gtk::Box,
-) -> gtk::ScrolledWindow {
+) -> (gtk::ScrolledWindow, Rc<AdjustmentHint>) {
     let stage = gtk::Overlay::new();
     stage.set_vexpand(true);
     stage.set_child(Some(view));
@@ -780,7 +847,7 @@ fn mount_canvas(
     chrome.add_css_class("park-reader-chrome");
     stage.add_overlay(&chrome);
     content.append(&stage);
-    chrome
+    (chrome, AdjustmentHint::install(&stage, 64))
 }
 
 fn attach_taps(
@@ -887,6 +954,7 @@ struct Reader {
     next: gtk::Button,
     zoom: Cell<f64>,
     zoom_reset: gtk::Button,
+    zoom_hint: Rc<AdjustmentHint>,
     index: Cell<i32>,
     dual: Cell<bool>,
     cover: Cell<bool>,
@@ -928,7 +996,9 @@ impl Reader {
                 );
             }
         }
-        self.zoom_reset.set_label(&format!("{:.0}%", self.zoom.get() * 100.));
+        let percent = format!("{:.0}%", self.zoom.get() * 100.);
+        self.zoom_reset.set_label(&percent);
+        self.zoom_hint.show(&format!("{} {percent}", self.app.tr("缩放")));
     }
 }
 

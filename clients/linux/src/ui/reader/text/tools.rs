@@ -95,6 +95,7 @@ pub(super) fn add(
             bar.append(control);
         }
         body.append(&show);
+        center_text(&show, 0);
         for (b, fetch, both) in [
             (start, true, false),
             (show_translation, false, false),

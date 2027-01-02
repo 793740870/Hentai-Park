@@ -29,7 +29,8 @@ fn service_header(shell: &Shell, title: &str, choices: &[gtk::ToggleButton]) -> 
     let header = row(8);
     let title = label(&shell.tr(title));
     title.add_css_class("heading");
-    title.set_hexpand(true);
+    title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+    title.set_natural_wrap_mode(gtk::NaturalWrapMode::None);
     header.append(&title);
     let all = shell.tr("全选");
     let none = shell.tr("取消全选");
@@ -91,7 +92,10 @@ pub(super) fn open_from_sidebar(shell: Rc<Shell>) {
                     &shell.tr("还没有启用的站点"),
                 ));
                 let s = shell.clone();
-                let manage = pill_button(&shell.tr("站点管理"), move || sites::manage(s.clone()));
+                let manage = pill_button(&shell.tr("站点管理"), move || {
+                    s.switch_tab(Tab::Sites);
+                    s.reset_tab(Tab::Reverse);
+                });
                 manage.set_halign(gtk::Align::Center);
                 p.body.append(&manage);
                 return;
@@ -113,6 +117,25 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
     page.body.append(&dim_label(
         &shell.tr("从截图或插画查找出处，再用作品名或番号搜索资源"),
     ));
+    let form = column(16);
+    let image_tools = column(10);
+    image_tools.set_valign(gtk::Align::Start);
+    let services = column(8);
+    form.append(&image_tools);
+    form.append(&services);
+    let weak = form.downgrade();
+    page.body.append(&responsive(&form, move |width, _| {
+        if let Some(form) = weak.upgrade() {
+            let wide = width >= 820;
+            form.set_homogeneous(wide);
+            form.set_spacing(if wide { 24 } else { 16 });
+            form.set_orientation(if wide {
+                gtk::Orientation::Horizontal
+            } else {
+                gtk::Orientation::Vertical
+            });
+        }
+    }));
     let preview = gtk::Picture::new();
     preview.set_visible(false);
     preview.set_size_request(100, 220);
@@ -120,6 +143,7 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
     preview.set_can_shrink(true);
     let pick = gtk::Button::new();
     pick.add_css_class("park-reverse-picker");
+    pick.set_vexpand(false);
     pick.set_tooltip_text(Some(&shell.tr("选择图片")));
     let area = column(0);
     let empty = column(6);
@@ -142,9 +166,16 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
     search.add_css_class("suggested-action");
     let out = column(6);
     let bytes = Rc::new(RefCell::new(Vec::new()));
-    page.body.append(&pick);
+    image_tools.append(&pick);
     let crop = gtk::Button::with_label(&shell.tr("裁剪图片"));
-    let actions = row(8);
+    let actions = gtk::FlowBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .min_children_per_line(1)
+        .max_children_per_line(3)
+        .column_spacing(8)
+        .row_spacing(6)
+        .halign(gtk::Align::Start)
+        .build();
     let edits = row(8);
     edits.append(&crop);
     edits.set_visible(false);
@@ -158,8 +189,10 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
         }
     });
     let paste = gtk::Button::with_label(&shell.tr("粘贴图片"));
-    actions.append(&paste);
-    actions.append(&edits);
+    wrap_chip(&paste);
+    wrap_chip(&crop);
+    append_chip(&actions, &paste);
+    append_chip(&actions, &edits);
     {
         let (s, p, preview, bytes, out) = (
             shell.clone(),
@@ -244,7 +277,7 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
             search.set_sensitive(false);
         }));
     }
-    page.body.append(&actions);
+    image_tools.append(&actions);
     let mut choices = Vec::new();
     let options = column(8);
     for (kind, title) in [
@@ -300,11 +333,11 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
     }
     let buttons: Vec<_> = choices.iter().map(|(_, _, c)| c.clone()).collect();
     if buttons.is_empty() {
-        page.body.append(&label(&shell.tr("没有启用的反搜服务")));
+        services.append(&label(&shell.tr("没有启用的反搜服务")));
     } else {
-        page.body
+        services
             .append(&service_header(&shell, "选择服务（可多选）", &buttons));
-        page.body.append(&options);
+        services.append(&options);
     }
     let refresh = {
         let (search, preview) = (search.downgrade(), preview.downgrade());
@@ -325,7 +358,7 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
         button.connect_toggled(move |_| update());
     }
     preview.connect_paintable_notify(move |_| refresh());
-    page.body.append(&label(
+    services.append(&dim_label(
         &shell.tr("点击搜索后，图片会上传至所选服务；请勿上传私人或敏感图片"),
     ));
     let cancel = gtk::Button::with_label(&shell.tr("取消"));
@@ -335,8 +368,10 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
         .invert_boolean()
         .sync_create()
         .build();
-    page.body.append(&search);
-    page.body.append(&cancel);
+    for action in [&search, &cancel] {
+        action.set_halign(gtk::Align::Start);
+        services.append(action);
+    }
     {
         let (scope, out) = (page.scope.clone(), out.clone());
         cancel.connect_clicked(move |cancel| {
@@ -364,9 +399,10 @@ fn mount(shell: Rc<Shell>, page: Page, sites: &[Value]) {
         );
         let panel = column(8);
         panel.set_visible(false);
-        page.body.append(&panel);
+        image_tools.append(&panel);
         let toggle = gtk::ToggleButton::with_label(&s.tr("反搜历史"));
-        actions.append(&toggle);
+        wrap_chip(&toggle);
+        append_chip(&actions, &toggle);
         // Browsing local history must not cancel a search or replace its results.
         let history_scope = Scope::default();
         let cleanup = history_scope.clone();
@@ -717,6 +753,7 @@ fn history(
                 ));
             }
             out.append(&label(&shell.tr("载入图片后可重新搜索")));
+            let remaining = Rc::new(std::cell::Cell::new(rows(&entries).len()));
             for (entry, preview) in rows(&entries).iter().zip(previews) {
                 let line = row(6);
                 out.append(&line);
@@ -740,7 +777,13 @@ fn history(
                     select.clone(),
                     out.downgrade(),
                 );
-                let load = button(&string(entry, "time"), move || {
+                let raw = string(entry, "time");
+                let date = glib::DateTime::from_iso8601(&raw, None)
+                    .and_then(|date| date.to_local())
+                    .and_then(|date| date.format("%x %H:%M"))
+                    .map(|date| date.to_string())
+                    .unwrap_or(raw);
+                let load = button(&date, move || {
                     let (saved, id, s, choose, sources, output) = (
                         saved.clone(),
                         image_id.clone(),
@@ -767,23 +810,53 @@ fn history(
                         },
                     );
                 });
+                wrap_chip(&load);
                 load.set_hexpand(true);
                 line.append(&load);
-                let (s, scope_remove, weak) = (shell.clone(), scope.clone(), line.downgrade());
+                let (s, scope, weak, panel, count) = (
+                    shell.clone(), scope.clone(), line.downgrade(), out.downgrade(), remaining.clone(),
+                );
                 let remove_btn = button(&shell.tr("删除"), move || {
-                    let (store, id, s, weak) =
-                        (s.app.store.clone(), id.clone(), s.clone(), weak.clone());
-                    scope_remove.run(
-                        move |_| store.remove_reverse_images(vec![id]).map_err(source_error),
-                        move |res| {
-                            if let Some(line) = weak.upgrade() {
-                                match res {
-                                    Ok(()) => line.set_visible(false),
-                                    Err(e) => line.append(&label(&s.tr(e))),
+                    let (Some(line), Some(panel)) = (weak.upgrade(), panel.upgrade()) else {
+                        return;
+                    };
+                    let (s, scope, id, count) = (s.clone(), scope.clone(), id.clone(), count.clone());
+                    let token = scope.token();
+                    let prompt = gtk::AlertDialog::builder()
+                        .message(s.tr("删除这条反搜历史？"))
+                        .detail(format!("{}\n{}", date, s.tr("将同时删除保存的查询图片副本，原图不受影响。")))
+                        .buttons([s.tr("取消"), s.tr("删除")])
+                        .default_button(0)
+                        .cancel_button(0)
+                        .build();
+                    glib::spawn_future_local(async move {
+                        if prompt.choose_future(Some(&s.window)).await != Ok(1)
+                            || !scope.current(&token) || line.parent().is_none()
+                        {
+                            return;
+                        }
+                        line.set_sensitive(false);
+                        let store = s.app.store.clone();
+                        scope.run(
+                            move |_| store.remove_reverse_images(vec![id]).map_err(source_error),
+                            move |result| match result {
+                                Ok(()) => {
+                                    panel.remove(&line);
+                                    count.set(count.get() - 1);
+                                    if count.get() == 0 {
+                                        clear(&panel);
+                                        panel.append(&crate::ui::page_message(
+                                            "document-open-recent-symbolic", &s.tr("暂无反搜历史"),
+                                        ));
+                                    }
                                 }
-                            }
-                        },
-                    );
+                                Err(e) => {
+                                    line.set_sensitive(true);
+                                    show_toast(&s.window, &s.tr(e));
+                                }
+                            },
+                        );
+                    });
                 });
                 remove_btn.add_css_class("park-danger");
                 line.append(&remove_btn);

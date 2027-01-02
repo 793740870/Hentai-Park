@@ -1,3 +1,4 @@
+mod adjustment;
 mod author_lists;
 mod browse;
 mod categories;
@@ -27,6 +28,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) use adjustment::AdjustmentHint;
 pub(crate) use collections::searchable;
 pub use reader::{open_book, offline_reader};
 
@@ -148,7 +150,7 @@ fn section_heading(text: &str) -> gtk::Label {
     l
 }
 
-fn more_menu(bar: &gtk::Box, title: &str) -> gtk::MenuButton {
+pub(crate) fn more_menu(bar: &gtk::Box, title: &str) -> gtk::MenuButton {
     let popover = gtk::Popover::new();
     let mut child = bar.first_child();
     while let Some(widget) = child {
@@ -182,6 +184,27 @@ fn button(text: &str, action: impl Fn() + 'static) -> gtk::Button {
     }
     btn.connect_clicked(move |_| action());
     btn
+}
+
+// Watch the allocation of a content column, independent of monitor size or window decoration.
+// The probe has no minimum size and cannot take input. Apply changes after GTK finishes allocation.
+pub(crate) fn responsive(
+    content: &impl IsA<gtk::Widget>,
+    apply: impl Fn(i32, i32) + 'static,
+) -> gtk::Overlay {
+    let host = gtk::Overlay::builder().child(content).build();
+    let probe = gtk::DrawingArea::builder().can_target(false).build();
+    host.add_overlay(&probe);
+    let apply = Rc::new(apply);
+    probe.connect_resize(move |probe, _, _| {
+        let (weak, apply) = (probe.downgrade(), apply.clone());
+        glib::idle_add_local_once(move || {
+            if let Some(view) = weak.upgrade().filter(|v| v.width() > 0) {
+                apply(view.width(), view.height());
+            }
+        });
+    });
+    host
 }
 
 fn append_chip(flow: &gtk::FlowBox, chip: &impl IsA<gtk::Widget>) {
@@ -429,6 +452,9 @@ impl Shell {
         let current = self.active_tab.get();
         for (&tab, btn) in self.tab_buttons.borrow().iter() {
             btn.update_state(&[gtk::accessible::State::Selected(Some(tab == current))]);
+            if let Some(mark) = btn.child().and_then(|row| row.last_child()) {
+                mark.set_opacity(if tab == current { 1. } else { 0. });
+            }
             if tab == current {
                 btn.add_css_class("park-sidebar-active");
             } else {
@@ -910,39 +936,32 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
     let sidebar_toggle = gtk::ToggleButton::builder()
         .icon_name("sidebar-show-symbolic")
         .active(true)
-        .tooltip_text(&state.tr("导航"))
+        .tooltip_text(&state.tr("主导航"))
         .build();
     bar.pack_start(&sidebar_toggle);
     window.set_titlebar(Some(&bar));
 
     let sidebar = column(4);
     sidebar.add_css_class("park-sidebar");
-    sidebar.set_width_request(200);
-    sidebar.set_hexpand_set(true);
     sidebar.set_hexpand(false);
     sidebar.set_vexpand(true);
     let sidebar_sep = gtk::Separator::new(gtk::Orientation::Vertical);
+    let drawer = gtk::Popover::new();
+    let compact_nav = gtk::MenuButton::builder()
+        .icon_name("sidebar-show-symbolic")
+        .tooltip_text(state.tr("主导航"))
+        .popover(&drawer)
+        .visible(false)
+        .build();
+    bar.pack_start(&compact_nav);
+    let compact = Rc::new(Cell::new(false));
     {
-        let sb = sidebar.clone();
-        let sep = sidebar_sep.clone();
+        let (sb, sep) = (sidebar.clone(), sidebar_sep.clone());
         sidebar_toggle.connect_toggled(move |btn| {
-            let visible = btn.is_active();
-            sb.set_visible(visible);
-            sep.set_visible(visible);
+            sb.set_visible(btn.is_active());
+            sep.set_visible(btn.is_active());
         });
     }
-    // Keep manual toggles until the window crosses the breakpoint again.
-    let compact = Cell::new(window.default_width() < 760);
-    sidebar_toggle.set_active(!compact.get());
-    window.connect_default_width_notify({
-        let toggle = sidebar_toggle.clone();
-        move |window| {
-            let width = window.default_width();
-            if width <= 0 { return; }
-            let narrow = width < 760;
-            if compact.replace(narrow) != narrow { toggle.set_active(!narrow); }
-        }
-    });
     layout.append(&sidebar);
     layout.append(&sidebar_sep);
 
@@ -965,24 +984,67 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
     workspace.append(&stack);
     layout.append(&workspace);
 
-    overlay.set_child(Some(&layout));
+    // Move only the navigation container. All buttons, tab stacks and focus targets survive.
+    let navigation = responsive(&layout, {
+        let (host, sb, sep) = (layout.clone(), sidebar.clone(), sidebar_sep.clone());
+        let (toggle, menu, pop) = (sidebar_toggle.clone(), compact_nav.clone(), drawer.clone());
+        let narrow = compact.clone();
+        move |width, height| {
+            let small = width < 760;
+            if narrow.replace(small) != small {
+                pop.popdown();
+                if small {
+                    host.remove(&sb);
+                    sb.set_visible(true);
+                    sep.set_visible(false);
+                    pop.set_child(Some(&sb));
+                } else {
+                    pop.set_child(gtk::Widget::NONE);
+                    host.prepend(&sb);
+                    toggle.set_active(true);
+                    sb.set_visible(true);
+                    sep.set_visible(true);
+                }
+                menu.set_visible(small && host.is_sensitive());
+                toggle.set_visible(!small && host.is_sensitive());
+            }
+            if small {
+                sb.set_size_request((width - 32).clamp(1, 240), (height - 24).clamp(1, 600));
+            } else {
+                sb.set_size_request(200, -1);
+            }
+        }
+    });
+    overlay.set_child(Some(&navigation));
 
     let browser_step = gtk::Label::new(None);
     browser_step.set_halign(gtk::Align::Center);
     browser_step.set_valign(gtk::Align::End);
-    browser_step.set_margin_bottom(80);
+    browser_step.set_wrap(true);
+    browser_step.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     browser_step.set_can_target(false);
     browser_step.add_css_class("card");
     browser_step.set_visible(false);
-    overlay.add_overlay(&browser_step);
+    let feedback = column(8);
+    feedback.set_valign(gtk::Align::End);
+    feedback.set_halign(gtk::Align::Center);
+    feedback.set_margin_bottom(22);
+    feedback.set_margin_start(16);
+    feedback.set_margin_end(16);
+    feedback.append(&browser_step);
 
     let toast_box = column(6);
     toast_box.add_css_class("park-toast");
     toast_box.set_halign(gtk::Align::Center);
     toast_box.set_valign(gtk::Align::End);
-    toast_box.set_margin_bottom(22);
     toast_box.set_visible(false);
-    overlay.add_overlay(&toast_box);
+    feedback.append(&toast_box);
+    feedback.set_can_target(false);
+    let host = feedback.downgrade();
+    toast_box.connect_visible_notify(move |toast| {
+        if let Some(host) = host.upgrade() { host.set_can_target(toast.get_visible()); }
+    });
+    overlay.add_overlay(&feedback);
 
     // Keep the window usable while preventing an unfocused desktop window
     // from exposing titles and covers in screen previews. This is an explicit
@@ -1000,7 +1062,9 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
     {
         let app = state.clone();
         let privacy = privacy_overlay.clone();
+        let pop = drawer.clone();
         window.connect_is_active_notify(move |window| {
+            if !window.is_active() && app.pref_bool("secureScreen") { pop.popdown(); }
             privacy.set_visible(!window.is_active() && app.pref_bool("secureScreen"));
         });
         privacy_overlay.set_visible(!window.is_active() && state.pref_bool("secureScreen"));
@@ -1217,6 +1281,18 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
         .build();
     sidebar.append(&nav_scroll);
 
+    {
+        let weak = Rc::downgrade(&shell);
+        drawer.connect_map(move |_| {
+            if let Some(s) = weak.upgrade() {
+                if let Some(btn) = s.tab_buttons.borrow().get(&s.active_tab.get()) { btn.grab_focus(); }
+            }
+        });
+        let menu = compact_nav.downgrade();
+        drawer.connect_closed(move |_| {
+            if let Some(btn) = menu.upgrade().filter(|b| b.is_mapped()) { btn.grab_focus(); }
+        });
+    }
     let add_sidebar_tab = |target: &gtk::Box, tab: Tab, key: &str, icon: &str| {
         let s = shell.clone();
         let item = row(10);
@@ -1227,11 +1303,21 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
         text.set_ellipsize(gtk::pango::EllipsizeMode::End);
         item.append(&img);
         item.append(&text);
+        text.set_hexpand(true);
+        let mark = gtk::Image::from_icon_name("object-select-symbolic");
+        mark.set_pixel_size(16);
+        mark.set_opacity(0.);
+        mark.set_accessible_role(gtk::AccessibleRole::Presentation);
+        item.append(&mark);
         let btn = gtk::Button::builder().child(&item).build();
         btn.set_hexpand(false);
         btn.add_css_class("flat");
         btn.add_css_class("park-sidebar-row");
-        btn.connect_clicked(move |_| s.switch_tab(tab));
+        let pop = drawer.downgrade();
+        btn.connect_clicked(move |_| {
+            if let Some(pop) = pop.upgrade() { pop.popdown(); }
+            if !s.locked.get() { s.switch_tab(tab); }
+        });
         shell.tab_buttons.borrow_mut().insert(tab, btn.clone());
         target.append(&btn);
     };
@@ -1297,7 +1383,10 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
         settings_side.set_hexpand(false);
         settings_side.add_css_class("flat");
         settings_side.add_css_class("park-sidebar-row");
+        let pop = drawer.downgrade();
         settings_side.connect_clicked(move |_| {
+            if let Some(pop) = pop.upgrade() { pop.popdown(); }
+            if s.locked.get() { return; }
             crate::settings::open(&s.window, s.app.clone());
         });
         sidebar.append(&settings_side);
@@ -1314,7 +1403,7 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
     {
         let weak = Rc::downgrade(&shell);
         let root = layout.downgrade();
-        let controls = [sidebar_toggle.clone().upcast::<gtk::Button>().downgrade(), search_quick.downgrade()];
+        let (menu, pop) = (compact_nav.clone(), drawer.clone());
         let unlock = unlock_button.downgrade();
         let update = move |_: &gtk::Box| {
             let Some(shell) = weak.upgrade() else { return };
@@ -1323,9 +1412,11 @@ pub fn open(application: &gtk::Application, state: Rc<App>) {
                 root.set_sensitive(!locked);
                 root.update_state(&[gtk::accessible::State::Hidden(locked)]);
             }
-            for control in controls.iter().filter_map(|c| c.upgrade()) {
-                control.set_visible(!locked);
-            }
+            if locked { pop.popdown(); }
+            sidebar_toggle.set_visible(!locked && !compact.get());
+            menu.set_visible(!locked && compact.get());
+            menu.set_sensitive(!locked);
+            search_quick.set_visible(!locked);
             if locked {
                 shell.reset_notices();
                 shell.window.set_title(Some("HentaiPark"));

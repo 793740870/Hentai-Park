@@ -319,17 +319,15 @@ pub(super) fn installed(shell: Rc<Shell>, entry: Value, title: &str) {
                     } else {
                         None
                     };
-                    service
-                        .preview_installed_plugin(
+                    Ok(service.preview_installed_plugin(
                             old,
                             action.into(),
                             bundled,
                             VERSION.into(),
                             request,
-                        )
-                        .map_err(source_error)
+                        ))
                 },
-                move |result| review(s, p, result),
+                move |result| review_manual(s, p, result),
             );
         });
         if action == "uninstall" {
@@ -389,13 +387,11 @@ pub(super) fn add(shell: Rc<Shell>) {
                 } else {
                     p.scope.clone().run(
                         move |r| {
-                            service
-                                .preview_plugin_url(raw, None, VERSION.into(), r)
-                                .map_err(source_error)
+                            Ok(service.preview_plugin_url(raw, None, VERSION.into(), r))
                         },
                         move |res| {
                             clear(&out);
-                            review(s, p, res);
+                            review_manual(s, p, res);
                         },
                     );
                 }
@@ -435,19 +431,25 @@ fn install_next(shell: Rc<Shell>, page: Page, mut pending: VecDeque<Rc<Choice>>)
     page.body.set_sensitive(false);
     page.scope.clone().run(
         move |r| {
-            service
-                .preview_repository_plugin(
+            Ok(service.preview_repository_plugin(
                     string(&entry, "url"),
                     entry["sha256"].as_str().map(str::to_owned),
                     Some(string(&entry, "repositoryUrl")),
                     entry["key"].as_str().map(str::to_owned),
                     VERSION.into(),
                     r,
-                )
-                .map_err(source_error)
+                ))
         },
         move |offer| {
             page.body.set_sensitive(true);
+            if matches!(offer, Ok(Err(SourceFailure::PluginVersion { .. }))) {
+                choice.check.set_active(false);
+                choice.check.set_sensitive(false);
+                choice.new.set(false);
+                review_manual(shell, page, offer);
+                return;
+            }
+            let offer = offer.and_then(|res| res.map_err(source_error));
             let key = offer
                 .as_ref()
                 .ok()
@@ -490,6 +492,9 @@ fn repository_list(
         .map(|item| (string(item, "key"), string(item, "origin")))
         .collect();
     out.append(&section_heading(&shell.tr("选择要安装的站点")));
+    if rows(entries).iter().any(|row| row["restriction"]["kind"] == "minimum") {
+        software_check(&shell, out);
+    }
     out.append(&dim_label(&shell.tr("新站点默认全选，安装后启用。")));
     let mut choices = Vec::new();
     let mut lines = Vec::new();
@@ -502,11 +507,13 @@ fn repository_list(
         let name = string(&entry, "name");
         let key = string(&entry, "key");
         check.set_label(Some(if name.is_empty() { &key } else { &name }));
-        check.set_sensitive(origin.is_none_or(|value| value == "url"));
-        check.set_active(origin.is_none());
+        let compatible = entry["restriction"].is_null();
+        check.set_sensitive(compatible && origin.is_none_or(|value| value == "url"));
+        check.set_active(compatible && origin.is_none());
         let info = column(2);
         info.set_hexpand(true);
         info.append(&check);
+        if !compatible { info.append(&dim_label(&plugin_reason(&shell, &entry["restriction"]))); }
         let mut meta = Vec::new();
         if origin.is_some() {
             meta.push(shell.tr("已安装"));
@@ -564,7 +571,7 @@ fn repository_list(
             entry,
             check,
             shown: Cell::new(true),
-            new: Cell::new(origin.is_none()),
+            new: Cell::new(compatible && origin.is_none()),
         }));
     }
     let choices = Rc::new(choices);
